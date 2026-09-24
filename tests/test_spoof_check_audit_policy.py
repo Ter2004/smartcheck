@@ -165,6 +165,18 @@ class SpoofCheckAuditPolicyTests(unittest.TestCase):
             "ear_std": ear_std,
         })
 
+    def test_enrollment_without_eye_measurements_succeeds(self):
+        stack, combined, _audit_log = self._enroll_patches()
+        with stack:
+            response = self.client.post('/enroll-probe', json={
+                'face_images': [self.payload['image']] * 5,
+            })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()['status'], 'pending_verify')
+        self.assertEqual(combined.call_count, 5)
+        with self.client.session_transaction() as sess:
+            self.assertIsNone(sess.get('enroll_baseline_ear'))
+
     def _route_patches(self, *, moire=None, texture=None, validation=None):
         from app.services import face_service
 

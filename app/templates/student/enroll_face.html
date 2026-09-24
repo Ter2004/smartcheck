@@ -6,7 +6,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
 <script src="{{ url_for('static', filename='js/camera_guard.js') }}"></script>
 <script src="{{ url_for('static', filename='js/rt_analyze.js') }}"></script>
-<script src="{{ url_for('static', filename='js/ear_metric.js') }}"></script>
 <script src="{{ url_for('static', filename='js/mediapipe_liveness.js') }}"></script>
 <style>
     /* ── Step show/hide (toggled by JS) ─── */
@@ -118,8 +117,6 @@
         <div class="step-dot" id="dot3">3</div>
         <div class="flex-1 h-0.5 bg-slate-200" id="line3"></div>
         <div class="step-dot" id="dot4">4</div>
-        <div class="flex-1 h-0.5 bg-slate-200" id="line4"></div>
-        <div class="step-dot" id="dot5">5</div>
     </div>
 
     <!-- ─── Step 1: PDPA Consent ─── -->
@@ -128,7 +125,6 @@
         <p class="text-sm text-slate-500 mb-3">
             ระบบ SmartCheck จะเก็บภาพถ่ายใบหน้าจากการลงทะเบียนไว้ในระบบ
             รวมถึงข้อมูลชีวมาตร (Face Embedding) ซึ่งเป็นลักษณะใบหน้าในรูปแบบเวกเตอร์ตัวเลข 512 มิติ
-            และค่าการวัดการเปิดตา (EAR) หากมีการวัดในขั้นตอนลงทะเบียน
             เพื่อใช้ลงทะเบียน ตรวจสอบการปลอมแปลงใบหน้า และยืนยันตัวตนสำหรับการเช็คชื่อเข้าเรียน
             โดยมีการจัดเก็บทั้งภาพใบหน้าและข้อมูลตัวเลข ไม่ใช่เฉพาะข้อมูลตัวเลขเท่านั้น
         </p>
@@ -180,33 +176,8 @@
         </button>
     </div>
 
-    <!-- ─── Step 3: EAR Baseline ─── -->
-    <div class="step bg-white rounded-xl border border-slate-200 shadow-sm p-5" id="stepEarCheck">
-        <h3 class="text-sm font-semibold text-slate-800 mb-1">👁 ตรวจ EAR (Eye Aspect Ratio)</h3>
-        <p class="text-sm text-slate-500 mb-3">มองกล้องและลืมตาตามปกติ 3 วินาที</p>
-        <div class="camera-box">
-            <video id="videoEarCheck" autoplay playsinline muted></video>
-            <div class="face-guide" id="faceGuideEarCheck"></div>
-        </div>
-        <!-- EAR measurement progress bar -->
-        <div class="flex items-center gap-2 mt-2 mb-1">
-            <span class="text-xs text-slate-400 w-12">EAR</span>
-            <div class="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
-                <div id="earProgressBar" class="h-2 bg-indigo-500 rounded-full transition-all duration-300" style="width:0%"></div>
-            </div>
-            <span id="earValDisplay" class="text-xs text-slate-400 w-12 text-right">—</span>
-        </div>
-        <p class="text-sm text-center min-h-[1.4em] mb-3" id="earCheckStatus">กำลังเปิดกล้อง...</p>
-        <button id="btnEarCheckStart"
-                class="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-sm font-medium py-2.5 rounded-xl transition-colors"
-                disabled onclick="runEarCheck()">
-            เริ่มตรวจ EAR
-        </button>
-    </div>
-
-    {% if flow_mode == "classic" %}
-    <!-- ─── Step 4: Interactive Challenge ─── -->
-    <div class="step bg-white rounded-xl border border-slate-200 shadow-sm p-5" id="step4">
+    <!-- ─── Step 3: Interactive Challenge ─── -->
+    <div class="step bg-white rounded-xl border border-slate-200 shadow-sm p-5" id="step3">
         <h3 class="text-sm font-semibold text-slate-800 mb-1">ยืนยันตัวตน (Interactive Challenge)</h3>
         <p id="livenessPhaseInstruction" class="text-base font-semibold text-indigo-700 bg-indigo-50 rounded-lg p-3 mb-3" role="status" aria-live="polite">มองตรงเข้ากล้องและอยู่นิ่งก่อน — รอคำสั่งเริ่มทำท่าทาง</p>
         <div id="challengeSteps" class="flex gap-2 justify-center mb-3" style="display:none"></div>
@@ -222,8 +193,9 @@
         <p class="text-sm text-center text-slate-400" id="livenessStatus">กำลังเตรียม...</p>
     </div>
 
-    <!-- ─── Step 5: Auto-Capture ─── -->
-    <div class="step bg-white rounded-xl border border-slate-200 shadow-sm p-5" id="step5">
+    {% if flow_mode != "circular" %}
+    <!-- ─── Step 4: Auto-Capture ─── -->
+    <div class="step bg-white rounded-xl border border-slate-200 shadow-sm p-5" id="step4">
         <h3 class="text-sm font-semibold text-slate-800 mb-1">
             ถ่ายรูปใบหน้า <span id="captureProgress" class="text-xs font-normal text-slate-400">0/5</span>
         </h3>
@@ -302,18 +274,6 @@
                 <svg id="circularTickSvg" viewBox="0 0 260 260"
                      style="position:absolute;inset:0;width:100%;height:100%;
                             overflow:visible;pointer-events:none"></svg>
-                <!-- Blink challenge overlay — semi-transparent, video still visible beneath -->
-                <div id="circBlinkOverlay"
-                     style="display:none;position:absolute;inset:0;border-radius:50%;
-                            background:rgba(15,23,42,0.72);z-index:10;
-                            flex-direction:column;align-items:center;justify-content:center;gap:0.25rem">
-                    <span style="font-size:2.2rem">👁</span>
-                    <p style="color:#fff;font-size:0.9rem;font-weight:700;text-align:center;
-                              line-height:1.35">กะพริบตา 1 ครั้ง</p>
-                    <p id="circBlinkCountdown"
-                       style="color:#94a3b8;font-size:2rem;font-weight:700;
-                              font-variant-numeric:tabular-nums">3</p>
-                </div>
             </div>
         </div>
 

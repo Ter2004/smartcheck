@@ -1,10 +1,9 @@
 // enrollment_circular.js — Apple-style circular enrollment flow
-// Phase 3: real pose detection  |  Phase 4: surprise blink anti-spoof
+// Pose capture after the server-verified head-turn challenge.
 // Loaded only when ENROLL_FLOW_MODE=circular
 //
 // Functions reused from enrollment_flow.js (top-level globals):
 //   _getSharedFM(opts)         — shared FaceMesh singleton
-//   _computeEAR(lm, video)            — Eye Aspect Ratio from 468 landmarks
 //   _checkBlur(videoEl)        — Laplacian variance (>20 = sharp)
 //   _checkCameraConditions(el) — brightness + backlight check → {ok, reason}
 //   _captureFrameFromVideo(el) — returns base64 JPEG or null
@@ -17,9 +16,6 @@ console.log("[circular] module loaded");
     s.textContent = `
         #circularTickSvg line { transition: stroke 0.35s ease, stroke-width 0.2s ease; }
         #circFaceGuide        { transition: stroke 0.4s ease, stroke-dasharray 0.4s ease; }
-        @keyframes _circBlinkIn { from { opacity:0; transform:scale(0.92); }
-                                  to   { opacity:1; transform:scale(1); } }
-        #circBlinkOverlay     { animation: _circBlinkIn 0.2s ease; }
     `;
     document.head.appendChild(s);
 })();
@@ -48,16 +44,9 @@ const CIRC_TIMEOUT_MS  = 60000;
 const CIRC_FACE_MIN_H  = 0.30;
 const CIRC_BLUR_MIN    = 20;
 
-// ─── Blink-challenge constants ────────────────────────────────────────────────
-const BLINK_WINDOW_MS  = 3000;   // detection window
-// Use the corrected neutral calibration from the preceding enrollment step.
-const BLINK_REOPEN_MS  = 500;    // max close→open time for a valid blink
-const BLINK_STDDEV_MIN = 0.03;   // EAR std-dev gate (rejects static photo noise)
-
 // ─── Mutable state ────────────────────────────────────────────────────────────
 const _circDone = {};
 window.circularCapturedFrames = {};
-window.circularBlinkDone      = false;
 
 let _circCamera  = null;
 let _circFM      = null;
@@ -68,18 +57,7 @@ let _circHoldZone  = null;
 let _circHoldStart = null;
 let _circTimeoutTimer = null;
 
-// Blink-challenge state
-let _circBlinkActive    = false;
-let _circBlinkTriggerAt = 2 + Math.floor(Math.random() * 2); // 2 or 3 zones
-const _blinkEarBuf      = [];
-let _blinkStartTime     = null;
-let _blinkTimer         = null;
-let _blinkCountInterval = null;
-let _blinkClosed        = false;
-let _blinkCloseTime     = null;
-
-// Phase 5: enroll-submission state
-const _circFrontEarSamples = [];   // EAR readings during FRONT zone hold → baseline_ear
+// Enrollment submission state
 let _circSubmitting = false;       // double-submit guard
 
 // ─── SVG init ─────────────────────────────────────────────────────────────────
@@ -139,20 +117,12 @@ function _circOnResults(results, video) {
     if (!_circActive) return;
 
     if (!results.multiFaceLandmarks?.length) {
-        if (!_circBlinkActive) {
-            _circSetStatus('ไม่พบใบหน้า — จัดหน้าให้อยู่ในกรอบ');
-            _circHoldZone = null; _circHoldStart = null;
-        }
+        _circSetStatus('ไม่พบใบหน้า — จัดหน้าให้อยู่ในกรอบ');
+        _circHoldZone = null; _circHoldStart = null;
         return;
     }
 
     const lm = results.multiFaceLandmarks[0];
-
-    // Blink challenge takes priority — bypass zone detection while active
-    if (_circBlinkActive) {
-        _circBlinkCheckFrame(lm, video);
-        return;
-    }
 
     const pose = _circPose(lm);
     if (!pose) return;
@@ -168,11 +138,6 @@ function _circOnResults(results, video) {
     const avgFaceH = recent.reduce((s, f) => s + f.faceH, 0) / CIRC_AVG_FRAMES;
 
     const zone = _circWhichZone(avgYaw, avgPitch);
-
-    // Collect EAR while user holds FRONT zone (neutral face) for baseline_ear
-    if (zone === 'FRONT' && !_circDone['FRONT']) {
-        _circFrontEarSamples.push(_computeEAR(lm, video));
-    }
 
     if (zone !== _circHoldZone) {
         _circHoldZone  = zone;
@@ -208,128 +173,7 @@ function _circTryCaptureZone(zoneName, video, avgFaceH) {
 
     if (doneCount >= total) {
         setTimeout(_circHandleAllComplete, 150);
-    } else if (doneCount >= _circBlinkTriggerAt && !window.circularBlinkDone) {
-        // Surprise blink challenge after capturing 2 or 3 zones
-        setTimeout(_circStartBlinkChallenge, 600);  // brief pause after tick feedback
     }
-}
-
-// ─── Blink challenge ──────────────────────────────────────────────────────────
-function _circStartBlinkChallenge() {
-    if (window.circularBlinkDone || _circBlinkActive) return;
-    _circBlinkActive = true;
-
-    // Reset detection state
-    _blinkEarBuf.length = 0;
-    _blinkStartTime     = Date.now();
-    _blinkClosed        = false;
-    _blinkCloseTime     = null;
-
-    // Show overlay
-    const ov = document.getElementById('circBlinkOverlay');
-    if (ov) ov.style.display = 'flex';
-
-    // Countdown label
-    let remaining = Math.ceil(BLINK_WINDOW_MS / 1000);
-    const cd = document.getElementById('circBlinkCountdown');
-    if (cd) cd.textContent = remaining;
-    _blinkCountInterval = setInterval(() => {
-        remaining = Math.max(0, remaining - 1);
-        if (cd) cd.textContent = remaining;
-    }, 1000);
-
-    // Hard timeout
-    _blinkTimer = setTimeout(_circBlinkTimeout, BLINK_WINDOW_MS);
-}
-
-function _circBlinkCheckFrame(lm, video) {
-    const ear = _computeEAR(lm, video);
-    if (!Number.isFinite(ear) || !Number.isFinite(baselineEAR) || baselineEAR <= 0) {
-        _blinkClosed = false;
-        return;
-    }
-    _blinkEarBuf.push(ear);
-
-    // State machine: OPEN → CLOSING (ear drops) → REOPEN (ear rises) = blink
-    if (!_blinkClosed && ear < baselineEAR * 0.70) {
-        _blinkClosed    = true;
-        _blinkCloseTime = Date.now();
-    } else if (_blinkClosed && ear >= baselineEAR * 0.70) {
-        const reopenMs = Date.now() - _blinkCloseTime;
-        if (reopenMs <= BLINK_REOPEN_MS) {
-            _circBlinkDetected();
-        } else {
-            // Too slow — eyes creeping open, not a real blink; reset and keep watching
-            _blinkClosed = false; _blinkCloseTime = null;
-        }
-    }
-}
-
-function _circBlinkDetected() {
-    clearTimeout(_blinkTimer);
-    clearInterval(_blinkCountInterval);
-
-    const earArr   = [..._blinkEarBuf];
-    const minEar   = Math.min(...earArr);
-    const maxEar   = Math.max(...earArr);
-    const startEar = earArr[0] || 0;
-    const mean     = earArr.reduce((s, v) => s + v, 0) / earArr.length;
-    const stdDev   = Math.sqrt(earArr.reduce((s, v) => s + (v - mean) ** 2, 0) / earArr.length);
-
-    console.log(`[BLINK] start_ear=${startEar.toFixed(3)} min_ear=${minEar.toFixed(3)}` +
-                ` max_ear=${maxEar.toFixed(3)} std_dev=${stdDev.toFixed(3)} detected=true`);
-
-    if (stdDev < BLINK_STDDEV_MIN) {
-        // EAR variation too small — likely camera noise on a static image, not a real blink
-        console.log('[BLINK] rejected: std_dev below threshold (static face suspected)');
-        _circBlinkFail('ไม่พบการกะพริบตา — อาจเป็นภาพนิ่ง กรุณาลองใหม่');
-        return;
-    }
-
-    // Confirmed real blink
-    window.circularBlinkDone = true;
-    _circBlinkActive = false;
-
-    const ov = document.getElementById('circBlinkOverlay');
-    if (ov) ov.style.display = 'none';
-
-    _circSetStatus('✓ กะพริบตาผ่านแล้ว');
-    setTimeout(() => { if (!_circBlinkActive) _circSetStatus(''); }, 1200);
-}
-
-function _circBlinkTimeout() {
-    clearInterval(_blinkCountInterval);
-
-    const earArr   = [..._blinkEarBuf];
-    const minEar   = earArr.length ? Math.min(...earArr) : 0;
-    const maxEar   = earArr.length ? Math.max(...earArr) : 0;
-    const startEar = earArr[0] || 0;
-    const mean     = earArr.length ? earArr.reduce((s,v)=>s+v,0)/earArr.length : 0;
-    const stdDev   = earArr.length ? Math.sqrt(earArr.reduce((s,v)=>s+(v-mean)**2,0)/earArr.length) : 0;
-
-    console.log(`[BLINK] start_ear=${startEar.toFixed(3)} min_ear=${minEar.toFixed(3)}` +
-                ` max_ear=${maxEar.toFixed(3)} std_dev=${stdDev.toFixed(3)} detected=false (timeout)`);
-
-    _circBlinkFail('ไม่พบการกะพริบตา — อาจเป็นภาพนิ่ง กรุณาลองใหม่');
-}
-
-function _circBlinkFail(reason) {
-    _circBlinkActive = false;
-    clearTimeout(_blinkTimer);
-    clearInterval(_blinkCountInterval);
-
-    const ov = document.getElementById('circBlinkOverlay');
-    if (ov) ov.style.display = 'none';
-
-    stopCircularCapture();
-
-    const stat = document.getElementById('circularStatus');
-    if (stat) { stat.textContent = reason; stat.style.color = '#dc2626'; }
-
-    setTimeout(() => {
-        if (stat) stat.style.color = '';
-        circularRestart();
-    }, 3000);
 }
 
 // ─── Camera management ────────────────────────────────────────────────────────
@@ -363,17 +207,11 @@ function startCircularCapture() {
 
 function stopCircularCapture() {
     _circActive      = false;
-    _circBlinkActive = false;
     clearTimeout(_circTimeoutTimer); _circTimeoutTimer = null;
-    clearTimeout(_blinkTimer);       _blinkTimer       = null;
-    clearInterval(_blinkCountInterval); _blinkCountInterval = null;
     if (_circCamera) { try { _circCamera.stop(); } catch(e) {} _circCamera = null; }
     if (_circFM)     { try { _circFM.onResults(() => {}); } catch(e) {} _circFM = null; }
     _circBuf.length = 0;
     _circHoldZone = null; _circHoldStart = null;
-    _blinkEarBuf.length = 0;
-    _blinkClosed = false; _blinkCloseTime = null;
-    _circFrontEarSamples.length = 0;
 }
 
 // ─── Phase 5: /api/spoof_check wrapper ───────────────────────────────────────
@@ -401,7 +239,6 @@ async function _circHandleAllComplete() {
     if (_circSubmitting) return;
     _circSubmitting = true;
 
-    const frontEarSamples = _circFrontEarSamples.filter(Number.isFinite);
     stopCircularCapture();
 
     document.getElementById('circularInstruction').style.display = 'none';
@@ -412,7 +249,7 @@ async function _circHandleAllComplete() {
     const FRAME_ORDER = ['FRONT', 'RIGHT', 'LEFT', 'UP', 'DOWN'];
     const frames = FRAME_ORDER.map(z => window.circularCapturedFrames[z]);
 
-    // ── 1. Pre-flight spoof check each frame (populates session liveness_embeddings) ──
+    // ── 1. Pre-flight spoof check each frame (challenge reference remains fixed) ──
     _circSetCheckingMsg('กำลังตรวจสอบความปลอดภัย...');
     for (let i = 0; i < frames.length; i++) {
         let result = await _circSpoofCheck(frames[i]);
@@ -434,13 +271,7 @@ async function _circHandleAllComplete() {
         }
     }
 
-    // ── 2. Compute baseline_ear from FRONT zone EAR samples ──────────────────
-    const baseline_ear = frontEarSamples.length > 0
-        ? frontEarSamples.reduce((s, v) => s + v, 0) / frontEarSamples.length
-        : null;
-    const ear_std = _stdDev(frontEarSamples);
-
-    // ── 3. POST to /api/enroll ────────────────────────────────────────────────
+    // ── 2. POST to /api/enroll ────────────────────────────────────────────────
     _circSetCheckingMsg('กำลังลงทะเบียน...');
     const t0 = Date.now();
     try {
@@ -452,9 +283,6 @@ async function _circHandleAllComplete() {
             },
             body: JSON.stringify({
                 face_images:  frames,
-                baseline_ear: baseline_ear,
-                baseline_ear_metric: baseline_ear === null ? null : EARMetric.version,
-                ear_std:      ear_std,
                 flow_mode:    'circular',
             }),
         });
@@ -575,17 +403,13 @@ function _circHandleTimeout() {
 function circularRestart() {
     stopCircularCapture();
     window.circularCapturedFrames = {};
-    window.circularBlinkDone      = false;
-    _circBlinkTriggerAt = 2 + Math.floor(Math.random() * 2); // re-randomise
     circularReset();
 
-    const ov    = document.getElementById('circBlinkOverlay');
     const chk   = document.getElementById('circularCheckingOverlay');
     const instr = document.getElementById('circularInstruction');
     const stat  = document.getElementById('circularStatus');
     const btn   = document.getElementById('btnCircularRestart');
 
-    if (ov)    ov.style.display    = 'none';
     if (chk)   chk.style.display   = 'none';
     if (instr) { instr.style.display = ''; instr.textContent = 'หมุนหน้าช้าๆ เป็นวงกลม'; instr.style.color = ''; }
     if (stat)  { stat.style.display = ''; stat.textContent = ''; stat.style.color = ''; }

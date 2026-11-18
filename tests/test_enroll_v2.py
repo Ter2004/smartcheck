@@ -88,9 +88,10 @@ class EnrollV2RouteTests(unittest.TestCase):
             raise result
         return result
 
-    def complete(self, client, student_id, model_version, consent_id, integrity_hash, thumbnail, templates):
+    def complete(self, client, student_id, model_version, consent_id, integrity_hash, thumbnail, templates,
+                 dup_threshold=None):
         self.saved.append(dict(student_id=student_id, model_version=model_version, consent_id=consent_id,
-                               integrity_hash=integrity_hash, templates=templates))
+                               integrity_hash=integrity_hash, templates=templates, dup_threshold=dup_threshold))
         return "enrollment-1"
 
     def face(self, name, yaw, emb, pitch=0.0, det=0.85):
@@ -142,6 +143,7 @@ class EnrollV2RouteTests(unittest.TestCase):
         expected = security_service.compute_template_integrity_hash(
             "student-1", "buffalo_l/w600k_r50", [t["embedding"] for t in saved["templates"]], "salt")
         self.assertEqual(saved["integrity_hash"], expected)
+        self.assertEqual(saved["dup_threshold"], 0.5)   # the duplicate check also runs inside the save
         self.db.storage.from_.assert_called_with("face-images")
 
     def test_daily_limit_comes_from_config(self):
@@ -239,6 +241,16 @@ class EnrollV2RouteTests(unittest.TestCase):
         cid = self.challenge()
         with patch.object(face_store, "complete_enrollment", side_effect=Exception("already_enrolled")):
             self.assertEqual(self.enroll(cid, self.frames()).status_code, 409)
+
+    def test_duplicate_found_at_save_is_a_duplicate_failure(self):
+        """Another account with this face saved between the check and this save (same moment)."""
+        dup = face_store.DuplicateFace({"matched_student": "other", "similarity": 0.9})
+        with patch.object(face_store, "complete_enrollment", side_effect=dup):
+            r = self.enroll(self.challenge(), self.frames())
+        self.assertEqual(r.json["message"], enroll_v2.FIX["duplicate"])
+        self.assertEqual(r.json["status"], "blocked")
+        self.assertNotIn("other", str(r.json))          # the matched account is never shown
+        self.assertEqual(self.audits[-1]["event_type"], "face_duplicate_blocked")
 
     def test_spoof_frames_fail(self):
         with patch.object(face_service, "combined_spoof_score", return_value={"is_real": False}):

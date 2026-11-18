@@ -1261,7 +1261,14 @@ def _api_enroll_v2(user_id, data):
                   "pose": f["pose"]} for f in kept]
     try:
         face_store.complete_enrollment(supabase_admin, user_id, model_version, consent_id,
-                                       integrity_hash, None, templates)
+                                       integrity_hash, None, templates,
+                                       dup_threshold=thresholds["ARCFACE_DUP_THRESHOLD"])
+    except face_store.DuplicateFace as dup:
+        # Another account with this face was saved after the check above (same moment).
+        log_audit_event(supabase_admin, actor_id=user_id, actor_role="student",
+                        event_type="face_duplicate_blocked", target_id=user_id,
+                        metadata={**dup.detail, "model_version": model_version, "stage": "save"})
+        return _enroll_v2_fail(user_id, enroll_v2.EnrollFail("duplicate", retry=False, detail=dup.detail))
     except Exception as save_err:
         if "already_enrolled" in str(save_err):
             return jsonify(status="already_enrolled", message="คุณลงทะเบียนใบหน้าสำเร็จแล้ว"), 409

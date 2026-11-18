@@ -52,12 +52,10 @@ class CheckinSelectionTests(unittest.TestCase):
         self.assertEqual(context['session_data']['id'], 'second')
         self.assertEqual(context['week_schedules'], [])
 
-    def test_capture_receives_attendance_and_iphone_state(self):
+    def test_capture_receives_attendance_state(self):
         _, context = self.invoke('?session_id=first',
-                                 attendance=[{'id': 'attendance', 'session_id': 'first'}],
-                                 user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)')
+                                 attendance=[{'id': 'attendance', 'session_id': 'first'}])
         self.assertTrue(context['already_checked'])
-        self.assertTrue(context['ios_warning'])
 
     def test_unavailable_or_unenrolled_session_returns_to_selection(self):
         for selected in ['foreign', 'closed', 'invalid']:

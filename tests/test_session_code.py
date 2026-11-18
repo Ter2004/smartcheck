@@ -50,7 +50,7 @@ class ProximityCodeTests(unittest.TestCase):
                                               side_effect=lambda image: np.full((64, 64, 3), 20, dtype=np.uint8)))
         self.web = Flask(__name__)
         self.web.config.update(SECRET_KEY='test', PROXIMITY_RECEIPT_SECRET=SECRET, EMBEDDING_INTEGRITY_SALT='salt',
-                               RATELIMIT_ENABLED=False, CHECKIN_PROXIMITY_METHOD='ble', CHECKIN_LIVENESS='passive',
+                               RATELIMIT_ENABLED=False, CHECKIN_PROXIMITY_METHOD='broadcast',
                                CHECKIN_SESSION_CODE=True)
         app.limiter.init_app(self.web)
         self.web.register_blueprint(auth.auth_bp)
@@ -82,18 +82,18 @@ class ProximityCodeTests(unittest.TestCase):
             self.assertEqual(self.proximity(other).status_code, 400)
         self.assertEqual(self.db.records, [])
 
-    def test_disabled_falls_back_to_ble(self):
+    def test_disabled_falls_back_to_the_board(self):
         self.web.config['CHECKIN_SESSION_CODE'] = False
         code, _ = session_code.current(SECRET, 'session')
         r = self.proximity(code)
-        # The BLE path applies again: here the session's board is not configured (503).
+        # The room-board path applies again: here the session's board is not configured.
         self.assertIn(r.status_code, (400, 503))
         self.assertNotIn('proximity_receipt', r.json)
 
-    def test_code_receipt_is_not_a_ble_receipt(self):
+    def test_code_receipt_is_not_a_board_receipt(self):
         code, _ = session_code.current(SECRET, 'session')
         receipt = self.proximity(code).json['proximity_receipt']
-        r = self.checkin(receipt, via=None)                 # same receipt sent as a BLE one
+        r = self.checkin(receipt, via=None)                 # same receipt sent as a board one
         self.assertEqual(r.status_code, 400)
         self.assertEqual(self.db.records, [])
 

@@ -1,60 +1,23 @@
 /**
  * checkin_flow.js — SmartCheck Check-in Flow
  *
- * Flow: BLE read / TOTP → server preflight → camera → receipt-backed submit.
+ * Flow: room board scan (broadcast) / TOTP → server preflight → camera → receipt-backed submit.
+ * Liveness is passive: the server's anti-spoof models judge the face frame (no gesture).
  */
 
 class CheckinFlow {
-    // Gestures the server may request (app/services/liveness_challenge.py ACTIONS).
-    static GESTURE_LABELS = {
-        turn_left:  'หันหน้าไปทางซ้าย',
-        turn_right: 'หันหน้าไปทางขวา',
-        tilt_left:  'เอียงศีรษะไปทางซ้าย (หูซ้ายเข้าหาไหล่)',
-        tilt_right: 'เอียงศีรษะไปทางขวา (หูขวาเข้าหาไหล่)',
-    };
-    // Asks for more than the server's TILT_MIN_DEG, so frames it accepts pass there.
-    static TILT_DEG = 18;
-    static LEVEL_DEG = 8;
-
-    /** Eye-line angle (degrees) on the raw frame; positive = image-right eye lower = tilt_left. */
-    static eyeRollDeg(lm, width, height) {
-        let a = lm[33], b = lm[263];
-        if (a.x > b.x) [a, b] = [b, a];
-        return Math.atan2((b.y - a.y) * (height || 480), (b.x - a.x) * (width || 640)) * 180 / Math.PI;
-    }
-
-    // Turn measured like the server; same formula and threshold as eyeYaw/TURN_YAW in
-    // mediapipe_liveness.js (noseRelX 0.65 read only ~0.11 server-side, LFW 2026-10-04).
-    static TURN_YAW = 0.30;
-
-    /** Nose offset from the eye midpoint along the eye line, in eye distances, in pixels.
-     *  Positive = nose toward the image's right = turn_left. */
-    static eyeYaw(lm, width, height) {
-        const w = width || 640, h = height || 480;
-        const c = (i, j) => ({x: (lm[i].x + lm[j].x) / 2 * w, y: (lm[i].y + lm[j].y) / 2 * h});
-        let a = c(33, 133), b = c(362, 263);
-        if (a.x > b.x) [a, b] = [b, a];
-        const ax = b.x - a.x, ay = b.y - a.y, d = ax * ax + ay * ay;
-        if (d < 1e-6) return 0;
-        return ((lm[1].x * w - (a.x + b.x) / 2) * ax + (lm[1].y * h - (a.y + b.y) / 2) * ay) / d;
-    }
-
     constructor(opts) {
         this.sessionId     = opts.sessionId;
         this.beaconUUID    = opts.beaconUUID;
         this.apiUrl        = opts.apiUrl || '/api/checkin';
         this.todayUrl      = opts.todayUrl || '/student/today.json';
-        this.proximityMethod = opts.proximityMethod || 'ble';
+        this.proximityMethod = opts.proximityMethod || 'broadcast';
         this.expectedRoom  = typeof opts.expectedRoom === 'string' ? opts.expectedRoom : '';
-        // 'head_turn': one server-chosen turn, re-checked by the server; 'passive': legacy.
-        this.livenessMode  = opts.livenessMode === 'passive' ? 'passive' : 'head_turn';
-        this.livenessChallengeUrl = opts.livenessChallengeUrl || '/api/checkin/liveness/challenge';
         this.lineReceipt = typeof opts.lineReceipt === 'string' && opts.lineReceipt ? opts.lineReceipt : null;
         this.lineRoom    = typeof opts.lineRoom === 'string' ? opts.lineRoom : '';
         this.sessionCodeEnabled = opts.sessionCodeEnabled === true;
         this.sessionCodeFromUrl = this.sessionCodeEnabled && /^[0-9]{6}$/.test(opts.sessionCodeFromUrl || '')
             ? opts.sessionCodeFromUrl : null;
-        this._liveness     = null;
 
         this._camStream  = null;
         this._proximity = null;
@@ -82,22 +45,20 @@ class CheckinFlow {
             this._requestRoomCode();
             this._submitting = true;
             try {
-                await this._verifyProximity('', null, 'code', {session_code: this.sessionCodeFromUrl});
+                await this._verifyProximity('', 'code', {session_code: this.sessionCodeFromUrl});
             } finally {
                 this._submitting = false;
             }
             return;
         }
-        // Proximity (room code or BLE room read) always gates the camera.
+        // Proximity (room board or room code) always gates the camera.
         if (this.proximityMethod === 'broadcast') {
             // The app scans the room board by itself: no instructions to tap away.
             this._requestRoomCode();
             return;
         }
         await StepGuide.show('📍', 'ยืนยันห้องเรียนก่อนเช็คชื่อ',
-            this.proximityMethod === 'ble'
-                ? 'เปิด Bluetooth แล้วกดหาอุปกรณ์ในห้อง เลือกอุปกรณ์ของห้องเรียน เมื่อยืนยันสำเร็จระบบจะเปิดกล้อง'
-                : 'ดูรหัส 6 หลักจากจอในห้องเรียน กรอกรหัสแล้วกดตรวจรหัสและเริ่มถ่ายภาพ');
+            'ดูรหัส 6 หลักจากจอในห้องเรียน กรอกรหัสแล้วกดตรวจรหัสและเริ่มถ่ายภาพ');
         this._requestRoomCode();
     }
 
@@ -107,7 +68,7 @@ class CheckinFlow {
         this._debug?.mount(n);
         const title = document.getElementById('checkinStageTitle');
         const help = document.getElementById('checkinStageHelp');
-        const scansBoard = this.proximityMethod === 'ble' || this.proximityMethod === 'broadcast';
+        const scansBoard = this.proximityMethod === 'broadcast';
         if (title) title.textContent = ['', scansBoard ? 'หาสัญญาณห้องเรียน' : 'ยืนยันรหัสห้องเรียน', 'ยืนยันตัวตนด้วยใบหน้า', 'กำลังตรวจสอบ'][n];
         if (help) help.textContent = ['', 'ตรวจสอบว่าคุณอยู่ในห้องเรียนของคาบที่เลือก', 'จัดใบหน้าในกรอบ ระบบจะถ่ายภาพและเช็คชื่อให้อัตโนมัติ', 'ระบบตรวจสอบใบหน้าและบันทึกการเข้าเรียน'][n];
         const band = document.getElementById('checkinBand');
@@ -116,7 +77,7 @@ class CheckinFlow {
         // leave the scan by accident (the result screen brings them back).
         document.body.classList.toggle('ci-focus', n >= 2);
         // 1=proximity, 2=camera, 3=result.
-        const firstStep = {ble: 'stepBleRoom', broadcast: 'stepBroadcastRoom'}[this.proximityMethod] || 'stepRoomCode';
+        const firstStep = this.proximityMethod === 'broadcast' ? 'stepBroadcastRoom' : 'stepRoomCode';
         const steps = [firstStep, 'stepVerify', 'stepDone'];
         steps.forEach((id, i) => {
             const el = document.getElementById(id);
@@ -136,8 +97,7 @@ class CheckinFlow {
         }
     }
 
-    // Step 2: Detect a steady frontal face, then (head_turn mode) one server-chosen
-    // head turn and a look back, and submit automatically.
+    // Step 2: Detect a steady frontal face and submit it automatically.
 
     // At least this many still frontal frames before the capture. The server
     // still runs the face match and anti-spoof on the frame; this only picks a steady one.
@@ -204,23 +164,6 @@ class CheckinFlow {
         } catch (_) { /* _startVerify loads it again */ }
     }
 
-    async _fetchLivenessChallenge() {
-        const res = await fetch(this.livenessChallengeUrl, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '',
-            },
-            body: '{}',
-        });
-        if (!res.ok) throw new Error(`challenge HTTP ${res.status}`);
-        const body = await res.json();
-        if (!body || typeof body.nonce !== 'string' || !Array.isArray(body.actions) || body.actions.length !== 1) {
-            throw new Error('challenge response invalid');
-        }
-        return body;
-    }
-
     async _startVerify() {
         if (!this._proximity || performance.now() >= this._proximity.deadline) {
             this._requestRoomCode();
@@ -235,10 +178,6 @@ class CheckinFlow {
             if (faceReadyFrames && this._timing) this._timing.resets = (this._timing.resets || 0) + 1;
             faceReadyFrames = 0;
         };
-        // head_turn phases: 'frontal' → 'turn' → 'return' → submit
-        let phase = 'frontal', turnCount = 0, backCount = 0, beforeFrame = null, turnFrame = null;
-        let baselineRoll = 0;
-        this._liveness = null;
         this._debug?.begin();
         this._goToStep(2);
         document.getElementById("stepRoomCode").style.display = "none";
@@ -259,24 +198,6 @@ class CheckinFlow {
         const setProgress = p => { if (ring) ring.style.strokeDashoffset = String(100 - p); };
         setProgress(0);
 
-        let turnAction = null, challengeNonce = null;
-        if (this.livenessMode === 'head_turn') {
-            try {
-                const challenge = await this._fetchLivenessChallenge();
-                turnAction = challenge.actions[0];
-                challengeNonce = challenge.nonce;
-            } catch (e) {
-                if (!active()) return;
-                console.info('step=liveness_challenge result=error details={}');
-                this._goToStep(3);
-                document.getElementById('doneLoadingView').style.display = 'none';
-                document.getElementById('doneResultView').style.display = 'block';
-                this._showDone('error', 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ — กดลองใหม่', true);
-                return;
-            }
-        }
-        const turnLabel = CheckinFlow.GESTURE_LABELS[turnAction] || 'ทำตามคำสั่ง';
-        const isTilt = !!turnAction && turnAction.startsWith('tilt_');
         if (!active()) return;
         if (performance.now() >= this._proximity.deadline) {
             this._expireProximity();
@@ -342,14 +263,6 @@ class CheckinFlow {
             }
         };
         this._streamTimeoutId = setTimeout(expireCapture, 40000);
-        const snapFrame = () => {
-            const snap = document.createElement('canvas');
-            snap.width  = video.videoWidth  || 640;
-            snap.height = video.videoHeight || 480;
-            snap.getContext('2d').drawImage(video, 0, 0);
-            return snap.toDataURL('image/jpeg', 0.85);
-        };
-
         status.textContent = 'จัดใบหน้าให้อยู่ในกรอบวงรี';
 
         // The face model script normally finished downloading during the room step.
@@ -453,45 +366,6 @@ class CheckinFlow {
                 failed: Object.entries({inCenter, closeEnough, pitchOk, rollOk, yawOk, mouthOk})
                     .filter(([, passed]) => !passed).map(([name]) => name)});
 
-            const rollDelta = CheckinFlow.eyeRollDeg(lm, video.videoWidth, video.videoHeight) - baselineRoll;
-            if (phase === 'turn') {
-                // Same thresholds as mediapipe_liveness.js (raw frame coordinates). A tilt
-                // is measured from the frontal frame and must not also be a turn.
-                const yaw = CheckinFlow.eyeYaw(lm, video.videoWidth, video.videoHeight);
-                const turned = isTilt
-                    ? noseRelX > 0.35 && noseRelX < 0.65 &&
-                      (turnAction === 'tilt_left' ? rollDelta >= CheckinFlow.TILT_DEG : rollDelta <= -CheckinFlow.TILT_DEG)
-                    : turnAction === 'turn_left' ? yaw > CheckinFlow.TURN_YAW : yaw < -CheckinFlow.TURN_YAW;
-                turnCount = turned ? turnCount + 1 : 0;
-                guide.classList.remove('fail');
-                guide.classList.add('ok');
-                status.textContent = turned ? '✓ ค้างไว้สักครู่...' : `${turnLabel} แล้วค้างไว้สักครู่`;
-                if (turnCount >= 3) {
-                    turnFrame = snapFrame();
-                    phase = 'return';
-                    status.textContent = 'มองตรงเข้ากล้องอีกครั้ง';
-                }
-                return;
-            }
-            if (phase === 'return') {
-                const level = !isTilt || Math.abs(rollDelta) < CheckinFlow.LEVEL_DEG;
-                backCount = yawOk && level ? backCount + 1 : 0;
-                if (backCount < 5) {
-                    status.textContent = 'มองตรงเข้ากล้องอีกครั้ง';
-                    return;
-                }
-                this._debug?.event('head turn complete; submitting');
-                countingDown = true;
-                clearTimeout(this._streamTimeoutId);
-                verified = true;
-                status.textContent = '✓ ครบแล้ว — กำลังเช็คชื่อ...';
-                const afterFrame = snapFrame();
-                this._stopStream(this._camStream);
-                this._liveness = {nonce: challengeNonce, turnFrames: [turnFrame], after: afterFrame};
-                await this._submitCheckin(beforeFrame, 'head_turn');
-                return;
-            }
-
             if (faceOk) {
                 guide.classList.remove('fail');
                 guide.classList.add('ok');
@@ -502,14 +376,7 @@ class CheckinFlow {
                 setProgress(Math.min(100, steadyMs / CheckinFlow.READY_MS * 100));
                 status.textContent = '✓ พบใบหน้า — กรุณานิ่งสักครู่...';
 
-                if (ready && this.livenessMode === 'head_turn') {
-                    // The frontal frame the server matches; the turn follows.
-                    this._debug?.event(`${faceReadyFrames} ready frames; head turn requested`);
-                    beforeFrame = snapFrame();
-                    baselineRoll = CheckinFlow.eyeRollDeg(lm, video.videoWidth, video.videoHeight);
-                    phase = 'turn';
-                    status.textContent = `${turnLabel} แล้วค้างไว้สักครู่`;
-                } else if (ready) {
+                if (ready) {
                     this._debug?.event(`${faceReadyFrames} ready frames; capture complete`);
                     countingDown = true;
                     clearTimeout(this._streamTimeoutId);
@@ -627,26 +494,7 @@ class CheckinFlow {
         document.getElementById('receiptCountdown').textContent = '';
         document.getElementById('stepVerify').style.display = 'none';
         document.getElementById('stepDone').style.display = 'none';
-        if (this.proximityMethod === 'ble') {
-            document.getElementById('stepBleRoom').style.display = 'block';
-            document.getElementById('bleRoomStatus').textContent = '';
-            const warn = document.getElementById('bleUnsupportedWarning');
-            const btn  = document.getElementById('bleRoomBtn');
-            if (!navigator.bluetooth) {
-                // Covers any unsupported browser, not just the iOS UA sniff
-                // that may already have shown a warning server-side.
-                warn.textContent = this.sessionCodeEnabled
-                    ? 'เบราว์เซอร์นี้ไม่รองรับ Web Bluetooth — ใช้รหัสจากจอของอาจารย์ด้านล่างแทน'
-                    : 'เบราว์เซอร์นี้ไม่รองรับ Web Bluetooth — กรุณาใช้ Chrome หรือ Edge บนคอมพิวเตอร์ Windows เพื่อเช็คชื่อ';
-                warn.style.display = 'block';
-                btn.disabled = true;
-                btn.textContent = 'ไม่รองรับ Bluetooth';
-            } else {
-                warn.style.display = 'none';
-                btn.disabled = false;
-                btn.textContent = 'หาอุปกรณ์ในห้อง';
-            }
-        } else if (this.proximityMethod === 'broadcast') {
+        if (this.proximityMethod === 'broadcast') {
             document.getElementById('stepBroadcastRoom').style.display = 'block';
             document.getElementById('broadcastStatus').textContent = '';
             document.getElementById('broadcastRetryBtn').style.display = 'none';
@@ -721,7 +569,7 @@ class CheckinFlow {
         if (!input.reportValidity() || this._submitting) return;
         this._submitting = true;
         try {
-            await this._verifyProximity('', null, 'code', {session_code: input.value});
+            await this._verifyProximity('', 'code', {session_code: input.value});
         } finally {
             this._submitting = false;
         }
@@ -734,40 +582,6 @@ class CheckinFlow {
         this._submitting = true;
         try {
             await this._verifyProximity(input.value);
-        } finally {
-            this._submitting = false;
-        }
-    }
-
-    async startBleRoomScan() {
-        if (this._submitting) return;
-        this._submitting = true;
-        const btn    = document.getElementById('bleRoomBtn');
-        const status = document.getElementById('bleRoomStatus');
-        btn.disabled = true;
-        status.textContent = 'กำลังเปิดตัวเลือกอุปกรณ์ Bluetooth...';
-
-        let result;
-        try {
-            result = await new BLERoomScanner().proveRoom(room => this._fetchBleChallenge(room));
-        } catch (error) {
-            console.info('step=ble_read result=error details={}');
-            result = {ok: false, error: 'ไม่สามารถเชื่อมต่อหรืออ่านค่าจากอุปกรณ์ได้ — กรุณาลองใหม่อีกครั้ง'};
-        }
-        this._submitting = false;
-
-        if (!result.ok) {
-            console.info('step=ble_read result=reject details=' + JSON.stringify({code: result.code || 'read_error'}));
-            status.textContent = result.error;
-            btn.disabled = false;
-            btn.textContent = 'ลองใหม่';
-            return;
-        }
-
-        status.textContent = 'อ่านค่าห้องแล้ว — กำลังตรวจสอบก่อนเปิดกล้อง...';
-        this._submitting = true;
-        try {
-            await this._verifyProximity(result.room, result.response);
         } finally {
             this._submitting = false;
         }
@@ -829,7 +643,7 @@ class CheckinFlow {
         this._timing.first_ms = scanner.firstMs;
         status.textContent = 'พบสัญญาณห้อง ' + result.room;
         // The camera opens now; the server checks the board code meanwhile.
-        await this._verifyProximity(result.room, null, null, {broadcast_payload: result.payload}, true);
+        await this._verifyProximity(result.room, null, {broadcast_payload: result.payload}, true);
     }
 
     /** Pending proximity (no receipt yet) and the camera starting: {pending, settle, capture}. */
@@ -843,30 +657,12 @@ class CheckinFlow {
         return {pending, settle, capture: this._startVerify()};
     }
 
-    async _fetchBleChallenge(room) {
-        try {
-            const res = await fetch('/api/checkin/ble/challenge', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '',
-                },
-                body: JSON.stringify({session_id: this.sessionId, room_code: room}),
-            });
-            const body = await res.json();
-            if (res.ok && body.ok && typeof body.nonce === 'string') return {ok: true, nonce: body.nonce};
-            return {ok: false, error: body.error || 'ขอรหัสยืนยันจากระบบไม่สำเร็จ กรุณาลองใหม่'};
-        } catch {
-            return {ok: false, error: 'ไม่สามารถเชื่อมต่อระบบได้ กรุณาลองใหม่'};
-        }
-    }
-
     // early (broadcast board): the camera starts while the server checks the board
     // code, and the check-in itself waits for the receipt (_submitCheckin). Pass true
     // to open the camera here, or the {pending, settle, capture} of _openCameraEarly.
     static EARLY_RECEIPT_MS = 90000;
 
-    async _verifyProximity(room, bleResponse, via = null, extra = {}, early = false) {
+    async _verifyProximity(room, via = null, extra = {}, early = false) {
         const status = document.getElementById('proximityStatus');
         status.textContent = 'กำลังตรวจสอบตำแหน่งห้องเรียน...';
         const started = performance.now();
@@ -884,7 +680,6 @@ class CheckinFlow {
                     'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '',
                 },
                 body: JSON.stringify({session_id: this.sessionId, room_code: room,
-                                      ...(bleResponse ? {ble_response: bleResponse} : {}),
                                       ...(via ? {proximity_via: via} : {}), ...extra}),
             });
             const result = await response.json();
@@ -926,9 +721,6 @@ class CheckinFlow {
             status.textContent = 'ไม่สามารถเชื่อมต่อระบบตรวจสอบตำแหน่งได้ กรุณาลองใหม่';
         } finally {
             settle(false);   // no-op once the receipt arrived
-            if (this.proximityMethod === 'ble' && navigator.bluetooth) {
-                document.getElementById('bleRoomBtn').disabled = false;
-            }
             // Refused (no receipt): a new board code needs a new scan. An early attempt
             // that was replaced (e.g. expiry started a new scan) leaves the button alone.
             if (this.proximityMethod === 'broadcast' && !issued && via === null && !(early && this._proximity)) {
@@ -982,7 +774,6 @@ class CheckinFlow {
         if (this._timing) this._timing.capture_ms = captureMs;
         this._debug?.event('submit check-in');
         document.getElementById("stepRoomCode").style.display = "none";
-        document.getElementById("stepBleRoom").style.display = "none";
         this._retryRoomCode = false;
         this._goToStep(3);
         this._setPopup(false);   // the checking bar stays on the page
@@ -1011,10 +802,6 @@ class CheckinFlow {
                     liveness_pass:   true,
                     face_image:      faceImage,
                     face_images:     burst.length ? burst : [faceImage],
-                    // head_turn only: the server re-checks these against face_image.
-                    liveness_nonce:       this._liveness?.nonce,
-                    liveness_turn_frames: this._liveness?.turnFrames,
-                    liveness_after:       this._liveness?.after,
                     client_timing:        this._timing || null,
                 }),
             });

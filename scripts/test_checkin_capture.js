@@ -12,7 +12,7 @@ function harness(debug, options = {}) {
         appendChild(child) {child.parentElement = this;}, after(child) {child.parentElement = this.parentElement;},
         getContext() {return {clearRect() {}, drawImage() {}, getImageData() {return {data: Array(16).fill(brightness)};}};},
         toDataURL() {encodes++; return 'image';}, focus() {}, async play() {if (options.playError) throw Error('play');}});
-    for (const id of ['videoVerify', 'stepVerify', 'stepDone', 'stepRoomCode', 'stepBleRoom']) elements.set(id, node());
+    for (const id of ['videoVerify', 'stepVerify', 'stepDone', 'stepRoomCode', 'stepBroadcastRoom']) elements.set(id, node());
     elements.get('videoVerify').parentElement = node();
     elements.get('stepVerify').parentElement = node();
     Object.assign(elements.get('videoVerify'), {videoWidth: 480, videoHeight: 640, readyState: options.sendError ? 2 : 0});
@@ -41,8 +41,7 @@ function harness(debug, options = {}) {
         },
     });
     vm.runInContext((debug ? read('checkin_debug.js') : '') + read('checkin_flow.js') +
-        `\nglobalThis.flow = new CheckinFlow({debug: ${debug}, proximityMethod: 'ble',
-            livenessMode: '${options.livenessMode || 'passive'}'});`, context);
+        `\nglobalThis.flow = new CheckinFlow({debug: ${debug}, proximityMethod: 'broadcast'});`, context);
     const flow = context.flow;
     flow._sleep = async () => {};
     flow._drawFaceFeatures = () => {};
@@ -141,67 +140,5 @@ function landmarks(ear = .28) {
         assert.equal(e.flow.result.kind, 'error'); assert.equal(e.closes(), 1);
     }
 
-    // head_turn: frontal → server-chosen turn held 3 frames → 5 frontal frames → submit.
-    const turned = x => { const lm = landmarks(); lm[1] = {x, y: .5}; return lm; };  // noseRelX=(x-.3)/.4
-    const turn = harness(false, {livenessMode: 'head_turn', turn: 'turn_left'});
-    await turn.flow._startVerify();
-    for (let i = 0; i < N; i++) await turn.frame(landmarks());
-    assert.equal(turn.submits(), 0, 'head_turn does not submit after the frontal frames alone');
-    assert.match(turn.elements.get('verifyStatus').textContent, /ซ้าย/);
-    for (let i = 0; i < 2; i++) await turn.frame(turned(.6));
-    await turn.frame(landmarks());
-    for (let i = 0; i < 3; i++) await turn.frame(turned(.2));   // wrong way never counts
-    for (let i = 0; i < 3; i++) await turn.frame(turned(.6));   // 3 consecutive after the reset
-    for (let i = 0; i < 4; i++) await turn.frame(landmarks());
-    assert.equal(turn.submits(), 0, 'waits for 5 frontal frames after the turn');
-    await turn.frame(landmarks());
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(turn.submits(), 1);
-    assert.equal(turn.flow.submittedAction, 'head_turn');
-    assert.equal(turn.flow._liveness.nonce, 'n-1');
-    assert.equal(turn.flow._liveness.turnFrames.length, 1);
-    assert.equal(typeof turn.flow._liveness.after, 'string');
-    const right = harness(false, {livenessMode: 'head_turn', turn: 'turn_right'});
-    await right.flow._startVerify();
-    for (let i = 0; i < N; i++) await right.frame(landmarks());
-    for (let i = 0; i < 5; i++) await right.frame(turned(.6));   // turned left: not the request
-    for (let i = 0; i < 5; i++) await right.frame(landmarks());
-    assert.equal(right.submits(), 0, 'the other direction does not complete the challenge');
-    const offline = harness(false, {livenessMode: 'head_turn', fetchError: true});
-    await offline.flow._startVerify();
-    assert.equal(offline.flow.result.kind, 'error');
-    assert.equal(offline.streams(), 0, 'no camera without a challenge');
-    // Tilt: roll every landmark about the frame centre in pixels (video is 480x640).
-    // +deg lowers the image-right eye = tilt_left in the server's terms.
-    const tilted = (deg, base = landmarks()) => base.map(p => {
-        const t = deg * Math.PI / 180, x = (p.x - .5) * 480, y = (p.y - .5) * 640;
-        return {x: .5 + (x * Math.cos(t) - y * Math.sin(t)) / 480, y: .5 + (x * Math.sin(t) + y * Math.cos(t)) / 640};
-    });
-    const tilt = harness(false, {livenessMode: 'head_turn', turn: 'tilt_left'});
-    await tilt.flow._startVerify();
-    for (let i = 0; i < N; i++) await tilt.frame(landmarks());
-    assert.match(tilt.elements.get('verifyStatus').textContent, /เอียงศีรษะไปทางซ้าย/);
-    for (let i = 0; i < 3; i++) await tilt.frame(tilted(10));    // too small
-    for (let i = 0; i < 3; i++) await tilt.frame(tilted(-25));   // wrong way
-    for (let i = 0; i < 5; i++) await tilt.frame(landmarks());
-    assert.equal(tilt.submits(), 0, 'a small or opposite tilt does not complete the challenge');
-    for (let i = 0; i < 3; i++) await tilt.frame(tilted(25));
-    for (let i = 0; i < 5; i++) await tilt.frame(tilted(20));    // still tilted: not back yet
-    assert.equal(tilt.submits(), 0, 'waits for the head to come back level');
-    for (let i = 0; i < 5; i++) await tilt.frame(landmarks());
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(tilt.submits(), 1);
-    assert.equal(tilt.flow._liveness.turnFrames.length, 1);
-    // Phone held at -12 degrees: the tilt counts from there, not from level.
-    const held = harness(false, {livenessMode: 'head_turn', turn: 'tilt_left'});
-    await held.flow._startVerify();
-    for (let i = 0; i < N; i++) await held.frame(tilted(-12));
-    for (let i = 0; i < 3; i++) await held.frame(tilted(0));      // +12 from the start: not enough
-    for (let i = 0; i < 5; i++) await held.frame(tilted(-12));
-    assert.equal(held.submits(), 0);
-    for (let i = 0; i < 3; i++) await held.frame(tilted(8));      // +20 from the start
-    for (let i = 0; i < 5; i++) await held.frame(tilted(-12));
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(held.submits(), 1, 'tilt measured from the frontal frame');
-    console.log('PASS: preloaded face model and progress ring, capture without eye calibration, one stream/close, timeout, expiry, stale callbacks, promise failures, head turn and tilt');
+    console.log('PASS: preloaded face model and progress ring, capture without eye calibration, one stream/close, timeout, expiry, stale callbacks, promise failures');
 })().catch(error => {console.error(error); process.exitCode = 1;});

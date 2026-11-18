@@ -19,11 +19,7 @@ from app.services.security_service import (
     verify_device_token_details, csrf_protect,
 )
 from app.services.esp32_totp import verify_code
-from app.services import ble_challenge, class_open, proximity_receipt
-from app.services.liveness_challenge import (
-    new_challenge as new_liveness_challenge, verify as verify_liveness,
-    CHALLENGE_TTL_S as LIVENESS_CHALLENGE_TTL_S, CHECKIN_ACTIONS,
-)
+from app.services import class_open, proximity_receipt
 from app import limiter as _limiter
 
 api_checkin_bp = Blueprint("api_checkin", __name__)
@@ -81,19 +77,12 @@ def checkin():
     if receipt_error is not None:
         return receipt_error
 
-    # M7: whitelist liveness_action — reject arbitrary strings
-    _ALLOWED_LIVENESS_ACTIONS = {"passive", "turn_left", "head_turn"}
+    # M7: whitelist liveness_action — reject arbitrary strings. Check-in liveness is
+    # passive: the anti-spoof models on the face frame (no gesture).
+    _ALLOWED_LIVENESS_ACTIONS = {"passive"}
     if not isinstance(liveness_action, str) or liveness_action not in _ALLOWED_LIVENESS_ACTIONS:
         reject("liveness_action_invalid", received=data.get("liveness_action"))
         return jsonify({"ok": False, "error": "ข้อมูลไม่ถูกต้อง"}), 400
-    # The client chooses liveness_action, so in head_turn mode anything else is
-    # refused; otherwise a still photo could be submitted as "passive".
-    if current_app.config.get("CHECKIN_LIVENESS", "head_turn") == "head_turn" \
-            and liveness_action != "head_turn":
-        reject("liveness_challenge_required", received=liveness_action)
-        return jsonify({"ok": False, "retry_face": True,
-                        "error": "กรุณาทำตามคำสั่งหันหน้าก่อนเช็คชื่อ — กดลองใหม่"}), 400
-
     if not all([session_id, face_image]):
         reject("required_fields_missing")
         return jsonify({"ok": False, "error": "ข้อมูลไม่ครบ"}), 400
@@ -244,41 +233,6 @@ def checkin():
             "retry_face": True,
         }), 400
 
-    # ─── 4c. Server-verified head turn ───────────────────────────────────────
-    # face_image is the frontal frame of the challenge, so the face matched below
-    # is the one the turn frames show. One attempt per challenge.
-    if liveness_action == "head_turn":
-        challenge   = session.pop("checkin_liveness_challenge", None)
-        turn_frames = data.get("liveness_turn_frames")
-        after_frame = data.get("liveness_after")
-        retry_turn  = "ตรวจท่าทางหันหน้าไม่ผ่าน — กดลองใหม่แล้วหันหน้าตามคำสั่ง"
-        if (not isinstance(turn_frames, list) or not 1 <= len(turn_frames) <= 2
-                or not all(isinstance(f, str) and f for f in turn_frames + [after_frame])):
-            reject("liveness_frames_invalid")
-            return jsonify({"ok": False, "error": retry_turn, "retry_face": True}), 400
-        extra_frames = []
-        for frame in turn_frames + [after_frame]:
-            if not server_validate_frame(frame)["valid"]:
-                reject("liveness_frame_invalid")
-                return jsonify({"ok": False, "error": retry_turn, "retry_face": True}), 400
-            try:
-                extra_frames.append(_decode_image(frame))
-            except Exception as error:
-                reject("liveness_frame_decode_error", exception_type=type(error).__name__)
-                return jsonify({"ok": False, "error": retry_turn, "retry_face": True}), 400
-        try:
-            with stage("liveness_challenge"):
-                live = verify_liveness(challenge, data.get("liveness_nonce"), raw_frame,
-                                       extra_frames[:-1], extra_frames[-1])
-        except Exception as error:
-            _log.error(f"[LIVENESS] challenge check unavailable: {type(error).__name__}")
-            reject("liveness_challenge_unavailable", exception_type=type(error).__name__)
-            return jsonify({"ok": False, "retry_face": True,
-                            "error": "ระบบตรวจสอบใบหน้าขัดข้องชั่วคราว กรุณาลองใหม่อีกครั้ง"}), 503
-        if not live["passed"]:
-            reject("liveness_challenge_failed", failure=live["reason"], yaws=live["yaws"], rolls=live["rolls"])
-            return jsonify({"ok": False, "error": retry_turn, "retry_face": True}), 400
-        event("liveness_challenge", "pass", yaws=live["yaws"], rolls=live["rolls"], scores=live["scores"])
     _t8 = time.perf_counter()
 
     # ─── 5. Device binding (determines threshold) ─────────────────────────────
@@ -402,11 +356,10 @@ def _record_attendance(sess, session_id, student_id, score, antispoof_pass, live
             "session_id":      session_id,
             "student_id":      student_id,
             # Room proximity is the receipt (TOTP code or the room board's
-            # signed nonce) verified above.
+            # signed rolling code) verified above.
             "ble_pass":        False,
-            # DB column keeps its name. It records the anti-spoof result; in
-            # head_turn mode the turn was also verified (a failure returned
-            # above), in passive mode anti-spoof is the only liveness signal.
+            # DB column keeps its name. It records the anti-spoof result, the
+            # only liveness signal at check-in (passive, no gesture).
             "liveness_pass":   antispoof_pass,
             "liveness_action": liveness_action or "",
             "face_score":      round(score, 4),
@@ -439,21 +392,6 @@ def _record_attendance(sess, session_id, student_id, score, antispoof_pass, live
                     "status": status, "check_in_at": now.isoformat()})
 
 
-# ─── Head-turn challenge for check-in liveness ───────────────────────────────
-
-@api_checkin_bp.route("/api/checkin/liveness/challenge", methods=["POST"])
-@login_required
-@role_required("student")
-@_limiter.limit("10 per minute")
-@csrf_protect
-def checkin_liveness_challenge():
-    """Issue the single random gesture (turn or tilt) the next /api/checkin must show."""
-    challenge = new_liveness_challenge(count=CHECKIN_ACTIONS)
-    session["checkin_liveness_challenge"] = challenge
-    return jsonify({"nonce": challenge["nonce"], "actions": challenge["actions"],
-                    "expires_in": LIVENESS_CHALLENGE_TTL_S})
-
-
 def _via_code(data):
     """The student proved the room with the code on the teacher's screen (CHECKIN_SESSION_CODE)."""
     return data.get("proximity_via") == "code" and bool(current_app.config.get("CHECKIN_SESSION_CODE"))
@@ -462,7 +400,7 @@ def _via_code(data):
 def _eligible(data):
     student_id = session["user_id"]
     session_id = data.get("session_id")
-    proximity_method = current_app.config.get("CHECKIN_PROXIMITY_METHOD", "ble")
+    proximity_method = current_app.config.get("CHECKIN_PROXIMITY_METHOD", "broadcast")
     # The student's courses are read while the session is looked up, instead of one
     # query after the other (~125 ms each, on every proximity check and check-in;
     # measured 2026-11-10). The answer is only used at "enrollment_lookup" below.
@@ -493,10 +431,10 @@ def _eligible(data):
         reject("session_closed")
         return None, (jsonify({"ok": False, "error": "คาบเรียนนี้ปิดการเช็คชื่อแล้ว"}), 400)
 
-    # ─── 1c. BLE room proximity check (replaces TOTP when enabled) ───────────
+    # ─── 1c. Room board (broadcast) proximity check (replaces TOTP when enabled) ─
     # Skipped for the teacher's session code: that code is bound to this session,
     # and /api/checkin accepts it only through a receipt issued for method "code".
-    if proximity_method in ("ble", "broadcast") and not _via_code(data):
+    if proximity_method == "broadcast" and not _via_code(data):
         beacon = sess.get("beacons") or {}
         configured_room = (beacon.get("ble_room_code") or "").strip()
         if not configured_room:
@@ -559,7 +497,7 @@ def _receipt_method(data):
         return "line", RECEIPT_TTL_SECONDS
     if _via_code(data):
         return "code", proximity_receipt.TTL_SECONDS
-    return current_app.config.get("CHECKIN_PROXIMITY_METHOD", "ble"), proximity_receipt.TTL_SECONDS
+    return current_app.config.get("CHECKIN_PROXIMITY_METHOD", "broadcast"), proximity_receipt.TTL_SECONDS
 
 
 def _verify_receipt(data):
@@ -588,11 +526,11 @@ def checkin_proximity():
     if not isinstance(data, dict) or not data:
         reject("payload_empty")
         return jsonify(ok=False, error="ไม่พบข้อมูล"), 400
-    proximity_method = current_app.config.get("CHECKIN_PROXIMITY_METHOD", "ble")
+    proximity_method = current_app.config.get("CHECKIN_PROXIMITY_METHOD", "broadcast")
     via_code = _via_code(data)
     # Room possession factor. TOTP: cheap, checked before any DB/costly work,
-    # exactly as before. BLE: needs the session's beacon, so the room code is
-    # compared in _eligible (§1c) and the board's signed nonce right after it.
+    # exactly as before. Broadcast: needs the session's beacon, so the room code is
+    # compared in _eligible (§1c) and the board's signed rolling code right after it.
     # Teacher's session code: checked after _eligible, against this session.
     if proximity_method == "totp" and not via_code:
         # Configuration is validated at boot; unexpected verifier failures are F-16 503.
@@ -629,10 +567,6 @@ def checkin_proximity():
                 return jsonify(ok=False, error_code="room_code_invalid", retry_room_code=True,
                                error="รหัสไม่ถูกต้องหรือหมดอายุ — ดูรหัสล่าสุดจากจอของอาจารย์แล้วกรอกใหม่"), 400
             method, room = "code", ""
-        elif proximity_method == "ble":
-            ble_error = _verify_ble_response(sess, data)
-            if ble_error is not None:
-                return ble_error
         elif proximity_method == "broadcast":
             broadcast_error = _verify_broadcast(sess, data)
             if broadcast_error is not None:
@@ -644,40 +578,6 @@ def checkin_proximity():
         return jsonify(ok=False, error=_receipt_message("proximity_verifier_error")), 503
     event("proximity_preflight", "pass")
     response = jsonify(ok=True, proximity_receipt=token, expires_in=proximity_receipt.TTL_SECONDS)
-    response.headers["Cache-Control"] = "no-store"
-    return response
-
-
-# ─── BLE challenge: the room board signs a server nonce ──────────────────────
-
-@api_checkin_bp.route("/api/checkin/ble/challenge", methods=["POST"])
-@audited_checkin
-@login_required
-@role_required("student")
-@_limiter.limit("10 per minute")
-@csrf_protect
-def checkin_ble_challenge():
-    """Issue the nonce the room board must sign (BLE mode). One pending per student."""
-    if current_app.config.get("CHECKIN_PROXIMITY_METHOD", "ble") != "ble":
-        reject("ble_challenge_disabled")
-        return jsonify(ok=False, error="ไม่ได้เปิดใช้การยืนยันด้วย Bluetooth"), 404
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict) or not data:
-        reject("payload_empty")
-        return jsonify(ok=False, error="ไม่พบข้อมูล"), 400
-    try:
-        sess, error = _eligible(data)          # session open, enrolled, right room code
-        if error is not None:
-            return error
-        if not _ble_secret(sess.get("beacon_id")):
-            return _ble_unconfigured()
-    except Exception as error:
-        reject("proximity_verifier_error", exception_type=type(error).__name__)
-        return jsonify(ok=False, error=_receipt_message("proximity_verifier_error")), 503
-    challenge = ble_challenge.new_challenge(data.get("session_id"), sess.get("beacon_id"))
-    session["ble_challenge"] = challenge
-    event("ble_challenge", "issued")
-    response = jsonify(ok=True, nonce=challenge["nonce"], expires_in=ble_challenge.TTL_SECONDS)
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -698,24 +598,6 @@ def _ble_unconfigured():
     reject("ble_secret_unconfigured")
     return jsonify(ok=False, error_code="room_code_unavailable", retry_room_code=True,
                    error="อุปกรณ์ของห้องนี้ยังไม่ได้ตั้งค่า กรุณาแจ้งอาจารย์"), 503
-
-
-def _verify_ble_response(sess, data):
-    challenge = session.pop("ble_challenge", None)   # one answer per nonce
-    secret = _ble_secret(sess.get("beacon_id"))
-    if not secret:
-        return _ble_unconfigured()
-    reason = ble_challenge.verify(challenge, data.get("session_id"), sess.get("beacon_id"),
-                                  secret, data.get("ble_response"))
-    if reason:
-        reject(reason)
-        message = ("หมดเวลายืนยันกับอุปกรณ์ในห้อง กรุณากดหาอุปกรณ์ใหม่"
-                   if reason == "ble_challenge_expired" else
-                   "อุปกรณ์ในห้องยืนยันไม่ผ่าน กรุณากดหาอุปกรณ์ใหม่ หากยังไม่ได้ให้แจ้งอาจารย์")
-        return jsonify(ok=False, error_code="room_code_invalid", retry_room_code=True,
-                       error=message), 400
-    event("ble_challenge", "pass")
-    return None
 
 
 def _verify_broadcast(sess, data):

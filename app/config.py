@@ -62,23 +62,13 @@ class Config:
     # Check-in proximity method: "ble" (default: signed nonce challenge against the
     # room's ESP32 over Web Bluetooth), "totp" (6-digit code from a room screen) or
     # "broadcast" (signed rolling code the room board advertises; read by the app).
-    CHECKIN_PROXIMITY_METHOD = os.getenv("CHECKIN_PROXIMITY_METHOD", "ble").lower()
-    if CHECKIN_PROXIMITY_METHOD not in ("totp", "ble", "broadcast"):
+    CHECKIN_PROXIMITY_METHOD = os.getenv("CHECKIN_PROXIMITY_METHOD", "broadcast").lower()
+    if CHECKIN_PROXIMITY_METHOD not in ("totp", "broadcast"):
         _log.warning(
             f"[SmartCheck] CHECKIN_PROXIMITY_METHOD={CHECKIN_PROXIMITY_METHOD!r} is invalid "
-            f"(expected 'totp', 'ble' or 'broadcast') — falling back to 'ble'."
+            f"(expected 'totp' or 'broadcast') — falling back to 'broadcast'."
         )
-        CHECKIN_PROXIMITY_METHOD = "ble"
-
-    # Check-in liveness: "head_turn" (server-verified random turn, default) or
-    # "passive" (legacy hands-free capture; anti-spoof only). Rollback switch only.
-    CHECKIN_LIVENESS = os.getenv("CHECKIN_LIVENESS", "head_turn").lower()
-    if CHECKIN_LIVENESS not in ("head_turn", "passive"):
-        _log.warning(
-            f"[SmartCheck] CHECKIN_LIVENESS={CHECKIN_LIVENESS!r} is invalid "
-            f"(expected 'head_turn' or 'passive') — falling back to 'head_turn'."
-        )
-        CHECKIN_LIVENESS = "head_turn"
+        CHECKIN_PROXIMITY_METHOD = "broadcast"
 
     # Face stack: "arcface" (InsightFace buffalo_l), the only engine since face
     # stack v2 Phase 5. FACE_CLAHE and the three thresholds below must be set

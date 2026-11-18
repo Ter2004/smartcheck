@@ -420,7 +420,6 @@ def start_target():
 @login_required
 @role_required("student")
 def checkin():
-    import re
     import datetime as _dt_mod
     user_id = session["user_id"]
     selected_id = request.args.get("session_id")
@@ -456,15 +455,11 @@ def checkin():
         if res and res.data:
             already_checked = True
 
-    ua = request.headers.get("User-Agent", "")
-    ios_warning = bool(re.search(r"iPhone|iPad|iPod", ua, re.I))
-
     if selected_id:
         # The check-in page shows no week table: skip its three reads.
         return render_template(
             "student/checkin.html",
             session_data=session_data,
-            ios_warning=ios_warning,
             already_checked=already_checked,
             week_schedules=[],
             week_session_map={},

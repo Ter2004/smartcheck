@@ -5,9 +5,9 @@ const vm = require('node:vm');
 
 const read = name => fs.readFileSync(path.join(__dirname, '../app/static/js/', name), 'utf8');
 const context = vm.createContext({console});
-vm.runInContext(read('mediapipe_liveness.js') + read('checkin_flow.js') +
-    '\nglobalThis.api = {buildActionChecker, eyeYaw, noseRelX, TURN_YAW, CheckinFlow};', context);
-const {buildActionChecker, eyeYaw, noseRelX, TURN_YAW, CheckinFlow} = context.api;
+vm.runInContext(read('mediapipe_liveness.js') +
+    '\nglobalThis.api = {buildActionChecker, eyeYaw, noseRelX, TURN_YAW};', context);
+const {buildActionChecker, eyeYaw, noseRelX, TURN_YAW} = context.api;
 const video = {videoWidth: 640, videoHeight: 480};
 
 // Eye centres at x 0.43 / 0.57 (corners ±0.03), cheeks at 0.35 / 0.65. `noseX` moves the
@@ -32,9 +32,6 @@ assert.ok(near(eyeYaw(face({noseX: 0.57}), video), 0.5), 'nose at the image-righ
 assert.ok(eyeYaw(face({noseX: 0.43}), video) < 0, 'nose toward image-left is turn_right');
 assert.ok(near(eyeYaw(face({noseX: 0.55, deg: 25}), video), eyeYaw(face({noseX: 0.55}), video)),
           'measured along the eye line, so a tilt does not read as a turn');
-assert.ok(near(CheckinFlow.eyeYaw(face({noseX: 0.55, deg: 10}), 480, 640), eyeYaw(face({noseX: 0.55, deg: 10}), {videoWidth: 480, videoHeight: 640})),
-          'check-in and enrollment use the same formula');
-assert.equal(CheckinFlow.TURN_YAW, TURN_YAW, 'check-in and enrollment use the same threshold');
 assert.ok(TURN_YAW > 0.20, 'browser asks for more than the server TURN_MIN_YAW');
 
 const turnLeft = () => buildActionChecker('turn_left', video);

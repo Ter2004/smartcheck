@@ -64,26 +64,20 @@ class IntegratedTOTPTests(unittest.TestCase):
             self.stack.enter_context(patch.object(route, name, return_value=result))
         self.stack.enter_context(patch.object(route, '_decode_image',
             side_effect=lambda image: np.full((64, 64, 3), int(image), dtype=np.uint8)))
-        # Head-turn verification (RetinaFace/FaceNet) is covered by
-        # test_liveness_challenge; here it passes unless a test says otherwise.
-        self.verify_liveness = self.stack.enter_context(patch.object(route, 'verify_liveness',
-            return_value={'passed': True, 'reason': 'passed', 'yaws': [0., .3, 0.], 'rolls': [0., 0., 0.],
-                          'scores': {}}))
         self.web = Flask(__name__)
         self.web.config.update(SECRET_KEY='test', ESP32_TOTP_SECRET=SECRET,
                                PROXIMITY_RECEIPT_SECRET='r' * 64,
                                EMBEDDING_INTEGRITY_SALT='salt', RATELIMIT_ENABLED=False,
                                FACE_ENGINE='arcface', FACE_CLAHE='off', ARCFACE_MATCH_THRESHOLD='0.4',
                                ARCFACE_DUP_THRESHOLD='0.5', ENROLL_SELF_SIM_MIN='0.6',  # test values
-                               CHECKIN_PROXIMITY_METHOD='totp')  # default is 'ble'
+                               CHECKIN_PROXIMITY_METHOD='totp')  # default is 'broadcast'
         app.limiter.init_app(self.web)
         self.web.register_blueprint(route.api_checkin_bp)
         self.client = self.web.test_client()
         with self.client.session_transaction() as session:
             session.update(user_id='student', user_role='student', csrf_token='csrf')
-        self.payload = dict(session_id='session', liveness_action='head_turn',
+        self.payload = dict(session_id='session', liveness_action='passive',
                             face_image='20', face_images=['20', '80', '140'],
-                            liveness_nonce='n-1', liveness_turn_frames=['60'], liveness_after='100',
                             room_code=totp.generate_code(SECRET, NOW))
 
     def post(self):
@@ -122,20 +116,6 @@ class IntegratedTOTPTests(unittest.TestCase):
                 self.assertIn('step=course_not_enrolled result=reject', '\n'.join(logs.output))
         self.assertEqual(self.db.records, [])
 
-    def test_head_turn_is_checked_against_the_matched_frame(self):
-        issued = self.client.post('/api/checkin/liveness/challenge', headers={'X-CSRF-Token': 'csrf'})
-        self.assertEqual(issued.status_code, 200)
-        self.assertEqual(len(issued.json['actions']), 1)
-        self.payload['liveness_nonce'] = issued.json['nonce']
-        self.assertEqual(self.post().status_code, 200)
-        challenge, nonce, before, turns, after = self.verify_liveness.call_args.args
-        self.assertEqual(challenge['nonce'], issued.json['nonce'])
-        self.assertEqual(nonce, issued.json['nonce'])
-        # face_image ('20') is the frontal frame; turn '60' and after '100' follow.
-        self.assertEqual((before[0, 0, 0], turns[0][0, 0, 0], after[0, 0, 0]), (20, 60, 100))
-        with self.client.session_transaction() as session:
-            self.assertNotIn('checkin_liveness_challenge', session)
-
     def test_invalid_temporal_frame_is_not_decoded(self):
         route.server_validate_frame.side_effect = (
             lambda image: {'valid': image != '80', 'reason': 'frame_too_large', 'metadata': {}})
@@ -143,43 +123,6 @@ class IntegratedTOTPTests(unittest.TestCase):
         decoded = [call.args[0] for call in route._decode_image.call_args_list]
         self.assertIn('140', decoded)
         self.assertNotIn('80', decoded)
-
-    def test_failed_head_turn_does_not_check_in(self):
-        self.verify_liveness.return_value = {'passed': False, 'reason': 'wrong_direction:action_1:frontal',
-                                             'yaws': [0., 0., 0.], 'rolls': [0., 0., 0.], 'scores': {}}
-        response = self.post()
-        self.assertEqual(response.status_code, 400)
-        self.assertTrue(response.json['retry_face'])
-        self.assertEqual(self.db.records, [])
-
-    def test_passive_is_refused_unless_configured(self):
-        self.payload['liveness_action'] = 'passive'
-        response = self.post()
-        self.assertEqual(response.status_code, 400)
-        self.assertTrue(response.json['retry_face'])
-        self.assertEqual(self.db.records, [])
-        self.verify_liveness.assert_not_called()
-        self.web.config['CHECKIN_LIVENESS'] = 'passive'
-        self.assertEqual(self.post().status_code, 200)
-        self.verify_liveness.assert_not_called()
-
-    def test_malformed_turn_frames_are_rejected_before_verification(self):
-        for key, value in [('liveness_turn_frames', None), ('liveness_turn_frames', '60'),
-                           ('liveness_turn_frames', []), ('liveness_turn_frames', ['60'] * 3),
-                           ('liveness_turn_frames', [60]), ('liveness_after', None)]:
-            with self.subTest(key=key, value=value):
-                previous = self.payload[key]
-                self.payload[key] = value
-                self.assertEqual(self.post().status_code, 400)
-                self.payload[key] = previous
-        self.verify_liveness.assert_not_called()
-        self.assertEqual(self.db.records, [])
-
-    def test_head_turn_verifier_failure_is_503(self):
-        self.verify_liveness.side_effect = RuntimeError('model unavailable')
-        response = self.post()
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(self.db.records, [])
 
     def test_existing_attendance_rejects_duplicate_without_insert(self):
         self.db.attendance = [{'id': 'existing', 'status': 'present'}]
@@ -301,31 +244,6 @@ class IntegratedTOTPTests(unittest.TestCase):
         self.assertEqual(response.json['error_code'], 'proximity_receipt_expired')
         self.assertEqual(self.db.records, [])
 
-    def test_ble_room_bound_and_rechecked_without_totp(self):
-        self.web.config['CHECKIN_PROXIMITY_METHOD'] = 'ble'
-        self.payload['room_code'] = 'TEST-101'
-        key = bytes(range(32)).hex()
-        original_table = self.db.table
-        def table(name):
-            query = original_table(name)
-            if name == 'sessions':
-                query.execute.return_value.data.update(
-                    beacon_id='beacon', beacons={'ble_room_code': 'TEST-101'})
-            if name == 'beacons':
-                query.execute.return_value = SimpleNamespace(data={'ble_secret': key})
-            return query
-        with patch.object(self.db, 'table', side_effect=table), patch.object(route, 'verify_code') as totp_check:
-            nonce = self.client.post('/api/checkin/ble/challenge', json=self.payload,
-                                     headers={'X-CSRF-Token': 'csrf'}).json['nonce']
-            self.payload['ble_response'] = route.ble_challenge.expected_response(key, nonce)
-            result = self.preflight()
-            self.assertEqual(result.status_code, 200)
-            self.payload['proximity_receipt'] = result.json['proximity_receipt']
-            self.assertEqual(self.final_post().status_code, 200)
-            totp_check.assert_not_called()
-            self.web.config['CHECKIN_PROXIMITY_METHOD'] = 'totp'
-            self.assertEqual(self.final_post().json['error_code'], 'proximity_receipt_invalid')
-
     def test_receipt_secret_missing_aborts_boot(self):
         with patch.dict(os.environ), patch.object(app.db, 'init_app') as initialize:
             os.environ.pop('PROXIMITY_RECEIPT_SECRET', None)
@@ -372,6 +290,14 @@ class IntegratedTOTPTests(unittest.TestCase):
         with self.assertLogs('smartcheck', level='INFO'):
             other = self.post()
         self.assertNotEqual(rid, other.headers['X-Request-ID'])
+
+    def test_gesture_actions_are_refused(self):
+        """Check-in liveness is passive only; the old head-turn action is not accepted."""
+        for action in ('head_turn', 'turn_left'):
+            with self.subTest(action=action):
+                self.payload['liveness_action'] = action
+                self.assertEqual(self.post().status_code, 400)
+        self.assertEqual(self.db.records, [])
 
     def test_empty_action_is_visible(self):
         self.payload['liveness_action'] = ''

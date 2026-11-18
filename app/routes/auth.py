@@ -7,6 +7,10 @@ from flask import Blueprint, abort, jsonify, render_template, request, redirect,
 from app import supabase, supabase_admin
 from app import limiter as _limiter
 from flask_limiter.util import get_remote_address
+
+LOGIN_PER_ACCOUNT = "10 per minute"        # wrong passwords for one account
+LOGIN_PER_ADDRESS = "100 per minute"       # one classroom behind one address
+LOGIN_PAGE_PER_ADDRESS = "1000 per hour"   # opening the sign-in page (default is 200/h)
 from app.models.user_model import get_user_by_id
 from app.services.security_service import csrf_protect_form
 from app.services.session_lifetime import LIFETIME_KEY, login_lifetime_seconds
@@ -106,8 +110,25 @@ def index():
     return _redirect_by_role(session.get("user_role"), app_start=True)
 
 
+def _login_account_key():
+    """Rate-limit key for a login attempt: the account being tried, normalised like login()."""
+    return "login-account:" + _login_email(request.form.get("email", ""))
+
+
+def _login_email(raw):
+    email = (raw or "").strip()
+    # Short IDs for the manual test accounts; Supabase still verifies passwords.
+    if re.fullmatch(r"(?:std[1-4]|t[1-5]|admin)", email, flags=re.IGNORECASE):
+        email = f"{email.lower()}@smartcheck.local"
+    return email
+
+
+# A whole class signs in from one campus Wi-Fi address (NAT), so the per-address
+# limits are sized for a room; password guessing is held back per account instead.
 @auth_bp.route("/login", methods=["GET", "POST"])
-@_limiter.limit("10 per minute", methods=["POST"], key_func=get_remote_address)
+@_limiter.limit(LOGIN_PER_ACCOUNT, methods=["POST"], key_func=_login_account_key)
+@_limiter.limit(LOGIN_PER_ADDRESS, methods=["POST"], key_func=get_remote_address)
+@_limiter.limit(LOGIN_PAGE_PER_ADDRESS, methods=["GET"], key_func=get_remote_address)
 def login():
     if request.method == "GET":
         # Logged in already: the login form would render inside the app layout.
@@ -115,10 +136,7 @@ def login():
             return _redirect_by_role(session.get("user_role"))
         return render_template("auth/login.html")
 
-    email = request.form.get("email", "").strip()
-    # Short IDs for the manual test accounts; Supabase still verifies passwords.
-    if re.fullmatch(r"(?:std[1-4]|t[1-5]|admin)", email, flags=re.IGNORECASE):
-        email = f"{email.lower()}@smartcheck.local"
+    email = _login_email(request.form.get("email", ""))
     password = request.form.get("password", "")
 
     try:

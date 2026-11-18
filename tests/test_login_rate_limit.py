@@ -10,7 +10,12 @@ class LoginRateLimitTests(unittest.TestCase):
     def setUp(self):
         self.app = create_app()
         self.app.config.update(TESTING=False, RATELIMIT_ENABLED=True)
-        app_pkg.limiter.reset()
+        # Other tests init the shared limiter on apps with RATELIMIT_ENABLED=False.
+        limiter = app_pkg.limiter
+        self.addCleanup(setattr, limiter, "enabled", limiter.enabled)
+        limiter.init_app(self.app)
+        limiter.enabled = True
+        limiter.reset()
         self.client = self.app.test_client()
         from app.routes import auth
         self.sign_in = patch.object(auth, "supabase")

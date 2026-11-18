@@ -116,6 +116,16 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.prove(self.answer(nonce)).status_code, 200)
         self.assertEqual(self.prove(self.answer(nonce)).status_code, 400)
 
+    def test_answer_cannot_be_reused_by_a_request_sent_at_the_same_moment(self):
+        """A second request that loaded the session before the first saved it still holds the challenge."""
+        nonce = self.challenge().json["nonce"]
+        with self.client.session_transaction() as session:
+            stale = dict(session["ble_challenge"])
+        self.assertEqual(self.prove(self.answer(nonce)).status_code, 200)
+        with self.client.session_transaction() as session:
+            session["ble_challenge"] = stale          # what the concurrent request still sees
+        self.assertEqual(self.prove(self.answer(nonce)).status_code, 400)
+
     def test_wrong_answer_uses_up_the_challenge(self):
         nonce = self.challenge().json["nonce"]
         self.assertEqual(self.prove("0" * 64).status_code, 400)

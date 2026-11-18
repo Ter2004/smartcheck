@@ -19,7 +19,7 @@ from app.services.security_service import (
     verify_device_token_details, csrf_protect,
 )
 from app.services.esp32_totp import verify_code
-from app.services import ble_challenge, class_open, proximity_receipt
+from app.services import ble_challenge, class_open, proximity_receipt, single_use
 from app.services.liveness_challenge import (
     new_challenge as new_liveness_challenge, verify as verify_liveness,
     CHALLENGE_TTL_S as LIVENESS_CHALLENGE_TTL_S, CHECKIN_ACTIONS,
@@ -249,6 +249,8 @@ def checkin():
     # is the one the turn frames show. One attempt per challenge.
     if liveness_action == "head_turn":
         challenge   = session.pop("checkin_liveness_challenge", None)
+        if challenge and not single_use.claim("liveness", challenge.get("nonce"), LIVENESS_CHALLENGE_TTL_S + 5):
+            challenge = None        # already used by a request sent at the same moment
         turn_frames = data.get("liveness_turn_frames")
         after_frame = data.get("liveness_after")
         retry_turn  = "ตรวจท่าทางหันหน้าไม่ผ่าน — กดลองใหม่แล้วหันหน้าตามคำสั่ง"
@@ -702,6 +704,11 @@ def _ble_unconfigured():
 
 def _verify_ble_response(sess, data):
     challenge = session.pop("ble_challenge", None)   # one answer per nonce
+    # Two requests on one cookie can both pop it before either saves the session.
+    if challenge and not single_use.claim("ble", challenge.get("nonce"), ble_challenge.TTL_SECONDS + 5):
+        reject("ble_challenge_reused")
+        return jsonify(ok=False, error_code="room_code_invalid", retry_room_code=True,
+                       error="หมดเวลายืนยันกับอุปกรณ์ในห้อง กรุณากดหาอุปกรณ์ใหม่"), 400
     secret = _ble_secret(sess.get("beacon_id"))
     if not secret:
         return _ble_unconfigured()

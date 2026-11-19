@@ -40,8 +40,9 @@ PAD_RETRY = 0.5
 _log = logging.getLogger("smartcheck.face_engine")
 _app = None
 _app_lock = threading.Lock()
-# One inference at a time per process, like the DeepFace calls (_deepface_lock).
-_infer_lock = threading.Lock()
+_infer_gate = None          # BoundedSemaphore, sized by FACE_INFER_CONCURRENCY
+_gate_lock = threading.Lock()
+_wait = threading.local()   # this thread's time spent waiting for the gate
 _channel_order_logged = False
 
 
@@ -129,6 +130,75 @@ def clahe_enabled():
     return validate_config(_config())["FACE_CLAHE"]
 
 
+# ─── CPU budget ──────────────────────────────────────────────────────────────
+# How many SCRFD / 3D-68 / ArcFace calls may run at once in this process, and
+# how many CPU threads each ONNX session uses. ORT's default is one thread per
+# physical core, so N parallel calls on default sessions would ask for N x cores
+# threads. Measured choice: scripts/bench_face_concurrency.py --sweep.
+# Process-level settings (read from the environment, not the Flask config):
+# the sessions are built once and shared by every request.
+
+def _env_int(name, default, minimum):
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise RuntimeError(f"[SmartCheck] {name}={raw!r} is not a whole number.") from None
+    if value < minimum:
+        raise RuntimeError(f"[SmartCheck] {name}={value} must be at least {minimum}.")
+    return value
+
+
+def infer_concurrency():
+    return _env_int("FACE_INFER_CONCURRENCY", 4, 1)
+
+
+def ort_threads():
+    """intra-op threads per ONNX session; 0 = onnxruntime's default."""
+    return _env_int("FACE_ORT_THREADS", 4, 0)
+
+
+def ort_session_options():
+    """SessionOptions for every face/antispoof ONNX session (one source of truth)."""
+    import onnxruntime as ort
+    opts = ort.SessionOptions()
+    threads = ort_threads()
+    if threads:
+        opts.intra_op_num_threads = threads
+    opts.inter_op_num_threads = 1      # these graphs are sequential; extra pools only add threads
+    return opts
+
+
+def _gate():
+    global _infer_gate
+    if _infer_gate is None:
+        with _gate_lock:
+            if _infer_gate is None:
+                _infer_gate = threading.BoundedSemaphore(infer_concurrency())
+    return _infer_gate
+
+
+class _inference:
+    """Context manager: hold one of the FACE_INFER_CONCURRENCY slots."""
+
+    def __enter__(self):
+        t0 = time.perf_counter()
+        _gate().acquire()
+        _wait.ms = getattr(_wait, "ms", 0.0) + (time.perf_counter() - t0) * 1000
+
+    def __exit__(self, *exc):
+        _gate().release()
+
+
+def take_wait_ms():
+    """Time this thread waited for an inference slot since the last call (then reset)."""
+    ms = getattr(_wait, "ms", 0.0)
+    _wait.ms = 0.0
+    return ms
+
+
 # ─── Model ───────────────────────────────────────────────────────────────────
 
 def get_app():
@@ -140,7 +210,8 @@ def get_app():
                 from insightface.app import FaceAnalysis
                 app = FaceAnalysis(name="buffalo_l",
                                    allowed_modules=["detection", "recognition", "landmark_3d_68"],
-                                   providers=["CPUExecutionProvider"])
+                                   providers=["CPUExecutionProvider"],
+                                   sess_options=ort_session_options())
                 app.prepare(ctx_id=-1, det_size=DET_SIZE)
                 missing = {"detection", "recognition", "landmark_3d_68"} - set(app.models)
                 if missing:
@@ -154,12 +225,13 @@ def warm_up():
     global _channel_order_logged
     t0 = time.perf_counter()
     app = get_app()
-    with _infer_lock:
+    with _inference():
         app.get(np.zeros((480, 640, 3), dtype=np.uint8))          # detector
         app.models["recognition"].get_feat(np.zeros((112, 112, 3), dtype=np.uint8))
     seconds = time.perf_counter() - t0
-    _log.info("[FACE_ENGINE] arcface %s warm-up %.2fs input=BGR uint8 (cv2.imdecode order)",
-              model_version("arcface"), seconds)
+    _log.info("[FACE_ENGINE] arcface %s warm-up %.2fs input=BGR uint8 (cv2.imdecode order) "
+              "FACE_INFER_CONCURRENCY=%d FACE_ORT_THREADS=%d",
+              model_version("arcface"), seconds, infer_concurrency(), ort_threads())
     _channel_order_logged = True
     return seconds
 
@@ -221,7 +293,7 @@ def detect(img, channel_order="BGR"):
     """
     img = ensure_bgr(img, channel_order)
     app = get_app()
-    with _infer_lock:
+    with _inference():
         work, pad = img, 0
         bboxes, kpss = app.det_model.detect(img, max_num=0, metric="default")
         if bboxes is None or len(bboxes) == 0:
@@ -276,7 +348,7 @@ def analyze(img, channel_order="BGR", clahe=None, reject_multiple=True, detectio
     bboxes, kpss, work, pad = detection["bboxes"], detection["kpss"], detection["work"], detection["pad"]
     main = Face(bbox=bboxes[i, 0:4], kps=None if kpss is None else kpss[i], det_score=bboxes[i, 4])
     app = get_app()
-    with _infer_lock:
+    with _inference():
         for taskname, model in app.models.items():
             if taskname != "detection":
                 model.get(work, main)

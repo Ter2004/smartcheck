@@ -124,8 +124,10 @@ def _get_antispoof_session():
                 if not os.path.exists(_ANTISPOOF_MODEL_PATH):
                     _audit.warning(f"[ANTISPOOF] ONNX model not found at {_ANTISPOOF_MODEL_PATH} — audit layer disabled")
                     return None
+                from app.services.face_engine import ort_session_options
                 _antispoof_session = ort.InferenceSession(
-                    _ANTISPOOF_MODEL_PATH, providers=["CPUExecutionProvider"]
+                    _ANTISPOOF_MODEL_PATH, providers=["CPUExecutionProvider"],
+                    sess_options=ort_session_options(),
                 )
                 _audit.info(f"[ANTISPOOF] ONNX session loaded from {_ANTISPOOF_MODEL_PATH}")
     return _antispoof_session

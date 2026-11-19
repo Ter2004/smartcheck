@@ -36,7 +36,9 @@ def _get_sessions():
         with _lock:
             if _sessions is None:
                 import onnxruntime as ort
-                _sessions = [(ort.InferenceSession(os.path.join(_DIR, name), providers=["CPUExecutionProvider"]), scale)
+                from app.services.face_engine import ort_session_options
+                _sessions = [(ort.InferenceSession(os.path.join(_DIR, name), providers=["CPUExecutionProvider"],
+                                                   sess_options=ort_session_options()), scale)
                              for name, scale in MODEL_FILES]
     return _sessions
 

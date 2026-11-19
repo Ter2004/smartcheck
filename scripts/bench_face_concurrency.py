@@ -50,6 +50,7 @@ def one_request(b64, fs, face_engine):
     face_engine.analyze(img, detection=shared.get("detection")) if SHARE else face_engine.analyze(img)
     t["arcface(SCRFD+pose+embed)"] = (time.perf_counter() - t3) * 1000
     t["total"] = (time.perf_counter() - t0) * 1000
+    t["_wait"] = face_engine.take_wait_ms() if hasattr(face_engine, "take_wait_ms") else 0.0
     t["_valid"] = check.get("valid")
     return t
 
@@ -60,7 +61,10 @@ def run_concurrent(n, b64, fs, face_engine):
 
     def worker(i):
         barrier.wait()
-        results[i] = one_request(b64, fs, face_engine)
+        try:
+            results[i] = one_request(b64, fs, face_engine)
+        except Exception as exc:            # counted as a failure, run continues
+            results[i] = {"_error": f"{type(exc).__name__}: {exc}"}
 
     threads = [threading.Thread(target=worker, args=(i,)) for i in range(n)]
     t0 = time.perf_counter()
@@ -89,11 +93,52 @@ def rss_mb():
         return None
 
 
+def pct(values, q):
+    values = sorted(values)
+    return values[min(len(values) - 1, max(0, round(q * (len(values) - 1))))]
+
+
+def sweep(sizes, rounds, b64, fs, face_engine):
+    import psutil
+    proc = psutil.Process()
+    print(f"\nFACE_INFER_CONCURRENCY={face_engine.infer_concurrency() if hasattr(face_engine, 'infer_concurrency') else '1 (lock)'} "
+          f"FACE_ORT_THREADS={face_engine.ort_threads() if hasattr(face_engine, 'ort_threads') else 'default'}")
+    print("   n |  avg ms |  p50 ms |  p95 ms |  max ms | last done ms | req/s | wait avg ms | CPU % | peak RSS MB | fail")
+    for n in sizes:
+        lat, waits, walls, fails, cpu, peak = [], [], [], 0, [], proc.memory_info().rss
+        for _ in range(rounds):
+            stop = threading.Event()
+
+            def sample():
+                nonlocal peak
+                while not stop.wait(0.05):
+                    peak = max(peak, proc.memory_info().rss)
+            mon = threading.Thread(target=sample)
+            mon.start()
+            c0 = sum(proc.cpu_times()[:2])
+            wall, res = run_concurrent(n, b64, fs, face_engine)
+            c1 = sum(proc.cpu_times()[:2])
+            stop.set(); mon.join()
+            walls.append(wall)
+            cpu.append((c1 - c0) / (wall / 1000) / psutil.cpu_count() * 100)
+            for r in res:
+                if "_error" in r:
+                    fails += 1
+                else:
+                    lat.append(r["total"]); waits.append(r["_wait"])
+        ok = len(lat)
+        wall = statistics.mean(walls)
+        print(f"{n:4d} | {statistics.mean(lat):7.0f} | {pct(lat, .5):7.0f} | {pct(lat, .95):7.0f} | {max(lat):7.0f} |"
+              f" {wall:12.0f} | {ok / rounds / (wall / 1000):5.1f} | {statistics.mean(waits):11.0f} |"
+              f" {statistics.mean(cpu):5.0f} | {peak / 2**20:11.0f} | {fails}/{n * rounds}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("image", nargs="?", default=str(ROOT / "test_images" / "real_01_sharp_face1.jpg"))
     ap.add_argument("--n", type=int, default=10)
     ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--sweep", help="comma-separated burst sizes, e.g. 1,5,10,20,30")
     args = ap.parse_args()
 
     from app import create_app
@@ -113,6 +158,10 @@ def main():
         face_engine.warm_up()
         one_request(b64, fs, face_engine)       # loads Fasnet + ONNX antispoof too
         print(f"warm-up {time.perf_counter() - t:.1f}s  RSS after load: {rss_mb() or 'n/a'} MB")
+
+        if args.sweep:
+            sweep([int(x) for x in args.sweep.split(",")], args.rounds, b64, fs, face_engine)
+            return
 
         first = one_request(b64, fs, face_engine)
         if not first["_valid"]:

@@ -40,8 +40,9 @@ class FaceConcurrencyTests(unittest.TestCase):
         self.assertEqual(len(results), 8)
         self.assertEqual(peak, 1)
 
-    def test_face_engine_inference_is_serialized(self):
-        """Enrollment, check-in and anti-spoof share one InsightFace guard per process."""
+    def test_face_engine_inference_is_bounded(self):
+        """Enrollment, check-in and anti-spoof share one InsightFace gate per process:
+        at most FACE_INFER_CONCURRENCY calls run at once."""
         from types import SimpleNamespace
         from app.services import face_engine
         active = peak = 0
@@ -82,11 +83,11 @@ class FaceConcurrencyTests(unittest.TestCase):
                 return face_engine.analyze(image, clahe=False)
             return face_engine.detect_main(image)
 
-        with patch.object(face_engine, 'get_app', return_value=fake):
+        with patch.dict('os.environ', {'FACE_INFER_CONCURRENCY': '3'}),                 patch.object(face_engine, '_infer_gate', None),                 patch.object(face_engine, 'get_app', return_value=fake):
             with ThreadPoolExecutor(max_workers=8) as pool:
                 results = list(pool.map(request, range(8)))
         self.assertEqual(len(results), 8)
-        self.assertEqual(peak, 1)
+        self.assertEqual(peak, 3)
 
     def test_failure_releases_guard_and_preserves_exception(self):
         from types import SimpleNamespace
@@ -94,10 +95,12 @@ class FaceConcurrencyTests(unittest.TestCase):
         def fail(*args, **kwargs):
             raise RuntimeError('model failed')
         failing = SimpleNamespace(det_model=SimpleNamespace(detect=fail), models={})
-        with patch.object(face_engine, 'get_app', return_value=failing):
+        with patch.dict('os.environ', {'FACE_INFER_CONCURRENCY': '1'}),                 patch.object(face_engine, '_infer_gate', None),                 patch.object(face_engine, 'get_app', return_value=failing):
             with self.assertRaises(RuntimeError):
                 face_engine.analyze(np.zeros((8, 8, 3), np.uint8), clahe=False)
-        self.assertFalse(face_engine._infer_lock.locked())
+            gate = face_engine._infer_gate
+            self.assertTrue(gate.acquire(blocking=False))   # the one slot was released
+            gate.release()
 
 
 if __name__ == '__main__':

@@ -37,10 +37,15 @@ def _get_sessions():
         with _lock:
             if _sessions is None:
                 import onnxruntime as ort
-                from app.services.face_engine import ort_session_options
-                _sessions = [(ort.InferenceSession(os.path.join(_DIR, name), providers=["CPUExecutionProvider"],
-                                                   sess_options=ort_session_options()), scale)
-                             for name, scale in MODEL_FILES]
+                from app.services.face_engine import check_providers, ort_providers, ort_session_options
+                sessions = [(ort.InferenceSession(os.path.join(_DIR, name), providers=ort_providers("fasnet"),
+                                                  sess_options=ort_session_options()), scale)
+                            for name, scale in MODEL_FILES]
+                for session, _scale in sessions:
+                    # One run first: a CUDA failure only shows when a layer executes.
+                    session.run(None, {session.get_inputs()[0].name: np.zeros((1, 3, 80, 80), np.float32)})
+                    check_providers("fasnet", session)
+                _sessions = sessions
     return _sessions
 
 

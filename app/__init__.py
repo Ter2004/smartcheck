@@ -203,6 +203,8 @@ def create_app():
         try:
             warm_up_antispoof()
         except Exception as e:   # the check-in loads them itself; a cold first check-in only
+            if face_engine.ort_device() == "cuda":
+                raise   # FACE_ORT_DEVICE=cuda: a model that is not on the GPU stops the start
             _log.warning("[SmartCheck] anti-spoof warm-up failed: %s", type(e).__name__)
     if app.config.get("LINE_BEACON_ENABLED"):
         missing = [k for k in ("LINE_CHANNEL_SECRET", "LINE_CHANNEL_ACCESS_TOKEN", "PUBLIC_BASE_URL")

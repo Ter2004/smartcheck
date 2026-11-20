@@ -24,6 +24,48 @@ def _frame(name, width=640):
     return cv2.resize(img, (width, round(img.shape[0] * scale)), interpolation=cv2.INTER_AREA)
 
 
+class OrtDeviceTests(unittest.TestCase):
+    def setUp(self):
+        self._prev = os.environ.get("FACE_ORT_DEVICE")
+        self._ready = face_engine._cuda_ready
+
+    def tearDown(self):
+        os.environ.pop("FACE_ORT_DEVICE", None) if self._prev is None else os.environ.__setitem__("FACE_ORT_DEVICE", self._prev)
+        face_engine._cuda_ready = self._ready
+
+    def test_cpu_is_the_default_and_unknown_values_are_refused(self):
+        os.environ.pop("FACE_ORT_DEVICE", None)
+        self.assertEqual(face_engine.ort_device(), "cpu")
+        self.assertEqual(face_engine.ort_providers("detection"), ["CPUExecutionProvider"])
+        os.environ["FACE_ORT_DEVICE"] = "gpu"
+        with self.assertRaisesRegex(RuntimeError, "cpu or cuda"):
+            face_engine.ort_device()
+
+    def test_cuda_puts_four_models_on_the_gpu_and_3d68_stays_on_cpu(self):
+        os.environ["FACE_ORT_DEVICE"] = "cuda"
+        face_engine._cuda_ready = True        # no DLL setup in this test
+        for model in ("detection", "recognition", "fasnet", "antispoof"):
+            self.assertEqual(face_engine.ort_providers(model)[0], "CUDAExecutionProvider", model)
+        self.assertEqual(face_engine.ort_providers("landmark_3d_68"), ["CPUExecutionProvider"])
+
+    def test_cuda_without_a_cuda_onnxruntime_stops_with_a_clear_message(self):
+        from unittest.mock import patch
+        import onnxruntime
+        os.environ["FACE_ORT_DEVICE"] = "cuda"
+        face_engine._cuda_ready = False
+        with patch.object(onnxruntime, "get_available_providers", return_value=["CPUExecutionProvider"]), \
+                self.assertRaisesRegex(RuntimeError, "no CUDA provider"):
+            face_engine.ort_providers("detection")
+
+    def test_a_silent_cpu_fallback_is_refused(self):
+        from unittest.mock import Mock
+        os.environ["FACE_ORT_DEVICE"] = "cuda"
+        fell_back = Mock(get_providers=Mock(return_value=["CPUExecutionProvider"]))
+        with self.assertRaisesRegex(RuntimeError, "expected CUDAExecutionProvider"):
+            face_engine.check_providers("detection", fell_back)
+        face_engine.check_providers("landmark_3d_68", fell_back)   # CPU is right for 3D-68
+
+
 class ConfigTests(unittest.TestCase):
     def test_arcface_is_the_default_and_facenet512_is_refused(self):
         self.assertEqual(face_engine.active_engine({}), "arcface")

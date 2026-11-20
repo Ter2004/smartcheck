@@ -161,6 +161,71 @@ def ort_threads():
     return _env_int("FACE_ORT_THREADS", 4, 0)
 
 
+def ort_device():
+    """FACE_ORT_DEVICE: "cpu" (default) or "cuda" (NVIDIA GPU, onnxruntime-gpu installed).
+
+    cuda puts SCRFD, ArcFace, Fasnet and the ONNX anti-spoof on the GPU; 3D-68
+    always stays on CPU (its pose differs up to 2.4 degrees on CUDA and enrollment
+    uses that pose). Measured 2026-11-20: docs/perf-loadtest-20261120.md.
+    """
+    value = os.environ.get("FACE_ORT_DEVICE", "cpu").strip().lower() or "cpu"
+    if value not in ("cpu", "cuda"):
+        raise RuntimeError(f"[SmartCheck] FACE_ORT_DEVICE={value!r} must be cpu or cuda.")
+    return value
+
+
+# Models that may run on CUDA. Anything else (3D-68) is CPU only.
+GPU_MODELS = ("detection", "recognition", "fasnet", "antispoof")
+_cuda_ready = False
+
+
+def _prepare_cuda():
+    """Make the pip CUDA/cuDNN DLLs loadable, once.
+
+    cuDNN 9 loads its engine DLLs (cudnn_engines_*64_9.dll) by name when the first
+    convolution runs, so every site-packages/nvidia/*/bin folder must be on PATH;
+    otherwise onnxruntime silently falls back to CPU.
+    """
+    global _cuda_ready
+    if _cuda_ready:
+        return
+    import glob
+    import sys
+    folders = [f for root in {sys.prefix, sys.base_prefix}
+               for f in glob.glob(os.path.join(root, "Lib", "site-packages", "nvidia", "*", "bin"))]
+    if folders:
+        os.environ["PATH"] = os.pathsep.join(folders + [os.environ.get("PATH", "")])
+        for folder in folders:
+            try:
+                os.add_dll_directory(folder)
+            except (AttributeError, OSError):
+                pass
+    import onnxruntime as ort
+    if "CUDAExecutionProvider" not in ort.get_available_providers():
+        raise RuntimeError("[SmartCheck] FACE_ORT_DEVICE=cuda but this onnxruntime has no CUDA provider "
+                           "(install onnxruntime-gpu, see requirements-gpu.txt) — or set FACE_ORT_DEVICE=cpu.")
+    if hasattr(ort, "preload_dlls"):
+        ort.preload_dlls()
+    _cuda_ready = True
+
+
+def ort_providers(model):
+    """Execution providers for one model (see GPU_MODELS)."""
+    if ort_device() == "cuda" and model in GPU_MODELS:
+        _prepare_cuda()
+        return ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    return ["CPUExecutionProvider"]
+
+
+def check_providers(name, session):
+    """Fail loudly if a session meant for the GPU is not on it (no silent CPU fallback)."""
+    expected = "CUDAExecutionProvider" if ort_device() == "cuda" and name in GPU_MODELS else "CPUExecutionProvider"
+    actual = session.get_providers()[0]
+    if actual != expected:
+        raise RuntimeError(f"[SmartCheck] {name} runs on {actual}, expected {expected} "
+                           f"(FACE_ORT_DEVICE={ort_device()}); set FACE_ORT_DEVICE=cpu to start on CPU.")
+
+
 def ort_session_options():
     """SessionOptions for every face/antispoof ONNX session (one source of truth)."""
     import onnxruntime as ort
@@ -228,14 +293,19 @@ def get_app():
         with _app_lock:
             if _app is None:
                 from insightface.app import FaceAnalysis
+                cuda = ort_device() == "cuda"
                 app = FaceAnalysis(name="buffalo_l",
                                    allowed_modules=["detection", "recognition", "landmark_3d_68"],
-                                   providers=["CPUExecutionProvider"],
+                                   providers=ort_providers("detection"),
                                    sess_options=ort_session_options())
-                app.prepare(ctx_id=-1, det_size=DET_SIZE)
+                # ctx_id=-1 makes insightface switch every model back to CPU
+                # (session.set_providers(['CPUExecutionProvider'])), undoing CUDA.
+                app.prepare(ctx_id=0 if cuda else -1, det_size=DET_SIZE)
                 missing = {"detection", "recognition", "landmark_3d_68"} - set(app.models)
                 if missing:
                     raise RuntimeError(f"buffalo_l is missing models: {sorted(missing)}")
+                if cuda:
+                    app.models["landmark_3d_68"].session.set_providers(["CPUExecutionProvider"])
                 _app = app
     return _app
 
@@ -248,10 +318,16 @@ def warm_up():
     with _inference():
         app.get(np.zeros((480, 640, 3), dtype=np.uint8))          # detector
         app.models["recognition"].get_feat(np.zeros((112, 112, 3), dtype=np.uint8))
+    # After a real run: a CUDA failure shows up only when the first layer executes.
+    det = app.det_model
+    for session in [det.session, *dict(getattr(det, "resolution_sessions", None) or {}).values()]:
+        check_providers("detection", session)
+    check_providers("recognition", app.models["recognition"].session)
+    check_providers("landmark_3d_68", app.models["landmark_3d_68"].session)
     seconds = time.perf_counter() - t0
     _log.info("[FACE_ENGINE] arcface %s warm-up %.2fs input=BGR uint8 (cv2.imdecode order) "
-              "FACE_INFER_CONCURRENCY=%d FACE_ORT_THREADS=%d",
-              model_version("arcface"), seconds, infer_concurrency(), ort_threads())
+              "FACE_INFER_CONCURRENCY=%d FACE_ORT_THREADS=%d FACE_ORT_DEVICE=%s",
+              model_version("arcface"), seconds, infer_concurrency(), ort_threads(), ort_device())
     _channel_order_logged = True
     return seconds
 

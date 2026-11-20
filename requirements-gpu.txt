@@ -1,0 +1,15 @@
+# Optional: run the face models on an NVIDIA GPU (FACE_ORT_DEVICE=cuda).
+# Only for a machine with an NVIDIA card and a current driver (tested 2026-11-20 on an
+# RTX 4060 Laptop, driver 621.14, Windows 11). Railway/Docker keep requirements.txt (CPU).
+#
+# onnxruntime-gpu replaces onnxruntime (both provide the "onnxruntime" module), so:
+#   venv\Scripts\python.exe -m pip uninstall -y onnxruntime
+#   venv\Scripts\python.exe -m pip install -r requirements-gpu.txt
+# Back to CPU only:
+#   venv\Scripts\python.exe -m pip uninstall -y onnxruntime-gpu
+#   venv\Scripts\python.exe -m pip install onnxruntime==1.24.4
+#
+# The [cuda,cudnn] extra installs CUDA 12 and cuDNN 9 as pip wheels (~3 GB);
+# face_engine puts their DLL folders on PATH itself. onnxruntime-gpu also runs on CPU,
+# so FACE_ORT_DEVICE=cpu (the default) keeps working after this swap.
+onnxruntime-gpu[cuda,cudnn]==1.24.4

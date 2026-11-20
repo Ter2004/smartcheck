@@ -16,6 +16,7 @@ source:
 """
 import os
 import threading
+import time
 
 import cv2
 import numpy as np
@@ -93,6 +94,9 @@ def probabilities(img_bgr, facial_area):
 
 def analyze(img_bgr, facial_area):
     """(is_real, score) exactly as deepface Fasnet.analyze returns them."""
+    from app.services.face_engine import record_model_ms
+    t0 = time.perf_counter()
     prediction = np.sum(probabilities(img_bgr, facial_area), axis=0)
+    record_model_ms("fasnet", (time.perf_counter() - t0) * 1000)
     label = int(np.argmax(prediction))
     return label == 1, float(prediction[label] / 2)

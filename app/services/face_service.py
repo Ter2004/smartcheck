@@ -161,7 +161,10 @@ def _run_antispoof(img_bgr: np.ndarray) -> tuple:
     # deliberately drops div(255)); RGB/255 made the output constant.
     blob       = np.transpose(crop.astype(np.float32), (2, 0, 1))[np.newaxis, :]
     input_name = session.get_inputs()[0].name
+    from app.services.face_engine import record_model_ms
+    t0         = time.perf_counter()
     raw        = session.run(None, {input_name: blob})[0][0]   # (3,)
+    record_model_ms("onnx", (time.perf_counter() - t0) * 1000)
 
     shifted = raw - raw.max()
     exp_out = np.exp(shifted)

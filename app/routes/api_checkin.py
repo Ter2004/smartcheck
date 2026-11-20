@@ -1,11 +1,12 @@
 import logging
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 import cv2
 import numpy as np
 from datetime import datetime, timezone
 from dateutil import parser as dtparser
-from flask import Blueprint, request, jsonify, session, current_app, g
+from flask import Blueprint, request, jsonify, session, current_app, g, after_this_request
 from app.routes.auth import login_required, role_required
 from app import supabase_admin
 
@@ -42,6 +43,63 @@ def _prefetch_reads(student_id, session_id):
                                        .limit(1).execute()),
     }
 
+_REQUEST_ID = re.compile(r"[A-Za-z0-9-]{8,40}")
+
+
+def _client_rid():
+    """The phone's own id for this attempt (X-Client-Request-ID), or None.
+
+    Joins the [REQ]/[CLIENT] lines to the phone's [CLIENT_RESULT] line. The server's
+    request_id (request_audit) stays the id of every log line and of X-Request-ID.
+    """
+    rid = request.headers.get("X-Client-Request-ID", "")
+    return rid if _REQUEST_ID.fullmatch(rid) else None
+
+
+def _b64_bytes(value):
+    """Decoded size in bytes of a (data URL) base64 string, without decoding it."""
+    if not isinstance(value, str):
+        return None
+    b64 = value.split(",", 1)[-1]
+    return len(b64) * 3 // 4 - b64[-2:].count("=")
+
+
+def _start_timing_log(t0, perf):
+    """One [REQ] line per /api/checkin response, whatever path it took (speed report).
+
+    Sizes, the wait for a face-model slot, and compute time per model. Never logs
+    the image, the board code, the receipt or any token.
+    """
+    from app.services import face_engine
+    g.checkin_client_rid = _client_rid()
+    face_engine.take_wait_ms()      # this request's tallies start at zero
+    face_engine.take_model_ms()
+
+    @after_this_request
+    def _log_timing(response):
+        total = (time.perf_counter() - t0) * 1000
+        models = face_engine.take_model_ms()
+        # The body the route parsed (nothing when it was refused before parsing).
+        data = getattr(g, "checkin_body", None)
+        data = data if isinstance(data, dict) else {}
+        burst = data.get("face_images")
+        burst = burst if isinstance(burst, list) else []
+        _log.info(
+            "[REQ] client_rid=%s status=%s total=%.0fms wait=%.0fms scrfd=%.0fms fasnet=%.0fms onnx=%.0fms "
+            "3d68=%.0fms arcface=%.0fms session=%sms db_write=%sms req_bytes=%s jpeg_bytes=%s "
+            "burst=%d burst_bytes=%s",
+            g.checkin_client_rid, response.status_code, total, face_engine.take_wait_ms(),
+            *(models.get(k, 0.0) for k in ("scrfd", "fasnet", "onnx", "3d68", "arcface")),
+            perf.get("session"), perf.get("db"), request.content_length,
+            _b64_bytes(data.get("face_image")), len(burst),
+            sum(_b64_bytes(b) or 0 for b in burst),
+        )
+        # The phone subtracts this from its own round trip: upload + network time,
+        # without comparing the two clocks.
+        response.headers.add("Server-Timing", f"checkin;dur={total:.1f}")
+        return response
+
+
 @api_checkin_bp.route("/api/checkin", methods=["POST"])
 @audited_checkin
 @login_required
@@ -52,8 +110,10 @@ def checkin():
     # TEMP PERF: instrumentation for docs/review/06-performance.md — remove after measurement
     _t0 = time.perf_counter()
     _perf = {}
+    _start_timing_log(_t0, _perf)
     student_id = session["user_id"]
     data = request.get_json()
+    g.checkin_body = data
 
     if not isinstance(data, dict) or not data:
         reject("payload_empty")
@@ -71,9 +131,9 @@ def checkin():
         clean = {k: int(timing[k]) for k in _CLIENT_TIMING_KEYS
                  if isinstance(timing.get(k), (int, float)) and not isinstance(timing.get(k), bool)
                  and 0 <= timing[k] < 600_000}
-        _log.info("[CLIENT] page=%sms scan=%sms first=%sms capture=%sms camera=%sms face=%sms frames=%s resets=%s "
-                  "prescan=%sms",
-                  *(clean.get(k) for k in _CLIENT_TIMING_KEYS))
+        _log.info("[CLIENT] client_rid=%s page=%sms scan=%sms first=%sms capture=%sms camera=%sms face=%sms frames=%s "
+                  "resets=%s prescan=%sms",
+                  g.checkin_client_rid, *(clean.get(k) for k in _CLIENT_TIMING_KEYS))
 
     receipt_error = _verify_receipt(data)
     if receipt_error is not None:
@@ -515,6 +575,39 @@ def _verify_receipt(data):
         return jsonify(ok=False, error_code=reason, retry_room_code=True,
                        error=_receipt_message(reason)), 503 if reason == "proximity_verifier_error" else 400
     event("proximity_receipt", "pass")
+
+
+# Phone-side marks, in ms since the check-in page started loading (performance.now()),
+# sent after the check-in answer so the upload and the result can be included.
+# Logged only (one [CLIENT_RESULT] line), never used for a decision.
+_RESULT_MARKS = ("screen_ready", "ble_scan_start", "ble_token_found", "camera_ready", "first_face",
+                 "capture_complete", "upload_start", "response_start", "attendance_result",
+                 "round_trip", "server", "upload_est", "body_bytes")
+_RESULT_OUTCOMES = {"success", "already", "spoof", "error", "unknown"}
+
+
+@api_checkin_bp.route("/api/checkin/timing", methods=["POST"])
+@login_required
+@role_required("student")
+@_limiter.limit("20 per minute")
+@csrf_protect
+def checkin_timing():
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    rid = data.get("rid")
+    rid = rid if isinstance(rid, str) and _REQUEST_ID.fullmatch(rid) else None
+    outcome = data.get("outcome") if data.get("outcome") in _RESULT_OUTCOMES else None
+    marks = data.get("marks") if isinstance(data.get("marks"), dict) else {}
+    clean = {k: int(marks[k]) for k in _RESULT_MARKS
+             if isinstance(marks.get(k), (int, float)) and not isinstance(marks.get(k), bool)
+             and 0 <= marks[k] < 100_000_000}
+    result = clean.get("attendance_result")
+    # cold: tap that opened the page -> result; ready: page ready -> result.
+    cold = result
+    ready = result - clean["screen_ready"] if result is not None and "screen_ready" in clean else None
+    _log.info("[CLIENT_RESULT] client_rid=%s outcome=%s cold=%sms ready=%sms " + " ".join(f"{k}=%s" for k in _RESULT_MARKS),
+              rid, outcome, cold, ready, *(clean.get(k) for k in _RESULT_MARKS))
+    return "", 204
 
 
 @api_checkin_bp.route("/api/checkin/proximity", methods=["POST"])

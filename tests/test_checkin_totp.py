@@ -343,6 +343,50 @@ class IntegratedTOTPTests(unittest.TestCase):
         self.assertIn('step=csrf_rejected result=reject', '\n'.join(logs.output))
         self.assertIn('X-Request-ID', response.headers)
 
+    def test_speed_log_line_and_server_timing_without_payload(self):
+        preflight = self.client.post('/api/checkin/proximity', json=self.payload, headers={'X-CSRF-Token': 'csrf'})
+        self.payload['proximity_receipt'] = preflight.json['proximity_receipt']
+        with self.assertLogs('smartcheck', level='INFO') as logs:
+            response = self.client.post('/api/checkin', json=self.payload, headers={
+                'X-CSRF-Token': 'csrf', 'X-Client-Request-ID': 'phone-attempt-0001'})
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertRegex(response.headers['Server-Timing'], r'checkin;dur=\d+\.\d')
+        line = next(l for l in logs.output if '[REQ]' in l)
+        self.assertIn(f'request_id={response.headers["X-Request-ID"]} ', line)
+        self.assertIn('client_rid=phone-attempt-0001 status=200', line)
+        for field in ('wait=', 'scrfd=', 'fasnet=', 'onnx=', '3d68=', 'arcface=', 'req_bytes=', 'jpeg_bytes=', 'burst=3'):
+            self.assertIn(field, line)
+        self.assertNotIn(self.payload['room_code'], line)
+        self.assertNotIn(self.payload['proximity_receipt'], line)
+
+    def test_speed_log_ignores_a_bad_client_id(self):
+        preflight = self.client.post('/api/checkin/proximity', json=self.payload, headers={'X-CSRF-Token': 'csrf'})
+        self.payload['proximity_receipt'] = preflight.json['proximity_receipt']
+        with self.assertLogs('smartcheck', level='INFO') as logs:
+            self.client.post('/api/checkin', json=self.payload, headers={
+                'X-CSRF-Token': 'csrf', 'X-Client-Request-ID': 'bad id forged=1'})
+        line = next(l for l in logs.output if '[REQ]' in l)
+        self.assertIn('client_rid=None ', line)
+        self.assertNotIn('forged', line)
+
+    def test_client_result_marks_are_allowlisted(self):
+        marks = {'screen_ready': 900, 'attendance_result': 4100, 'round_trip': 1300, 'server': 800,
+                 'upload_est': 500, 'body_bytes': 98000, 'secret': 'x', 'ble_token_found': True, 'camera_ready': -5}
+        with self.assertLogs('smartcheck', level='INFO') as logs:
+            response = self.client.post('/api/checkin/timing', headers={'X-CSRF-Token': 'csrf'},
+                                        json={'rid': 'phone-attempt-0001', 'outcome': 'success', 'marks': marks})
+        self.assertEqual(response.status_code, 204)
+        line = next(l for l in logs.output if '[CLIENT_RESULT]' in l)
+        self.assertIn('client_rid=phone-attempt-0001 outcome=success cold=4100ms ready=3200ms', line)
+        self.assertIn('upload_est=500', line)
+        self.assertIn('ble_token_found=None', line)      # a boolean is not a time
+        self.assertIn('camera_ready=None', line)         # negative: dropped
+        self.assertNotIn('secret', line)
+
+    def test_client_result_needs_csrf(self):
+        response = self.client.post('/api/checkin/timing', json={'rid': 'phone-attempt-0001'})
+        self.assertEqual(response.status_code, 403)
+
     def test_stale_is_400_and_can_retry_current_code(self):
         self.payload['room_code'] = totp.generate_code(SECRET, NOW - 60)
         response = self.post()

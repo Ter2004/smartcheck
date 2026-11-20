@@ -214,6 +214,7 @@ class CheckinFlow {
             if (!active()) { acquired.getTracks().forEach(t => t.stop()); return; }
             this._camStream = acquired;
             if (this._timing) this._timing.camera_ms = Math.round(performance.now() - this._proximity.captureStarted);
+            this._mark('camera_ready');
             if (!this._proximity || performance.now() >= this._proximity.deadline) {
                 this._stopStream(this._camStream);
                 this._expireProximity();
@@ -332,6 +333,7 @@ class CheckinFlow {
             if (this._timing && this._timing.face_ms === undefined) {
                 this._timing.face_ms = Math.round(performance.now() - this._proximity.captureStarted);
             }
+            this._mark('first_face');
             const lm = results.multiFaceLandmarks[0];
             let minX = 1, maxX = 0, minY = 1, maxY = 0;
             for (const p of lm) {
@@ -599,8 +601,11 @@ class CheckinFlow {
         document.getElementById('broadcastHint')?.removeAttribute('hidden');
         // Board first: no camera, no face scan until the phone is in the room's range.
         this._timing = {page_ms: Math.round(performance.now())};
+        this._marks = {};          // a new attempt: earlier marks do not carry over
+        this._mark('screen_ready');
         this._prewarmCamera();
         const scanStarted = performance.now();
+        this._mark('ble_scan_start');
         const scanner = new BroadcastRoomScanner();
         this._activeScanner = scanner;
         // Not found yet: say the search goes on, and switch the waiting camera off meanwhile.
@@ -641,6 +646,7 @@ class CheckinFlow {
             return;
         }
         console.info('step=broadcast_scan result=pass details={}');
+        this._mark('ble_token_found');
         this._timing.scan_ms = Math.round(performance.now() - scanStarted);
         this._timing.first_ms = scanner.firstMs;
         status.textContent = 'พบสัญญาณห้อง ' + result.room;
@@ -774,6 +780,7 @@ class CheckinFlow {
         const captureMs = Math.round(performance.now() - this._proximity.captureStarted);
         console.info('step=capture result=complete details=' + JSON.stringify({elapsed_ms: captureMs}));
         if (this._timing) this._timing.capture_ms = captureMs;
+        this._mark('capture_complete');
         this._debug?.event('submit check-in');
         document.getElementById("stepRoomCode").style.display = "none";
         this._retryRoomCode = false;
@@ -785,30 +792,38 @@ class CheckinFlow {
         document.getElementById('doneResultView').style.display   = 'none';
         this._barStart();
 
+        const rid = CheckinFlow.newRequestId();
+        let outcome = 'unknown';
         try {
             const deviceToken = localStorage.getItem('sc_device_token');
             const burst = this._burstFrames();   // encoded here, once, not on every camera frame
+            const body = JSON.stringify({
+                session_id:      this.sessionId,
+                room_code:       this._proximity.room,
+                proximity_receipt: this._proximity.receipt,
+                ...(this._proximity.via ? {proximity_via: this._proximity.via} : {}),
+                liveness_action: livenessAction,
+                liveness_pass:   true,
+                face_image:      faceImage,
+                face_images:     burst.length ? burst : [faceImage],
+                client_timing:        this._timing || null,
+            });
+            this._mark('body_bytes', body.length);   // base64 + JSON: ASCII, 1 byte per character
+            this._mark('upload_start');
             const res = await fetch(this.apiUrl, {
                 method: 'POST',
                 headers: {
                     'Content-Type':  'application/json',
                     'X-CSRF-Token':  document.querySelector('meta[name="csrf-token"]')?.content || '',
+                    'X-Client-Request-ID': rid,
                     ...(deviceToken ? { 'Authorization': `DeviceToken ${deviceToken}` } : {}),
                 },
-                body: JSON.stringify({
-                    session_id:      this.sessionId,
-                    room_code:       this._proximity.room,
-                    proximity_receipt: this._proximity.receipt,
-                    ...(this._proximity.via ? {proximity_via: this._proximity.via} : {}),
-                    liveness_action: livenessAction,
-                    liveness_pass:   true,
-                    face_image:      faceImage,
-                    face_images:     burst.length ? burst : [faceImage],
-                    client_timing:        this._timing || null,
-                }),
+                body,
             });
+            this._markResponse(res);
 
             const json = await this._readCheckinResponse(res);
+            outcome = json.ok ? 'success' : json.already_checked ? 'already' : json.spoof ? 'spoof' : 'error';
             this._barStop();
             document.getElementById('doneLoadingView').style.display = 'none';
             document.getElementById('doneResultView').style.display  = 'block';
@@ -835,6 +850,55 @@ class CheckinFlow {
                 this._showDone('unknown', e.userMessage || 'การเชื่อมต่อขาดหายระหว่างส่งผล — กด "ตรวจสอบผลอีกครั้ง" เพื่อดูว่าบันทึกแล้วหรือยัง', false);
             }
         }
+        this._mark('attendance_result');
+        this._sendTiming(rid, outcome);
+    }
+
+    // ─── Speed log ───────────────────────────────────────
+    // Marks are ms since this page started loading (performance.now()): the tap that
+    // opened the page is 0, so "attendance_result" is the cold time and
+    // "attendance_result - screen_ready" the time once the screen was ready.
+    // Only durations measured on the phone itself; never compared with the server clock.
+
+    static newRequestId() {
+        try { if (crypto.randomUUID) return crypto.randomUUID(); } catch { /* fall through */ }
+        return Array.from({length: 16}, () => Math.floor(Math.random() * 16).toString(16)).join('');
+    }
+
+    /** Record a mark once per attempt (the first time wins); value defaults to now. */
+    _mark(name, value = performance.now()) {
+        if (!this._marks || this._marks[name] !== undefined) return;
+        this._marks[name] = Math.round(value);
+    }
+
+    /** Round trip of the check-in POST and, from Server-Timing, the server's share of it. */
+    _markResponse(res) {
+        if (!this._marks) return;
+        this._mark('response_start');
+        const start = this._marks.upload_start;
+        if (start !== undefined) this._marks.round_trip = this._marks.response_start - start;
+        const match = /(?:^|,)\s*checkin;dur=([\d.]+)/.exec(res.headers.get('Server-Timing') || '');
+        if (match) {
+            this._marks.server = Math.round(parseFloat(match[1]));
+            // Upload of the body + network/tunnel latency both ways.
+            if (this._marks.round_trip !== undefined) this._marks.upload_est = this._marks.round_trip - this._marks.server;
+        }
+    }
+
+    /** One small log POST after the answer; failures are ignored (it is only a log). */
+    _sendTiming(rid, outcome) {
+        if (!this._marks) return;
+        const marks = this._marks;
+        this._marks = null;      // sent once per attempt
+        fetch('/api/checkin/timing', {
+            method: 'POST',
+            keepalive: true,
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '',
+            },
+            body: JSON.stringify({rid, outcome, marks}),
+        }).catch(() => {});
     }
 
     /** Remove this class's "open" notification from the bar (push_notifications.js; app only). */

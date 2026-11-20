@@ -43,6 +43,7 @@ _app_lock = threading.Lock()
 _infer_gate = None          # BoundedSemaphore, sized by FACE_INFER_CONCURRENCY
 _gate_lock = threading.Lock()
 _wait = threading.local()   # this thread's time spent waiting for the gate
+_model_ms = threading.local()  # this thread's compute time per model (timing log only)
 _channel_order_logged = False
 
 
@@ -199,6 +200,25 @@ def take_wait_ms():
     return ms
 
 
+# Model names used in the timing log; buffalo_l task names map to short labels.
+_MODEL_LABELS = {"detection": "scrfd", "recognition": "arcface", "landmark_3d_68": "3d68"}
+
+
+def record_model_ms(name, ms):
+    """Add compute time for one model to this thread's tally (timing log only)."""
+    tally = getattr(_model_ms, "tally", None)
+    if tally is None:
+        tally = _model_ms.tally = {}
+    tally[name] = tally.get(name, 0.0) + ms
+
+
+def take_model_ms():
+    """{model: ms} this thread spent in each model since the last call (then reset)."""
+    tally = getattr(_model_ms, "tally", None) or {}
+    _model_ms.tally = {}
+    return tally
+
+
 # ─── Model ───────────────────────────────────────────────────────────────────
 
 def get_app():
@@ -294,11 +314,13 @@ def detect(img, channel_order="BGR"):
     img = ensure_bgr(img, channel_order)
     app = get_app()
     with _inference():
+        t0 = time.perf_counter()
         work, pad = img, 0
         bboxes, kpss = app.det_model.detect(img, max_num=0, metric="default")
         if bboxes is None or len(bboxes) == 0:
             work, pad = _padded(img)
             bboxes, kpss = app.det_model.detect(work, max_num=0, metric="default")
+        record_model_ms("scrfd", (time.perf_counter() - t0) * 1000)
     if bboxes is None:
         bboxes = np.zeros((0, 5), dtype=np.float32)
     return {"image": img, "work": work, "pad": pad, "bboxes": bboxes, "kpss": kpss}
@@ -351,7 +373,9 @@ def analyze(img, channel_order="BGR", clahe=None, reject_multiple=True, detectio
     with _inference():
         for taskname, model in app.models.items():
             if taskname != "detection":
+                t0 = time.perf_counter()
                 model.get(work, main)
+                record_model_ms(_MODEL_LABELS.get(taskname, taskname), (time.perf_counter() - t0) * 1000)
     bbox = main.bbox - pad
     kps = np.asarray(main.kps, dtype=float) - pad
     x1, y1, x2, y2 = (float(v) for v in bbox)

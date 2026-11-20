@@ -64,6 +64,45 @@ not a phone frame; pass a 640x480 image for numbers comparable with the phone.
 2. insightface `prepare(ctx_id=-1)` (face_engine) calls `session.set_providers(['CPUExecutionProvider'])`
    on every model, undoing a CUDA placement. A GPU mode needs `ctx_id=0` for the CUDA models.
 
-The GPU runs used an experiment launcher outside the app code (separate venv
-`.build/venv-gpu`, onnxruntime-gpu 1.24.4 + CUDA 12.9 / cuDNN 9.28 wheels); the app itself
-still runs on CPU only.
+The GPU runs above used an experiment launcher outside the app code (separate venv
+`.build/venv-gpu`, onnxruntime-gpu 1.24.4 + CUDA 12.9 / cuDNN 9.28 wheels). Phase 8f then
+added the GPU mode to the app itself (below).
+
+## Final runs after Phase 8e + 8f (app code, server output to a file, ngrok -> 127.0.0.1)
+
+Phase 8e: check-in no longer runs 3D-68 (head pose is not used at check-in).
+Phase 8f: `FACE_ORT_DEVICE=cuda` in .env puts SCRFD, ArcFace, Fasnet and the ONNX anti-spoof
+on the GPU (3D-68 stays on CPU); the server refuses to start if any of them lands on CPU.
+Default is `cpu`. Needs `requirements-gpu.txt` installed in the venv.
+
+10 rounds each, 0 failures:
+
+| N | CPU (default) last done mean / max | CUDA last done mean / max |
+|---|---|---|
+| 1  | 1.21 / 1.49 s | 1.42 / 1.69 s |
+| 5  | 1.66 / 1.91 s | 1.83 / 2.30 s |
+| 10 | 2.00 / 2.15 s | 1.74 / 1.92 s |
+| 20 | 3.00 / 3.19 s | 2.57 / 3.73 s |
+| 30 | 3.98 / 4.06 s | 3.28 / 3.39 s |
+
+Server time at N=30, p50: CPU 2.16 s (wait for a model slot 0.88 s, SCRFD 259 ms, ArcFace 97 ms,
+session + course reads 477 ms, attendance write 134 ms); CUDA 1.36 s (session reads 454 ms).
+A single student is ~0.2 s slower on CUDA; the GPU only pays off with ~10 or more at once.
+
+Effect of 3D-68 alone (CPU, file output, N=30, 5 rounds): with 3D-68 4.49 / 5.01 s,
+without 3.98 / 4.06 s, so about 0.5 s for the slowest student.
+
+Effect of the server's output (both with 3D-68, CPU, ngrok -> 127.0.0.1, N=30): console
+window (start-smartcheck.cmd as it is today) 5.24 / 5.62 s over 10 rounds, output to a file
+4.49 / 5.01 s over 5 rounds, so roughly 0.7 s. The final console run without 3D-68 froze
+(next section) and has no numbers.
+
+## Server freeze with the console window (found during these tests)
+
+Twice the server stopped answering completely while printing to its console window (once at
+N=1, once at the start of N=30). `py-spy dump` both times: one thread inside
+`logging.StreamHandler.emit` writing to the console, holding the logging lock, and every request
+thread waiting for that lock. Windows blocks console writes while a console window is paused, for example
+by a mouse selection (QuickEdit); what paused it here was not confirmed. With output redirected
+to a file the server never froze (600+ requests). Until the launcher is changed: do not click
+inside the server window during a class; if its title starts with "Select", press Esc.

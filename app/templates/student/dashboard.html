@@ -110,6 +110,19 @@
 {% endblock %}
 
 {% block scripts %}
+{% if hero and hero.state == 'boarding' and enrolled %}
+<script src="{{ url_for('static', filename='js/broadcast_room_scanner.js') }}"></script>
+<script>
+// Pre-scan: a class is open, so listen for the room board while the student is
+// on this page; the check-in page then starts with a fresh code instead of a scan.
+(function () {
+    if (!BroadcastRoomScanner.available()) return;
+    const scanner = new BroadcastRoomScanner();
+    scanner.watch(120000);
+    addEventListener('pagehide', () => scanner.cancel());
+})();
+</script>
+{% endif %}
 <script>
 // Gate display: the boarding band counts down to the end of the on-time window,
 // turns red "ใกล้สาย" in the last minute and orange "นับสาย" after it.

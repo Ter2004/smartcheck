@@ -614,9 +614,11 @@ class CheckinFlow {
             Promise.resolve(BroadcastRoomScanner.plugin()?.isLocationEnabled?.())
                 .then(location => { if (location && location.value === false) scanner.cancel(); }).catch(() => {});
         }, BroadcastRoomScanner.TIMEOUT_MS);
-        let result;
+        // Heard on the dashboard a moment ago: skip the scan (the server still checks the code).
+        let result = this.expectedRoom ? BroadcastRoomScanner.takeRecent(this.expectedRoom) : null;
+        this._timing.prescan_ms = result ? result.ageMs : null;
         try {
-            result = await scanner.findRoom(this.expectedRoom, CheckinFlow.SCAN_MAX_MS);
+            if (!result) result = await scanner.findRoom(this.expectedRoom, CheckinFlow.SCAN_MAX_MS);
         } catch {
             result = {ok: false, code: 'scan_error', error: 'หาสัญญาณห้องเรียนไม่สำเร็จ — กรุณาลองใหม่'};
         } finally {

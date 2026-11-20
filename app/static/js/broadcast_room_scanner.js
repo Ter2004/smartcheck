@@ -51,6 +51,63 @@ class BroadcastRoomScanner {
         return room ? {room, payload: value} : null;
     }
 
+    // Pre-scan (dashboard): the newest board code per room, kept for the next page.
+    // The board changes its code every 5 s, so a code older than that is not reused;
+    // the server checks every code the same way wherever it was read.
+    static RECENT_KEY = 'sc_board_recent';
+    static RECENT_MAX_MS = 5000;
+
+    static remember(found) {
+        try {
+            const all = JSON.parse(sessionStorage.getItem(BroadcastRoomScanner.RECENT_KEY) || '{}');
+            all[found.room] = {payload: found.payload, at: Date.now()};
+            sessionStorage.setItem(BroadcastRoomScanner.RECENT_KEY, JSON.stringify(all));
+        } catch { /* storage unavailable: the check-in page scans as before */ }
+    }
+
+    /** The code pre-scanned for this room in the last RECENT_MAX_MS, used once; or null. */
+    static takeRecent(room) {
+        try {
+            const all = JSON.parse(sessionStorage.getItem(BroadcastRoomScanner.RECENT_KEY) || '{}');
+            const hit = all[room];
+            delete all[room];
+            sessionStorage.setItem(BroadcastRoomScanner.RECENT_KEY, JSON.stringify(all));
+            const age = hit ? Date.now() - hit.at : Infinity;
+            return age >= 0 && age <= BroadcastRoomScanner.RECENT_MAX_MS
+                ? {ok: true, room, payload: hit.payload, ageMs: age} : null;
+        } catch {
+            return null;
+        }
+    }
+
+    /** Scan while a page is open and remember every board heard; ends on cancel() or timeout. */
+    async watch(timeoutMs) {
+        const ble = BroadcastRoomScanner.plugin();
+        if (!ble) return;
+        let listener = null, timer = null, settle;
+        const done = new Promise(resolve => { settle = resolve; });
+        this._settle = settle;
+        try {
+            await ble.initialize({androidNeverForLocation: false});
+            const enabled = await ble.isEnabled().catch(() => null);
+            if (enabled && enabled.value === false) return;
+            listener = await ble.addListener('onScanResult', result => {
+                const hex = result && result.manufacturerData && result.manufacturerData[BroadcastRoomScanner.COMPANY_ID];
+                const found = BroadcastRoomScanner.parsePayload(hex);
+                if (found) BroadcastRoomScanner.remember(found);
+            });
+            timer = setTimeout(() => settle(null), timeoutMs);
+            await ble.requestLEScan({allowDuplicates: true, scanMode: BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY});
+            await done;
+        } catch {
+            /* no permission or scan error: the check-in page scans and reports it */
+        } finally {
+            clearTimeout(timer);
+            try { await ble.stopLEScan(); } catch { /* already stopped */ }
+            try { if (listener) await listener.remove(); } catch { /* ignore */ }
+        }
+    }
+
     /** Stop a running findRoom early; it ends the same way as a scan that found nothing. */
     cancel() {
         if (this._settle) this._settle(null);

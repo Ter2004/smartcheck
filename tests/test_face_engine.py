@@ -116,6 +116,19 @@ class ArcfaceModelTests(unittest.TestCase):
         for key in ("det_score", "yaw_deg", "pitch_deg", "roll_deg", "yaw_ratio"):
             self.assertTrue(np.isfinite(face[key]), key)
 
+    def test_pose_false_skips_3d68_with_the_same_embedding(self):
+        frame = _frame("real_01_sharp_face1_fit.jpg")
+        full = face_engine.analyze(frame, clahe=False)
+        face_engine.take_model_ms()
+        light = face_engine.analyze(frame, clahe=False, pose=False)
+        ran = face_engine.take_model_ms()
+        self.assertNotIn("3d68", ran)
+        self.assertIn("arcface", ran)
+        self.assertGreater(float(full["embedding"] @ light["embedding"]), 0.99999)
+        self.assertEqual(full["face_px"], light["face_px"])
+        self.assertIsNone(light["yaw_deg"])
+        self.assertTrue(np.isfinite(full["yaw_deg"]))
+
     def test_two_faces(self):
         a, b = _frame("real_01_sharp_face1_fit.jpg", 320), _frame("real_05_sharp_face2_fit.jpg", 320)
         h = min(a.shape[0], b.shape[0])

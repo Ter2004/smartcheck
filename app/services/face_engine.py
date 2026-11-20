@@ -337,13 +337,17 @@ def _second_large(detection, order):
     return len(order) > 1 and _area(bboxes[order[1]][:4]) >= SECOND_FACE_AREA_RATIO * _area(bboxes[order[0]][:4])
 
 
-def analyze(img, channel_order="BGR", clahe=None, reject_multiple=True, detection=None):
+def analyze(img, channel_order="BGR", clahe=None, reject_multiple=True, detection=None, pose=True):
     """The single main face of a frame: embedding, detection score, size and pose.
 
     Raises NoFaceError, or MultipleFacesError when a second face is at least
     SECOND_FACE_AREA_RATIO of the main one (exactly one significant face).
     reject_multiple=False takes the largest face instead (offline comparisons
     only, to match the facenet512 path's largest-face selection).
+    pose=False skips 3D-68 (yaw/pitch/roll come back as None): for check-in,
+    which uses the embedding only. ArcFace aligns on SCRFD's 5 keypoints, so
+    the embedding is the same either way (regression 2026-11-20: 133 images,
+    0 decision changes, identical similarities).
     """
     from app.services.face_service import normalize_illumination
     from insightface.app.common import Face
@@ -372,14 +376,15 @@ def analyze(img, channel_order="BGR", clahe=None, reject_multiple=True, detectio
     app = get_app()
     with _inference():
         for taskname, model in app.models.items():
-            if taskname != "detection":
-                t0 = time.perf_counter()
-                model.get(work, main)
-                record_model_ms(_MODEL_LABELS.get(taskname, taskname), (time.perf_counter() - t0) * 1000)
+            if taskname == "detection" or (taskname == "landmark_3d_68" and not pose):
+                continue
+            t0 = time.perf_counter()
+            model.get(work, main)
+            record_model_ms(_MODEL_LABELS.get(taskname, taskname), (time.perf_counter() - t0) * 1000)
     bbox = main.bbox - pad
     kps = np.asarray(main.kps, dtype=float) - pad
     x1, y1, x2, y2 = (float(v) for v in bbox)
-    pitch, yaw, roll = (float(v) for v in main.pose)
+    pitch, yaw, roll = (float(v) for v in main.pose) if pose else (None, None, None)
     embedding = np.asarray(main.normed_embedding, dtype=np.float32)
     return {
         "embedding": embedding,

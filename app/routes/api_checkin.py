@@ -366,7 +366,8 @@ def _verify_face_v2(student_id, raw_frame, enrollment_read=None, detection=None)
                                "error": "ข้อมูลชีวมาตรไม่สมบูรณ์ — กรุณาลงทะเบียนใบหน้าใหม่อีกครั้ง"}), 403)
     try:
         with stage("extraction"):
-            live = face_engine.analyze(raw_frame, detection=detection)["embedding"]
+            # Embedding only: no head pose at check-in (3D-68 skipped).
+            live = face_engine.analyze(raw_frame, detection=detection, pose=False)["embedding"]
     except Exception as error:
         _log.warning(f"[FACE] arcface analyze failed: {type(error).__name__}")
         reject("extraction_failed")

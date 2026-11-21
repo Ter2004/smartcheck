@@ -1,7 +1,8 @@
 """Server checks of the v2 enrollment (FACE_ENGINE=arcface), in the order the route runs them.
 
 frame validation → one face per frame → quality gates → anti-spoof on >= K of N
-→ poses match the challenge → embeddings → pairwise self-consistency →
+→ poses match the challenge → nothing covers the face (face_occlusion) →
+embeddings → pairwise self-consistency →
 1:N duplicate check → keep 7 (3 frontal + left, right, up, down).
 
 Five poses, captured automatically by the page: frontal first, then the four
@@ -48,6 +49,15 @@ SPOOF_PASS_RATIO = 0.8      # the facenet512 flow's MIN_SPOOF_PASS = 4 of 5
 # landmark_3d_68 pitch: positive = looking up (corr -0.79 with the nose-to-mouth
 # ratio on 1,500 LFW faces, docs/face-stack-v2/arcface-pitch-sign.json).
 PITCH_UP_SIGN = 1.0
+# Occlusion (face_occlusion.visible, fractions of the face area) on the 3 kept frontal
+# frames; the attempt fails when 2 of them are covered. Measured 2026-11-21 on 18 bare
+# test frames, 60 LFW faces and std7's real masked enrollment photo: lips on bare faces
+# >= 0.010, on a mask / hand over the mouth (real and drawn) 0.000; glasses on faces
+# with thick frames 0.09-0.19, without glasses <= 0.016 (thin frames read as low as 0.028,
+# so thin glasses can pass). A mask is also labelled "glasses", so lips are checked first.
+MIN_LIPS_FRAC = 0.005
+MAX_GLASSES_FRAC = 0.05
+COVERED_FAIL = 2
 YAW_POSE = {"left": "turn_left", "right": "turn_right"}
 POSE_LABELS = {"left": "หันซ้าย", "right": "หันขวา", "up": "เงยหน้า", "down": "ก้มหน้า"}
 
@@ -66,6 +76,8 @@ FIX = {
     "spoof":          "ระบบตรวจว่าอาจเป็นรูปถ่ายหรือหน้าจอ ไม่ใช่หน้าจริง — ใช้หน้าจริงต่อหน้ากล้อง "
                       "ถ้าเป็นหน้าจริงอยู่แล้ว ให้เพิ่มแสงที่หน้าแล้วลองใหม่",
     "not_frontal":    "ช่วงมองตรง หน้าเอียงหรือหันอยู่ — มองตรงเข้ากล้องจนวงแหวนช่องแรกเป็นสีเขียว",
+    "covered":        "มีบางอย่างบังใบหน้า (เช่น แมสก์ หรือมือ) — ถอดออกให้เห็นจมูกและปากชัดเจน แล้วกดลองใหม่",
+    "glasses":        "ระบบเห็นแว่นตา — ถอดแว่นตาก่อนลงทะเบียน แล้วกดลองใหม่",
     "inconsistent":   "รูปแต่ละท่าดูไม่ใช่คนเดียวกัน — ให้มีคุณคนเดียวในกรอบตลอดการถ่าย "
                       "และหัน/เงย/ก้มแค่นิดเดียว ไม่ต้องแรง",
     # Says the face is on another account, never which one (the match stays in the server log and audit row).
@@ -263,6 +275,22 @@ def check(frames, challenge, deps, thresholds, log=lambda *a: None):
     rank = lambda f: (f["face"]["det_score"], f["face"]["face_px"], f["quality"]["blur"])
     frontal = sorted(frontal, key=rank, reverse=True)[:KEEP_FRONTAL]
     posed = [sorted(accepted[pose], key=rank, reverse=True)[0] for pose in order]
+
+    # 6a. Nothing covers the face (mask, hand, glasses) on the kept frontal frames
+    covered = []
+    for f in frontal:
+        try:
+            seen = deps["occlusion"](f["img"], f["face"].get("bbox"))
+        except Exception:
+            raise EnrollFail("system", "ระบบตรวจใบหน้าขัดข้องชั่วคราว (ไม่ใช่ความผิดของคุณ) — รอสักครู่แล้วกดลองใหม่",
+                             http=503, retry=False, system=True) from None
+        log("occlusion", f"lips={seen['lips']} nose={seen['nose']} glasses={seen['glasses']}")
+        if seen["lips"] < MIN_LIPS_FRAC:
+            covered.append("covered")
+        elif seen["glasses"] > MAX_GLASSES_FRAC:
+            covered.append("glasses")
+    if len(covered) >= COVERED_FAIL:
+        raise EnrollFail(_most_common(covered, "covered"), detail={"covered": covered})
     fe = [f["face"]["embedding"] for f in frontal]
     pair_scores = [float(fe[a] @ fe[b]) for a in range(len(fe)) for b in range(a + 1, len(fe))]
     log("self_consistency", f"frontal_pairs={[round(s, 4) for s in pair_scores]} min={thresholds['ENROLL_SELF_SIM_MIN']}")

@@ -1200,7 +1200,7 @@ def _enroll_v2_fail(user_id, fail):
 def _api_enroll_v2(user_id, data):
     """POST /student/api/enroll under FACE_ENGINE=arcface. See app/services/enroll_v2.py."""
     import base64 as _b64
-    from app.services import enroll_v2, face_engine, face_store
+    from app.services import enroll_v2, face_engine, face_occlusion, face_store
     from app.services.face_service import (
         server_validate_frame, _decode_image, combined_spoof_score, is_system_failure,
     )
@@ -1235,6 +1235,7 @@ def _api_enroll_v2(user_id, data):
         "validate": server_validate_frame, "decode": _decode_image, "analyze": face_engine.analyze,
         "spoof": combined_spoof_score, "is_system_failure": is_system_failure,
         "match": lambda emb: face_store.match_duplicates(supabase_admin, emb, model_version, user_id, limit=3),
+        "occlusion": face_occlusion.visible,
     }
     try:
         result = enroll_v2.check(frames, challenge, deps, thresholds,

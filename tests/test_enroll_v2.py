@@ -11,7 +11,7 @@ from flask import Flask
 
 import app
 from app.routes import student
-from app.services import enroll_v2, face_engine, face_service, face_store, security_service
+from app.services import enroll_v2, face_engine, face_occlusion, face_service, face_store, security_service
 from scripts import report_turn_yaw
 
 HEADERS = {"X-CSRF-Token": "csrf"}
@@ -65,6 +65,7 @@ class EnrollV2RouteTests(unittest.TestCase):
         self.audits = []
         self.faces = {}                           # frame code -> analyze() result or exception
         self.codes = {}                           # image string -> frame code (its pixel value)
+        self.seen = {}                            # frame name -> face_occlusion.visible() result
         for target in (
             patch.object(student, "supabase_admin", self.db),
             patch.object(face_service, "server_validate_frame", return_value={"valid": True, "reason": "passed", "metadata": {}}),
@@ -76,6 +77,7 @@ class EnrollV2RouteTests(unittest.TestCase):
             patch.object(face_store, "is_enrolled", side_effect=lambda c, sid, mv: bool(self.enrollment)),
             patch.object(face_store, "match_duplicates", side_effect=lambda c, emb, mv, sid, limit=3: self.matches),
             patch.object(face_store, "complete_enrollment", side_effect=self.complete),
+            patch.object(face_occlusion, "visible", side_effect=self.visible),
             patch.object(security_service, "log_audit_event", side_effect=lambda *a, **k: self.audits.append(k)),
         ):
             target.start()
@@ -84,6 +86,15 @@ class EnrollV2RouteTests(unittest.TestCase):
     # Each test frame decodes to a flat image whose pixel value is its code.
     def analyze(self, img):
         result = self.faces[int(img[0, 0, 0])]
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    BARE = {"lips": 0.05, "nose": 0.1, "glasses": 0.0}
+
+    def visible(self, img, bbox):
+        name = next(n for n, c in self.codes.items() if c == int(img[0, 0, 0]))
+        result = self.seen.get(name, self.BARE)
         if isinstance(result, Exception):
             raise result
         return result
@@ -256,6 +267,32 @@ class EnrollV2RouteTests(unittest.TestCase):
         with patch.object(face_service, "combined_spoof_score", return_value={"is_real": False}):
             r = self.enroll(self.challenge(), self.frames())
         self.assertEqual(r.json["fix"], enroll_v2.FIX["spoof"])
+
+    def test_mask_over_the_mouth_fails(self):
+        mask = {"lips": 0.0, "nose": 0.05, "glasses": 0.42}    # std7's real mask also reads as "glasses"
+        self.seen.update(frontal0=mask, frontal1=mask)
+        r = self.enroll(self.challenge(), self.frames())
+        self.assertEqual(r.json["fix"], enroll_v2.FIX["covered"])
+        self.assertEqual(self.saved, [])
+
+    def test_glasses_fail(self):
+        glasses = {"lips": 0.05, "nose": 0.1, "glasses": 0.15}
+        self.seen.update(frontal0=glasses, frontal1=glasses, frontal2=glasses)
+        r = self.enroll(self.challenge(), self.frames())
+        self.assertEqual(r.json["fix"], enroll_v2.FIX["glasses"])
+        self.assertEqual(self.saved, [])
+
+    def test_one_covered_frame_of_three_still_enrolls(self):
+        self.seen.update(frontal1={"lips": 0.0, "nose": 0.1, "glasses": 0.0})   # a hand passing once
+        r = self.enroll(self.challenge(), self.frames())
+        self.assertEqual(r.status_code, 200, r.json)
+        self.assertEqual(len(self.saved), 1)
+
+    def test_occlusion_model_error_fails_closed(self):
+        self.seen.update(frontal0=face_occlusion.OcclusionUnavailable("missing"))
+        r = self.enroll(self.challenge(), self.frames())
+        self.assertEqual(r.status_code, 503)
+        self.assertEqual(self.saved, [])
 
     def test_three_failures_send_student_to_staff(self):
         for attempt in range(3):

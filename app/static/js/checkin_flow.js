@@ -30,7 +30,17 @@ class CheckinFlow {
         document.addEventListener?.('visibilitychange', () => {
             if (document.visibilityState === 'hidden') this._activeScanner?.cancel();
         });
-        this._preloadFaceMesh();
+        const scansBoard = this.proximityMethod === 'broadcast' && !this.lineReceipt && !this.sessionCodeFromUrl
+            && typeof BroadcastRoomScanner !== 'undefined' && BroadcastRoomScanner.available();
+        if (scansBoard) {
+            // Board scan first; the face model is built once the board is found
+            // (startBroadcastScan). Building it here (WebGL graph, 1.4 s on an OPPO) kept the
+            // page too busy to take scan results: the first one arrived after 2.3–2.8 s
+            // instead of 0.1–0.4 s (log 2026-11-19). Only its script downloads now.
+            CheckinFlow.loadFaceMesh().catch(() => {});
+        } else {
+            this._preloadFaceMesh();
+        }
         if (this.lineReceipt) {
             // LINE Beacon already proved the room (server-issued receipt in the link):
             // skip the Bluetooth/room-code step and open the camera. 300 s matches
@@ -606,6 +616,14 @@ class CheckinFlow {
         this._prewarmCamera();
         const scanStarted = performance.now();
         this._mark('ble_scan_start');
+        // Speed report: the longest the page was too busy to run anything while scanning
+        // (a 50 ms tick that came late). Every scan result waits at least that long.
+        let lagMax = 0, lastTick = scanStarted;
+        const lagTimer = setInterval(() => {
+            const now = performance.now();
+            lagMax = Math.max(lagMax, now - lastTick - 50);
+            lastTick = now;
+        }, 50);
         const scanner = new BroadcastRoomScanner();
         this._activeScanner = scanner;
         // Not found yet: say the search goes on, and switch the waiting camera off meanwhile.
@@ -628,9 +646,13 @@ class CheckinFlow {
             result = {ok: false, code: 'scan_error', error: 'หาสัญญาณห้องเรียนไม่สำเร็จ — กรุณาลองใหม่'};
         } finally {
             clearTimeout(slowTimer);
+            clearInterval(lagTimer);
             this._activeScanner = null;
             this._broadcastScanning = false;
         }
+        this._timing.lag_ms = Math.round(lagMax);
+        this._timing.results = scanner.results || 0;
+        this._timing.unfiltered = scanner.unfiltered ? 1 : 0;
         if (!result.ok) {
             this._dropPrewarmedCamera();   // not in the room: the camera goes off
             console.info('step=broadcast_scan result=reject details=' + JSON.stringify({code: result.code || 'scan_error'}));
@@ -650,6 +672,9 @@ class CheckinFlow {
         this._timing.scan_ms = Math.round(performance.now() - scanStarted);
         this._timing.first_ms = scanner.firstMs;
         status.textContent = 'พบสัญญาณห้อง ' + result.room;
+        // Board found: build the face model now, while the camera starts and the server
+        // checks the board code (start() held it back so it could not slow the scan).
+        this._preloadFaceMesh();
         // The camera opens now; the server checks the board code meanwhile.
         await this._verifyProximity(result.room, null, {broadcast_payload: result.payload}, true);
     }

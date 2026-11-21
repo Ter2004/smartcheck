@@ -9,11 +9,15 @@ const load = name => fs.readFileSync(path.join(__dirname, '../app/static/js/', n
 const VECTOR = '534301544553542d313031010203047b6919855429e731';
 const OTHER_ROOM = '53430152' + '4f4f4d2d3230' + '32' + '01020304' + '00'.repeat(8);   // "ROOM-202"
 
-function fakeBle({adverts = [], enabled = true, location = true, denied = false} = {}) {
+// filterBroken: a phone whose Bluetooth chip mishandles the board filter hears nothing through it.
+// slowStartMs: a scan without the filter takes this long to start, to test a stop sent meanwhile.
+function fakeBle({adverts = [], enabled = true, location = true, denied = false,
+                  filterBroken = false, slowStartMs = 0} = {}) {
     const calls = [];
-    let listener = null;
+    let listener = null, scanning = false;
     return {
         calls,
+        scanning: () => scanning,
         plugin: {
             async initialize(options) { calls.push(['initialize', options]); if (denied) throw new Error('Permission denied.'); },
             async isEnabled() { return {value: enabled}; },
@@ -25,18 +29,23 @@ function fakeBle({adverts = [], enabled = true, location = true, denied = false}
             },
             async requestLEScan(options) {
                 calls.push(['requestLEScan', options]);
+                if (slowStartMs && !options.manufacturerData) await new Promise(resolve => setTimeout(resolve, slowStartMs));
+                scanning = true;
+                if (filterBroken && options.manufacturerData) return;
                 // Results arrive after the scan starts, as on a phone.
                 setTimeout(() => adverts.forEach(hex => listener && listener({
                     device: {deviceId: 'AA'}, rssi: -60,
                     manufacturerData: hex === null ? {} : {'65535': hex.toUpperCase()}})), 0);
             },
-            async stopLEScan() { calls.push(['stopLEScan']); },
+            async stopLEScan() { calls.push(['stopLEScan']); scanning = false; },
         },
     };
 }
 
 function scannerContext(ble) {
+    const stored = new Map();
     const context = vm.createContext({console, setTimeout, clearTimeout,
+        sessionStorage: {getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, String(value))},
         Capacitor: ble ? {isNativePlatform: () => true, Plugins: {BluetoothLe: ble.plugin}} : undefined});
     vm.runInContext(load('broadcast_room_scanner.js') + '\nglobalThis.Scanner = BroadcastRoomScanner;', context);
     return context.Scanner;
@@ -45,15 +54,22 @@ function scannerContext(ble) {
 function flowHarness({ble, proximityOk = true, gate = null}) {
     const elements = new Map();
     const requests = [];
-    let guides = 0, cameras = 0;
+    let guides = 0, cameras = 0, meshScripts = 0, meshBuilds = 0;
+    // Only what checkin_flow.js touches on a page element.
+    const element = () => ({style: {}, value: '', textContent: '', dataset: {},
+        classList: {toggle() {}, add() {}, remove() {}}, focus() {}, setAttribute() {}, removeAttribute() {},
+        appendChild(child) { child.parentNode = this; }, insertBefore(child) { child.parentNode = this; }});
+    const page = element();        // parent of every element (the result pop-up moves between it and <body>)
     const document = {
+        body: element(),
+        createComment: () => ({}),
         getElementById(id) {
-            if (!elements.has(id)) elements.set(id, {style: {}, value: '', textContent: '', classList: {toggle() {}}, focus() {}});
+            if (!elements.has(id)) elements.set(id, Object.assign(element(), {parentNode: page}));
             return elements.get(id);
         },
-        querySelector() { return {content: 'csrf'}; },
+        querySelector() { return Object.assign(element(), {content: 'csrf'}); },
     };
-    const context = vm.createContext({document, console, setTimeout, clearTimeout,
+    const context = vm.createContext({document, window: {}, console, setTimeout, clearTimeout,
         performance: {now: () => 0}, setInterval: () => 1, clearInterval() {},
         navigator: {mediaDevices: {async getUserMedia() { throw new Error('test camera'); }}},
         localStorage: {getItem() { return ''; }},
@@ -65,16 +81,19 @@ function flowHarness({ble, proximityOk = true, gate = null}) {
             const result = url.endsWith('/proximity')
                 ? (proximityOk ? {ok: true, proximity_receipt: 'signed', expires_in: 90} : {ok: false, error: 'stale code'})
                 : {ok: false, error: 'not in this test'};
-            return {ok: result.ok, status: result.ok ? 200 : 400, json: async () => result};
+            return {ok: result.ok, status: result.ok ? 200 : 400, headers: {get: () => null}, json: async () => result};
         },
     });
     vm.runInContext(load('broadcast_room_scanner.js') + '\n' + load('checkin_flow.js') +
-        '\nBroadcastRoomScanner.TIMEOUT_MS = 50;' +
+        '\nBroadcastRoomScanner.TIMEOUT_MS = 50;\nCheckinFlow.SCAN_MAX_MS = 80;\nglobalThis.Flow = CheckinFlow;' +
         `\nglobalThis.flow = new CheckinFlow({sessionId: 's', proximityMethod: 'broadcast', expectedRoom: 'TEST-101', sessionCodeEnabled: true});`,
         context);
     context.flow._startVerify = async () => { cameras++; };      // camera is covered by other tests
+    // Face model: count the script download and the build (WebGL graph) instead of running them.
+    context.Flow.loadFaceMesh = async () => { meshScripts++; };
+    context.flow._preloadFaceMesh = () => { meshBuilds++; };
     return {flow: context.flow, el: id => document.getElementById(id), requests, guides: () => guides,
-            cameras: () => cameras};
+            cameras: () => cameras, meshScripts: () => meshScripts, meshBuilds: () => meshBuilds};
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
@@ -94,11 +113,18 @@ const same = (actual, expected, message) => assert.equal(JSON.stringify(actual),
 
     // ── scanner with a fake plugin ──
     let ble = fakeBle({adverts: [null, OTHER_ROOM, VECTOR]});
-    let result = await new (scannerContext(ble))().findRoom('TEST-101', 1000);
+    let scanner = new (scannerContext(ble))();
+    let result = await scanner.findRoom('TEST-101', 1000);
     same(result, {ok: true, room: 'TEST-101', payload: VECTOR}, 'skips other devices and the room next door');
     same(ble.calls[0], ['initialize', {androidNeverForLocation: false}]);
-    assert.equal(ble.calls.find(c => c[0] === 'requestLEScan')[1].allowDuplicates, true);
+    const firstScan = ble.calls.find(c => c[0] === 'requestLEScan')[1];
+    assert.equal(firstScan.allowDuplicates, true);
+    same(firstScan.manufacturerData, [{companyIdentifier: 0xFFFF, dataPrefix: '534301', mask: 'ffffff'}],
+         'the phone itself passes on SmartCheck boards only');
     assert.ok(ble.calls.some(c => c[0] === 'stopLEScan') && ble.calls.some(c => c[0] === 'remove'), 'scan stopped and listener removed');
+    assert.equal(scanner.results, 3, 'every result that reached the page is counted');
+    assert.equal(scanner.unfiltered, false);
+    assert.equal(ble.calls.filter(c => c[0] === 'requestLEScan').length, 1, 'one scan start');
 
     result = await new (scannerContext(fakeBle({adverts: [OTHER_ROOM]})))().findRoom('TEST-101', 50);
     assert.equal(result.code, 'wrong_room');
@@ -111,12 +137,59 @@ const same = (actual, expected, message) => assert.equal(JSON.stringify(actual),
     result = await new (scannerContext(fakeBle({denied: true})))().findRoom('TEST-101', 50);
     assert.equal(result.code, 'permission_denied');
 
+    // ── nothing through the filter for FILTER_FALLBACK_MS: one more scan without it ──
+    // (a phone whose chip mishandles the filter still finds the board, for one extra scan start)
+    const scanCalls = fake => fake.calls.filter(c => /LEScan$/.test(c[0]))
+        .map(c => c[0] + (c[1] && c[1].manufacturerData ? '+filter' : ''));
+    ble = fakeBle({adverts: [VECTOR], filterBroken: true});
+    let Fallback = scannerContext(ble);
+    Fallback.FILTER_FALLBACK_MS = 20;
+    scanner = new Fallback();
+    result = await scanner.findRoom('TEST-101', 1000);
+    same(result, {ok: true, room: 'TEST-101', payload: VECTOR}, 'found by the scan without the filter');
+    same(scanCalls(ble), ['requestLEScan+filter', 'stopLEScan', 'requestLEScan', 'stopLEScan']);
+    assert.equal(scanner.unfiltered, true);
+    assert.equal(ble.scanning(), false, 'scan stopped');
+
+    // ── a board heard through the filter (the room next door): the filter works, no second scan ──
+    ble = fakeBle({adverts: [OTHER_ROOM]});
+    Fallback = scannerContext(ble);
+    Fallback.FILTER_FALLBACK_MS = 10;
+    result = await new Fallback().findRoom('TEST-101', 60);
+    assert.equal(result.code, 'wrong_room');
+    same(scanCalls(ble), ['requestLEScan+filter', 'stopLEScan']);
+
+    // ── the search ends while the second scan is still starting: it is stopped once started ──
+    ble = fakeBle({filterBroken: true, slowStartMs: 40});
+    Fallback = scannerContext(ble);
+    Fallback.FILTER_FALLBACK_MS = 10;
+    result = await new Fallback().findRoom('TEST-101', 25);
+    assert.equal(result.code, 'not_found');
+    await new Promise(resolve => setTimeout(resolve, 50));      // past the moment the slow start completes
+    same(scanCalls(ble), ['requestLEScan+filter', 'stopLEScan', 'requestLEScan', 'stopLEScan']);
+    assert.equal(ble.scanning(), false, 'no scan left running');
+
+    // ── dashboard pre-scan: the same filter; the board code is kept for the check-in page ──
+    ble = fakeBle({adverts: [VECTOR]});
+    const Watcher = scannerContext(ble);
+    const watcher = new Watcher();
+    const watching = watcher.watch(1000);
+    await settle();
+    watcher.cancel();
+    await watching;
+    same(ble.calls.find(c => c[0] === 'requestLEScan')[1].manufacturerData, Watcher.FILTER);
+    assert.equal(Watcher.takeRecent('TEST-101').payload, VECTOR);
+    assert.equal(ble.scanning(), false);
+
     // ── flow in the app: scans by itself, no tap-to-start guide ──
     let h = flowHarness({ble: fakeBle({adverts: [VECTOR]})});
     await h.flow.start();
     assert.equal(h.cameras(), 0, 'no camera before the board is found');
+    assert.equal(h.meshScripts(), 1, 'the face model script downloads during the scan');
+    assert.equal(h.meshBuilds(), 0, 'the face model is not built during the scan (it held back the scan results)');
     await settle();
     assert.equal(h.cameras(), 1, 'camera opens once the board is found');
+    assert.equal(h.meshBuilds(), 1, 'the face model is built once the board is found');
     assert.equal(h.guides(), 0, 'broadcast mode must not wait for a tap');
     assert.equal(h.el('stepBroadcastRoom').style.display, 'block');
     const proximity = h.requests.find(r => r.url === '/api/checkin/proximity');
@@ -148,6 +221,9 @@ const same = (actual, expected, message) => assert.equal(JSON.stringify(actual),
     const checkin = h.requests.find(r => r.url === '/api/checkin');
     assert.ok(checkin, 'check-in sent once the receipt arrived');
     assert.equal(checkin.body.proximity_receipt, 'signed');
+    const timing = checkin.body.client_timing;
+    same({lag_ms: timing.lag_ms, results: timing.results, unfiltered: timing.unfiltered},
+         {lag_ms: 0, results: 1, unfiltered: 0}, 'the scan speed report goes to the server');
 
     // ── refused while the camera was open: back to the room step, nothing submitted ──
     h = flowHarness({ble: fakeBle({adverts: [VECTOR]}), proximityOk: false,
@@ -183,6 +259,7 @@ const same = (actual, expected, message) => assert.equal(JSON.stringify(actual),
     // ── plain browser: no scan, points to the teacher's code ──
     h = flowHarness({ble: null});
     await h.flow.start();
+    assert.equal(h.meshBuilds(), 1, 'nothing to scan: the face model is built at once');
     await settle();
     assert.equal(h.requests.length, 0);
     assert.equal(h.el('broadcastUnsupportedWarning').style.display, 'block');

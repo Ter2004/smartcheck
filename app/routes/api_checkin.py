@@ -124,15 +124,17 @@ def checkin():
     face_image      = data.get("face_image")
 
     # Phone-side step times for the speed report: logged only, never trusted for a decision.
+    # lag: longest the page was busy during the board scan; results: scan results that reached
+    # the page; unfiltered: 1 if the scan had to drop the Android filter (broadcast_room_scanner.js).
     _CLIENT_TIMING_KEYS = ("page_ms", "scan_ms", "first_ms", "capture_ms", "camera_ms", "face_ms", "frames", "resets",
-                          "prescan_ms")
+                          "prescan_ms", "lag_ms", "results", "unfiltered")
     timing = data.get("client_timing")
     if isinstance(timing, dict):
         clean = {k: int(timing[k]) for k in _CLIENT_TIMING_KEYS
                  if isinstance(timing.get(k), (int, float)) and not isinstance(timing.get(k), bool)
                  and 0 <= timing[k] < 600_000}
         _log.info("[CLIENT] client_rid=%s page=%sms scan=%sms first=%sms capture=%sms camera=%sms face=%sms frames=%s "
-                  "resets=%s prescan=%sms",
+                  "resets=%s prescan=%sms lag=%sms results=%s unfiltered=%s",
                   g.checkin_client_rid, *(clean.get(k) for k in _CLIENT_TIMING_KEYS))
 
     receipt_error = _verify_receipt(data)

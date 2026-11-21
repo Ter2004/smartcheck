@@ -24,6 +24,15 @@ class BroadcastRoomScanner {
     static PAYLOAD_HEX_LEN = 46;           // 23 bytes
     static TIMEOUT_MS = 8000;      // in a room the board is found in 0.1–0.5 s (Redmi, 2026-11-02)
     static SCAN_MODE_LOW_LATENCY = 2;      // Android ScanSettings.SCAN_MODE_LOW_LATENCY
+    // Android-side filter: only SmartCheck boards ("SC", version 1, any room) reach this page.
+    // Without it every advertisement of every phone, earbud and watch nearby crossed the app
+    // bridge one at a time (allowDuplicates), for this page to throw away. The page still
+    // checks the room and the payload itself (parsePayload).
+    static FILTER = [{companyIdentifier: 0xFFFF, dataPrefix: '534301', mask: 'ffffff'}];
+    // findRoom: nothing heard through the filter for this long, so it scans once more without
+    // it, in case a phone's Bluetooth chip mishandles the filter. In the room the board is
+    // heard in 0.1–0.5 s, so only a phone out of range or with a broken filter gets here.
+    static FILTER_FALLBACK_MS = 3000;
 
     static plugin() {
         const cap = globalThis.Capacitor;
@@ -97,7 +106,8 @@ class BroadcastRoomScanner {
                 if (found) BroadcastRoomScanner.remember(found);
             });
             timer = setTimeout(() => settle(null), timeoutMs);
-            await ble.requestLEScan({allowDuplicates: true, scanMode: BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY});
+            await ble.requestLEScan({allowDuplicates: true, scanMode: BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY,
+                manufacturerData: BroadcastRoomScanner.FILTER});
             await done;
         } catch {
             /* no permission or scan error: the check-in page scans and reports it */
@@ -136,9 +146,16 @@ class BroadcastRoomScanner {
         const done = new Promise(resolve => { settle = resolve; });
         this._settle = settle;
         let otherRoom = '';
-        let scanAsked = 0, firstMs = null;   // speed report: when the first result of any device arrived
+        // Speed report: when the first result arrived (through the filter, that is a board),
+        // how many results reached this page, and whether the unfiltered scan had to run.
+        let scanAsked = 0, firstMs = null;
+        this.results = 0;
+        this.unfiltered = false;
+        let fallbackTimer = null, fallback = null, finished = false;
+        const scanOptions = {allowDuplicates: true, scanMode: BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY};
         try {
             listener = await ble.addListener('onScanResult', result => {
+                this.results++;
                 if (firstMs === null && scanAsked) this.firstMs = firstMs = Date.now() - scanAsked;
                 const hex = result && result.manufacturerData && result.manufacturerData[BroadcastRoomScanner.COMPANY_ID];
                 const found = BroadcastRoomScanner.parsePayload(hex);
@@ -149,13 +166,24 @@ class BroadcastRoomScanner {
             timer = setTimeout(() => settle(null), timeoutMs);
             // allowDuplicates: the board changes its code every 5 s, keep the newest.
             scanAsked = Date.now();
-            await ble.requestLEScan({allowDuplicates: true, scanMode: BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY});
+            await ble.requestLEScan({...scanOptions, manufacturerData: BroadcastRoomScanner.FILTER});
+            fallbackTimer = setTimeout(() => {
+                if (firstMs !== null || finished) return;
+                this.unfiltered = true;
+                fallback = (async () => {
+                    try { await ble.stopLEScan(); } catch { /* not running */ }
+                    if (!finished) await ble.requestLEScan(scanOptions);
+                })().catch(() => { /* the timeout still ends the search */ });
+            }, BroadcastRoomScanner.FILTER_FALLBACK_MS);
             const result = await done;
             if (result) return result;
         } catch {
             return {ok: false, code: 'scan_error', error: 'เริ่มสแกน Bluetooth ไม่สำเร็จ — ปิดแล้วเปิด Bluetooth ใหม่ แล้วลองอีกครั้ง'};
         } finally {
+            finished = true;
             clearTimeout(timer);
+            clearTimeout(fallbackTimer);
+            if (fallback) await fallback;      // a restart in flight ends before the final stop
             try { await ble.stopLEScan(); } catch { /* already stopped */ }
             try { if (listener) await listener.remove(); } catch { /* ignore */ }
         }

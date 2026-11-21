@@ -44,7 +44,7 @@ function fakeBle({adverts = [], enabled = true, location = true, denied = false,
 
 function scannerContext(ble) {
     const stored = new Map();
-    const context = vm.createContext({console, setTimeout, clearTimeout,
+    const context = vm.createContext({console, setTimeout, clearTimeout, performance,
         sessionStorage: {getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, String(value))},
         Capacitor: ble ? {isNativePlatform: () => true, Plugins: {BluetoothLe: ble.plugin}} : undefined});
     vm.runInContext(load('broadcast_room_scanner.js') + '\nglobalThis.Scanner = BroadcastRoomScanner;', context);
@@ -124,6 +124,7 @@ const same = (actual, expected, message) => assert.equal(JSON.stringify(actual),
     assert.ok(ble.calls.some(c => c[0] === 'stopLEScan') && ble.calls.some(c => c[0] === 'remove'), 'scan stopped and listener removed');
     assert.equal(scanner.results, 3, 'every result that reached the page is counted');
     assert.equal(scanner.unfiltered, false);
+    assert.ok(scanner.askedAt !== null && scanner.heardAt >= scanner.askedAt, 'scan asked for, then the board heard');
     assert.equal(ble.calls.filter(c => c[0] === 'requestLEScan').length, 1, 'one scan start');
 
     result = await new (scannerContext(fakeBle({adverts: [OTHER_ROOM]})))().findRoom('TEST-101', 50);
@@ -224,6 +225,9 @@ const same = (actual, expected, message) => assert.equal(JSON.stringify(actual),
     const timing = checkin.body.client_timing;
     same({lag_ms: timing.lag_ms, results: timing.results, unfiltered: timing.unfiltered},
          {lag_ms: 0, results: 1, unfiltered: 0}, 'the scan speed report goes to the server');
+    const speedLog = h.requests.find(r => r.url === '/api/checkin/timing');
+    assert.ok(speedLog && 'ble_scan_asked' in speedLog.body.marks && 'ble_board_heard' in speedLog.body.marks,
+              'the log after the answer says when the scan was asked for and when the board was heard');
 
     // ── refused while the camera was open: back to the room step, nothing submitted ──
     h = flowHarness({ble: fakeBle({adverts: [VECTOR]}), proximityOk: false,

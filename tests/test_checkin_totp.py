@@ -371,7 +371,8 @@ class IntegratedTOTPTests(unittest.TestCase):
 
     def test_client_result_marks_are_allowlisted(self):
         marks = {'screen_ready': 900, 'attendance_result': 4100, 'round_trip': 1300, 'server': 800,
-                 'upload_est': 500, 'body_bytes': 98000, 'secret': 'x', 'ble_token_found': True, 'camera_ready': -5}
+                 'upload_est': 500, 'body_bytes': 98000, 'secret': 'x', 'ble_token_found': True, 'camera_ready': -5,
+                 'ble_board_heard': 1250, 'mesh_init_done': 2100, 'mesh_init_longest': 120}
         with self.assertLogs('smartcheck', level='INFO') as logs:
             response = self.client.post('/api/checkin/timing', headers={'X-CSRF-Token': 'csrf'},
                                         json={'rid': 'phone-attempt-0001', 'outcome': 'success', 'marks': marks})
@@ -379,6 +380,8 @@ class IntegratedTOTPTests(unittest.TestCase):
         line = next(l for l in logs.output if '[CLIENT_RESULT]' in l)
         self.assertIn('client_rid=phone-attempt-0001 outcome=success cold=4100ms ready=3200ms', line)
         self.assertIn('upload_est=500', line)
+        for logged in ('ble_board_heard=1250', 'mesh_init_done=2100', 'mesh_init_longest=120', 'mesh_warm_block=None'):
+            self.assertIn(logged, line)                  # scan and face model start-up steps
         self.assertIn('ble_token_found=None', line)      # a boolean is not a time
         self.assertIn('camera_ready=None', line)         # negative: dropped
         self.assertNotIn('secret', line)

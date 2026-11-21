@@ -583,9 +583,15 @@ def _verify_receipt(data):
 # Phone-side marks, in ms since the check-in page started loading (performance.now()),
 # sent after the check-in answer so the upload and the result can be included.
 # Logged only (one [CLIENT_RESULT] line), never used for a decision.
-_RESULT_MARKS = ("screen_ready", "ble_scan_start", "ble_token_found", "camera_ready", "first_face",
+# ble_scan_asked/ble_board_heard: scan asked for / this room's board heard (the rest of
+# the scan is plugin calls). mesh_*: face model script, initialize(), first (blank) frame;
+# *_block/_longest are durations: main-thread time taken by long tasks in that step.
+_RESULT_MARKS = ("screen_ready", "ble_scan_start", "ble_scan_asked", "ble_board_heard", "ble_token_found",
+                 "mesh_script_start", "mesh_script_ready", "mesh_init_start", "mesh_init_done",
+                 "mesh_warm_done", "camera_ready", "video_playing", "first_frame", "first_face",
                  "capture_complete", "upload_start", "response_start", "attendance_result",
-                 "round_trip", "server", "upload_est", "body_bytes")
+                 "round_trip", "server", "upload_est", "body_bytes",
+                 "mesh_init_block", "mesh_init_longest", "mesh_warm_block")
 _RESULT_OUTCOMES = {"success", "already", "spoof", "error", "unknown"}
 
 

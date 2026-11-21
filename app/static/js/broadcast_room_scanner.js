@@ -151,6 +151,10 @@ class BroadcastRoomScanner {
         let scanAsked = 0, firstMs = null;
         this.results = 0;
         this.unfiltered = false;
+        // Same report on the page clock (performance.now()): when the scan was asked for and
+        // when this room's board was heard. Before and after these, the time goes to the
+        // plugin calls that start the scan and stop it.
+        this.askedAt = this.heardAt = null;
         let fallbackTimer = null, fallback = null, finished = false;
         const scanOptions = {allowDuplicates: true, scanMode: BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY};
         try {
@@ -161,11 +165,13 @@ class BroadcastRoomScanner {
                 const found = BroadcastRoomScanner.parsePayload(hex);
                 if (!found) return;
                 if (wanted && found.room !== wanted) { this.otherRoom = otherRoom = found.room; return; }   // the room next door
+                if (this.heardAt === null) this.heardAt = performance.now();
                 settle({ok: true, room: found.room, payload: found.payload});
             });
             timer = setTimeout(() => settle(null), timeoutMs);
             // allowDuplicates: the board changes its code every 5 s, keep the newest.
             scanAsked = Date.now();
+            this.askedAt = performance.now();
             await ble.requestLEScan({...scanOptions, manufacturerData: BroadcastRoomScanner.FILTER});
             fallbackTimer = setTimeout(() => {
                 if (firstMs !== null || finished) return;

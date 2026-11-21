@@ -129,12 +129,16 @@ class CheckinFlow {
                 script.src = CheckinFlow.FACE_MESH_SRC;
                 script.integrity = CheckinFlow.FACE_MESH_SRI;
                 script.crossOrigin = 'anonymous';
-                script.onload = () => resolve();
+                script.onload = () => {
+                    CheckinFlow._meshScriptReady = performance.now();   // speed log (_markFaceModel)
+                    resolve();
+                };
                 script.onerror = () => {
                     CheckinFlow._faceMeshLoad = null;
                     script.remove();
                     reject(new Error('face_mesh.js did not load'));
                 };
+                CheckinFlow._meshScriptStart = performance.now();
                 document.head.appendChild(script);
             });
         }
@@ -164,14 +168,33 @@ class CheckinFlow {
             // Do it on a blank frame while the board is being found, so detection starts
             // with the camera's first frame. _startVerify sets the real onResults later.
             mesh.onResults(() => {});
+            // Speed log: each step's time, and how long it held the page (_markFaceModel).
+            if (this._marks && !this._meshTasks) this._meshTasks = CheckinFlow.watchLongTasks();
+            this._mark('mesh_init_start');
             const ready = Promise.resolve(mesh.initialize()).then(() => {
+                this._mark('mesh_init_done');
                 const blank = document.createElement('canvas');
                 blank.width = blank.height = 64;
                 return mesh.send({image: blank});
-            });
+            }).then(() => { this._mark('mesh_warm_done'); });
             ready.catch(() => {});  // _startVerify sees the failure and shows it
             this._meshPreload = {mesh, ready};
         } catch (_) { /* _startVerify loads it again */ }
+    }
+
+    /**
+     * Long tasks (50 ms or more on the page's one main thread) from now on, for the speed
+     * log; null where the browser does not report them (Long Tasks API: Chrome, Android WebView).
+     * A board scan result that arrives during one waits until it ends.
+     */
+    static watchLongTasks() {
+        try {
+            if (!PerformanceObserver.supportedEntryTypes.includes('longtask')) return null;
+            const tasks = [];
+            const observer = new PerformanceObserver(list => { tasks.push(...list.getEntries()); });
+            observer.observe({type: 'longtask'});
+            return {stop() { tasks.push(...observer.takeRecords()); observer.disconnect(); return tasks; }};
+        } catch { return null; }
     }
 
     async _startVerify() {
@@ -302,6 +325,7 @@ class CheckinFlow {
             if (performance.now() >= captureDeadline) { expireCapture(); return; }
             if (!video.videoWidth || !video.videoHeight) return;
             if (this._timing) this._timing.frames = (this._timing.frames || 0) + 1;
+            this._mark('first_frame');      // the model's answer for the first camera frame
 
             // ─── ตรวจ brightness ─────────────────────────────
             // Average of a 32x24 copy of the frame. Reading the full 640x480 frame back
@@ -449,6 +473,7 @@ class CheckinFlow {
         };
         try {
             await video.play();
+            this._mark('video_playing');
             if (!active()) return;
             this._meshWork = preload ? preload.ready : Promise.resolve(faceMesh.initialize());
             await this._meshWork;
@@ -653,6 +678,9 @@ class CheckinFlow {
         this._timing.lag_ms = Math.round(lagMax);
         this._timing.results = scanner.results || 0;
         this._timing.unfiltered = scanner.unfiltered ? 1 : 0;
+        // Plugin calls before the scan, and the stop after the board was heard (not on a pre-scan).
+        if (scanner.askedAt != null) this._mark('ble_scan_asked', scanner.askedAt);
+        if (scanner.heardAt != null) this._mark('ble_board_heard', scanner.heardAt);
         if (!result.ok) {
             this._dropPrewarmedCamera();   // not in the room: the camera goes off
             console.info('step=broadcast_scan result=reject details=' + JSON.stringify({code: result.code || 'scan_error'}));
@@ -910,9 +938,40 @@ class CheckinFlow {
         }
     }
 
+    /**
+     * Face model start-up, added just before the marks are sent: the script download
+     * (once per page, so copied into each attempt) and, per step, the main-thread time
+     * taken by long tasks. A task that spans two steps is split at the step's mark.
+     */
+    _markFaceModel() {
+        if (CheckinFlow._meshScriptStart !== undefined) this._mark('mesh_script_start', CheckinFlow._meshScriptStart);
+        if (CheckinFlow._meshScriptReady !== undefined) this._mark('mesh_script_ready', CheckinFlow._meshScriptReady);
+        const tasks = this._meshTasks ? this._meshTasks.stop() : null;
+        this._meshTasks = null;
+        if (!tasks) return;
+        const m = this._marks;
+        const blocked = (from, to) => {
+            let total = 0, longest = 0;
+            for (const t of tasks) {
+                const inside = Math.min(t.startTime + t.duration, to) - Math.max(t.startTime, from);
+                if (inside > 0) { total += inside; longest = Math.max(longest, inside); }
+            }
+            return {total, longest};
+        };
+        if (m.mesh_init_start !== undefined && m.mesh_init_done !== undefined) {
+            const init = blocked(m.mesh_init_start, m.mesh_init_done);
+            this._mark('mesh_init_block', init.total);
+            this._mark('mesh_init_longest', init.longest);
+        }
+        if (m.mesh_init_done !== undefined && m.mesh_warm_done !== undefined) {
+            this._mark('mesh_warm_block', blocked(m.mesh_init_done, m.mesh_warm_done).total);
+        }
+    }
+
     /** One small log POST after the answer; failures are ignored (it is only a log). */
     _sendTiming(rid, outcome) {
         if (!this._marks) return;
+        this._markFaceModel();
         const marks = this._marks;
         this._marks = null;      // sent once per attempt
         fetch('/api/checkin/timing', {

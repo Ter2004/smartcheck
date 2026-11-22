@@ -3,83 +3,103 @@
 <head>
 <meta charset="UTF-8">
 <title>SmartCheck poster (A1)</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@600;700&family=Noto+Sans:wght@400;600;700&family=Noto+Sans+Thai:wght@400;600&display=swap" rel="stylesheet">
 <style>
-  /* A1 portrait. Source of truth for the printed poster; print with Chrome (see README.md). */
+  /* A1 portrait. Source of truth for the printed poster; print with Chrome (see README.md).
+     Colours and type follow the app (app/static/css/redesign.css): white/grey surfaces,
+     action blue #2D64D2, IBM Plex. */
+  /* IBM Plex Sans 2.0.0, static files from IBM (SIL Open Font License, assets/fonts/license.txt).
+     Not Google Fonts: it serves one variable file, which Chrome writes into the PDF as
+     Type 3 glyphs that some print shops' checks reject; static files embed as normal fonts.
+     Only 400, 600 and 700 are used. */
+  @font-face { font-family: 'IBM Plex Sans'; font-weight: 400; src: url(assets/fonts/IBMPlexSans-Regular.woff2) format('woff2'); }
+  @font-face { font-family: 'IBM Plex Sans'; font-weight: 600; src: url(assets/fonts/IBMPlexSans-SemiBold.woff2) format('woff2'); }
+  @font-face { font-family: 'IBM Plex Sans'; font-weight: 700; src: url(assets/fonts/IBMPlexSans-Bold.woff2) format('woff2'); }
   @page { size: 594mm 841mm; margin: 0; }
-  :root { --tarmac: #0B1D3A; --tarmac-2: #12284D; --gate: #FFB000; --go: #12855B; --ink: #0B1D3A; --muted: #51607A;
-          --rule: #CBD3E1; --band: #E6EAF2; --ground: #F3F5FA; }
+  :root { --bg: #F6F7F8; --surface: #FFFFFF; --line: #E2E4E9; --line-strong: #D4D7DD;
+          --ink: #121212; --ink-2: #3A404A; --muted: #656E81;
+          --blue: #2D64D2; --blue-deep: #1F4693; --blue-lt: #EEF3FB; --blue-lt2: #DDE6F8; --blue-line: #B3C7EF;
+          --ok: #1F6B3F; --ok-bg: #EFFAF4; --orange: #EB6834; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 594mm; height: 841mm; }
-  body { font-family: 'Noto Sans', 'Noto Sans Thai', sans-serif; font-size: 22pt; line-height: 1.38; color: var(--ink);
-         background: var(--ground); display: flex; flex-direction: column; overflow: hidden; }
-  h1, h2, h3 { font-family: 'Anuphan', 'Noto Sans', sans-serif; line-height: 1.15; }
-
-  /* Header band */
-  header { background: var(--tarmac); color: #fff; padding: 13mm 20mm 10mm; display: grid;
-           grid-template-columns: 54mm 1fr; gap: 12mm; align-items: center; border-bottom: 5mm solid var(--gate); }
-  .logo { height: 54mm; border: 1mm dashed rgb(255 255 255 / 55%); border-radius: 6mm; display: flex; align-items: center;
-          justify-content: center; text-align: center; font-size: 16pt; color: rgb(255 255 255 / 75%); }
-  header h1 { font-size: 58pt; letter-spacing: -0.01em; }
-  header h1 span { color: var(--gate); }
-  .authors { margin-top: 4mm; font-size: 22pt; }
-  .authors small { display: block; font-size: 17.5pt; color: rgb(255 255 255 / 78%); margin-top: 1.5mm; }
-
-  main { flex: 1; padding: 10mm 18mm 0; display: flex; flex-direction: column; gap: 9mm; }
-  .card { background: #fff; border-radius: 7mm; overflow: hidden; border: 0.5mm solid #DCE2EE; }
-  .card > h2 { background: var(--tarmac); color: #fff; font-size: 27pt; padding: 3.5mm 8mm; }
-  .card > h2.gate { background: var(--gate); color: var(--ink); }
-  .card > .body { padding: 5mm 8mm 6mm; }
-  .body p + p { margin-top: 3mm; }
-  ul.list { list-style: none; }
-  ul.list li { position: relative; padding-left: 7mm; margin: 2.2mm 0; }
-  ul.list li::before { content: ''; position: absolute; left: 0; top: 0.55em; width: 3mm; height: 3mm; border-radius: 50%; background: var(--gate); }
-  strong { font-weight: 700; }
+  body { font-family: 'IBM Plex Sans', sans-serif; font-size: 21pt; line-height: 1.38;
+         color: var(--ink); background: var(--bg); display: flex; flex-direction: column; overflow: hidden;
+         -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  h1, h2, h3 { line-height: 1.14; letter-spacing: -0.005em; }
+  strong { font-weight: 600; }
   .muted { color: var(--muted); }
-  .tag { display: inline-block; font-family: 'Anuphan', sans-serif; font-size: 15pt; font-weight: 700; padding: 0.6mm 3mm;
-         border-radius: 2mm; background: var(--band); color: var(--muted); vertical-align: 0.15em; margin-left: 2mm; }
 
-  .row { display: grid; gap: 9mm; }
-  .row.top { grid-template-columns: 1.1fr 1fr; }
-  .row.mid { grid-template-columns: 0.92fr 1.08fr; flex: 1; }
-  .col { display: flex; flex-direction: column; gap: 9mm; }
+  /* Header */
+  header { background: var(--surface); padding: 12mm 18mm 10mm; display: grid; grid-template-columns: 44mm 1fr;
+           gap: 13mm; align-items: center; border-bottom: 3.5mm solid var(--blue); }
+  header .logo { width: 44mm; display: block; }
+  header h1 { font-size: 55pt; font-weight: 700; }
+  header h1 span { color: var(--blue); }
+  .authors { margin-top: 5mm; font-size: 23pt; font-weight: 600; }
+  .affil { margin-top: 1.5mm; font-size: 17pt; color: var(--ink-2); line-height: 1.42; }
+
+  main { flex: 1; padding: 10mm 16mm 0; display: flex; flex-direction: column; gap: 8mm; min-height: 0; }
+  .card { background: var(--surface); border-radius: 6mm; border: 0.5mm solid var(--line); padding: 7mm 8mm 7mm; }
+  .card > h2 { font-size: 27pt; font-weight: 700; display: flex; align-items: center; gap: 3.5mm; margin-bottom: 4mm; }
+  .card > h2::before { content: ''; width: 2.2mm; height: 9mm; border-radius: 1mm; background: var(--blue); flex: none; }
+  .card > h2 .tag { margin-left: auto; }
+  .tag { font-size: 14pt; font-weight: 600; padding: 1mm 3.5mm; border-radius: 10mm; background: var(--blue-lt);
+         color: var(--blue-deep); white-space: nowrap; letter-spacing: 0; }
+  ul.list { list-style: none; }
+  ul.list li { position: relative; padding-left: 7mm; margin: 2.4mm 0; }
+  ul.list li::before { content: ''; position: absolute; left: 0.4mm; top: 0.58em; width: 2.6mm; height: 2.6mm;
+                       border-radius: 50%; background: var(--blue); }
+
+  .row { display: grid; gap: 8mm; }
+  .row.top { grid-template-columns: 1.06fr 0.94fr; }
+  .row.mid { grid-template-columns: 1.06fr 0.94fr; flex: 1; min-height: 0; }
+  .col { display: flex; flex-direction: column; gap: 8mm; min-height: 0; }
+  .col > .card:last-child { flex: 1; }
 
   /* Steps with phone screens */
   .phones { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5mm; }
-  .phone img { width: 100%; display: block; border-radius: 4.5mm; border: 0.9mm solid var(--tarmac); }
-  .phone p { font-size: 17pt; line-height: 1.25; margin-top: 2.5mm; }
-  .phone b { display: inline-flex; width: 8mm; height: 8mm; border-radius: 50%; background: var(--gate); color: var(--ink);
-             align-items: center; justify-content: center; font-family: 'Anuphan', sans-serif; font-size: 15pt; margin-right: 1.5mm; }
-  .teacher { display: grid; grid-template-columns: 40mm 1fr; gap: 7mm; align-items: center; margin-top: 6mm;
-             padding-top: 6mm; border-top: 0.5mm dashed var(--rule); }
-  .teacher img { width: 100%; border-radius: 4.5mm; border: 0.9mm solid var(--rule); display: block; }
+  .phone img { width: 100%; display: block; border-radius: 5mm; border: 0.7mm solid var(--line-strong); }
+  .phone p { font-size: 16.5pt; line-height: 1.28; margin-top: 3mm; color: var(--ink-2); }
+  .num { display: inline-flex; width: 8mm; height: 8mm; border-radius: 50%; background: var(--blue); color: #fff;
+         align-items: center; justify-content: center; font-size: 14pt; font-weight: 700; margin-right: 1.8mm;
+         vertical-align: 0.05em; }
+  .teacher { display: grid; grid-template-columns: 50mm 1fr; gap: 7mm; align-items: start; margin-top: 7mm;
+             padding-top: 7mm; border-top: 0.4mm solid var(--line); }
+  .teacher .shot { height: 66mm; overflow: hidden; border-radius: 5mm; border: 0.7mm solid var(--line-strong); }
+  .teacher .shot img { width: 100%; display: block; }
+  .teacher p { font-size: 19pt; }
+  .teacher p + p { margin-top: 2.5mm; }
 
   /* Results */
-  table { width: 100%; border-collapse: collapse; font-size: 19pt; line-height: 1.3; }
-  th, td { text-align: left; padding: 2.4mm 3mm; border-bottom: 0.4mm solid var(--rule); vertical-align: top; }
-  th { font-family: 'Anuphan', sans-serif; font-size: 18pt; color: var(--muted); }
-  td.num { font-weight: 700; white-space: nowrap; }
-  .charts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5mm; margin-top: 5mm; }
-  .chart { border: 0.8mm dashed var(--rule); border-radius: 4mm; height: 58mm; display: flex; align-items: center; justify-content: center;
-           text-align: center; font-size: 16pt; color: var(--muted); padding: 3mm; background: var(--ground); }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 4.5mm; }
+  .tile { background: var(--bg); border-radius: 4mm; padding: 4mm 5mm 4.5mm; }
+  .tile .label { font-size: 16pt; font-weight: 600; color: var(--ink-2); }
+  .tile .value { font-size: 38pt; font-weight: 700; line-height: 1.12; margin-top: 1mm; color: var(--ink); }
+  .tile .value.small { font-size: 27pt; line-height: 1.2; margin-top: 1.5mm; }
+  .tile .how { font-size: 14.5pt; line-height: 1.3; color: var(--muted); margin-top: 1.5mm; }
+  .chart-head { display: flex; align-items: baseline; justify-content: space-between; gap: 4mm; margin-top: 7mm; }
+  .chart-head h3 { font-size: 21pt; font-weight: 700; }
+  .legend { display: flex; gap: 7mm; font-size: 15.5pt; color: var(--ink-2); margin-top: 2.5mm; }
+  .legend span { display: inline-flex; align-items: center; gap: 2.5mm; }
+  .legend i { display: inline-block; width: 9mm; height: 1.3mm; border-radius: 1mm; }
+  .chart { display: block; width: 100%; margin-top: 2mm; }
+  .chart text { font-family: 'IBM Plex Sans', sans-serif; }
+  .note { font-size: 14pt; line-height: 1.34; color: var(--muted); margin-top: 2.5mm; }
 
-  footer { padding: 9mm 18mm 11mm; display: grid; grid-template-columns: 1.15fr 1fr; gap: 11mm; }
-  .refs { font-size: 15pt; line-height: 1.32; }
-  .refs li { margin: 1.2mm 0 1.2mm 6mm; }
-  svg text { font-family: 'Noto Sans', sans-serif; }
+  footer { padding: 8mm 16mm 10mm; display: grid; grid-template-columns: 1.06fr 0.94fr; gap: 8mm; }
+  footer p + p { margin-top: 3mm; }
+  .refs { font-size: 15pt; line-height: 1.3; }
+  .refs li { margin: 1.1mm 0 1.1mm 6mm; }
 </style>
 </head>
 <body>
 
 <header>
-  <div class="logo">PSU / College of Computing<br>logo here</div>
+  <img class="logo" src="assets/psu-logo.png" alt="Prince of Songkla University">
   <div>
     <h1>SmartCheck: Face Recognition Attendance System with Liveness Detection and <span>Beacon Verification</span></h1>
-    <p class="authors">Kittinan Tantajina
-      <small>Advisor: Mr. Kullawat Chaowanawatee · Co-advisors: Dr. Komsan Kanjanasit, Mr. Wisarut Chantara</small>
-      <small>College of Computing, Prince of Songkla University, Phuket Campus · s6630613029@phuket.psu.ac.th</small></p>
+    <p class="authors">Kittinan Tantajina</p>
+    <p class="affil">Advisor: Mr. Kullawat Chaowanawatee · Co-advisors: Dr. Komsan Kanjanasit, Mr. Wisarut Chantara<br>
+      College of Computing, Prince of Songkla University, Phuket Campus · s6630613029@phuket.psu.ac.th</p>
   </div>
 </header>
 
@@ -87,22 +107,19 @@
   <div class="row top">
     <section class="card">
       <h2>Motivation</h2>
-      <div class="body">
-        <ul class="list">
-          <li><strong>Calling the roll</strong> costs class time, and the cost grows with every name on the list.</li>
-          <li><strong>Proxy attendance is easy:</strong> a QR code can be forwarded, a GPS location can be faked, and a friend can answer "present".</li>
-          <li>Students already carry a phone with Bluetooth and a camera. The classroom only needs a small board.</li>
-        </ul>
-      </div>
+      <ul class="list">
+        <li><strong>Calling the roll takes class time,</strong> and it grows with every name: 10 names took 18 s (about 1.8 s each).</li>
+        <li><strong>Proxy attendance is easy:</strong> a QR or room code can be forwarded, a GPS location can be faked, and a friend can answer "present".</li>
+        <li>Students already carry phones with Bluetooth and a camera, so the room needs only one small board.</li>
+      </ul>
     </section>
     <section class="card">
-      <h2 class="gate">Goal</h2>
-      <div class="body">
-        <ul class="list">
-          <li>A check-in that proves the student is <strong>in the room</strong> (room board) and is <strong>the enrolled person</strong> (face).</li>
-          <li><strong>The whole class at once:</strong> no queue, no gesture, no picker. Done in seconds after the teacher opens the class.</li>
-        </ul>
-      </div>
+      <h2>Goal</h2>
+      <ul class="list">
+        <li>For every check-in, check that the student is <strong>in the room</strong> (a signed Bluetooth code from the room board) and is <strong>the enrolled person</strong> (face).</li>
+        <li><strong>The whole class at once:</strong> no queue, no gesture, nothing to type.</li>
+        <li><strong>Scope:</strong> Android app, one ESP32 board per room, and a Flask server with a Supabase database.</li>
+      </ul>
     </section>
   </div>
 
@@ -110,120 +127,162 @@
     <div class="col">
       <section class="card">
         <h2>How a check-in works</h2>
-        <div class="body">
-          <div class="phones">
-            <div class="phone"><img src="assets/s1-home.png" alt="Today screen with the class open"><p><b>1</b>Teacher opens the class; the phone is notified</p></div>
-            <div class="phone"><img src="assets/s2-scan.png" alt="Finding the room board"><p><b>2</b>The app finds the room board by itself</p></div>
-            <div class="phone"><img src="assets/s3-camera.png" alt="Face scan"><p><b>3</b>Look at the camera: captured automatically</p></div>
-            <div class="phone"><img src="assets/s4-done.png" alt="Checked in with the recorded time"><p><b>4</b>Recorded, with the time</p></div>
-          </div>
-          <div class="teacher">
-            <img src="assets/s5-teacher.png" alt="Teacher live view">
-            <div>
-              <p><strong>Teacher's phone:</strong> one tap to open the class (on time within 5, 10 or 15 minutes), then a live count "checked in N / M" with the students still missing listed first.</p>
-              <p class="muted" style="margin-top:3mm">iPhone (no Web Bluetooth): a 6-digit code / QR on the teacher's screen replaces the room board; the face check is the same.</p>
-            </div>
+        <div class="phones">
+          <div class="phone"><img src="assets/s1-home.png" alt="Home screen with the class open"><p><span class="num">1</span>The teacher opens the class; students' phones get a notification (about 1 s)</p></div>
+          <div class="phone"><img src="assets/s2-scan.png" alt="Finding the room board"><p><span class="num">2</span>The app finds the room board by itself (0.7–0.9 s)</p></div>
+          <div class="phone"><img src="assets/s3-camera.png" alt="Face scan"><p><span class="num">3</span>Look at the camera: the photo is taken once the face is steady</p></div>
+          <div class="phone"><img src="assets/s4-done.png" alt="Checked in with the recorded time"><p><span class="num">4</span>Recorded with the time, 5–6 s after the screen opened</p></div>
+        </div>
+        <div class="teacher">
+          <div class="shot"><img src="assets/s5-teacher.png" alt="Teacher's live view"></div>
+          <div>
+            <p><strong>Teacher's phone:</strong> one tap opens the class and sets the on-time window (5, 10 or 15 minutes).</p>
+            <p>The live view counts "checked in N / M", updates every 10 s and lists the students not checked in yet first.</p>
+            <p class="muted" style="font-size:15pt">Screens: the app with sample data.</p>
           </div>
         </div>
       </section>
       <section class="card">
         <h2>Security and privacy</h2>
-        <div class="body">
-          <ul class="list">
-            <li><strong>Room proof:</strong> the board broadcasts a code that changes every 5 s, signed with a per-room secret (HMAC). The server accepts a code for 30 s only, so a recording replayed later fails; a code relayed out live still needs the student's own face.</li>
-            <li><strong>Face:</strong> SCRFD detection + ArcFace R50 embeddings (InsightFace), compared with 7 templates from a 5-pose enrollment. One face per account.</li>
-            <li><strong>Liveness:</strong> passive anti-spoofing (MiniFASNet) instead of a head-turn challenge.</li>
-            <li><strong>Privacy (PDPA):</strong> consent before enrollment; no photos are kept from check-ins.</li>
-          </ul>
-        </div>
+        <ul class="list">
+          <li><strong>Room proof, nothing to type:</strong> the board broadcasts a code signed with a per-room key (HMAC-SHA256) that changes every 5 s. The server accepts it for 30 s only, so a recording replayed later fails, and a code relayed out of the room live still needs the student's own face.</li>
+          <li><strong>Face:</strong> SCRFD detection and ArcFace R50 embeddings (InsightFace) on the server, compared with the student's 7 templates from a 5-pose enrollment. One account per face.</li>
+          <li><strong>Liveness without a gesture:</strong> passive anti-spoofing (MiniFASNet and a second ONNX model) on the photo. If the model cannot run, the check-in is refused.</li>
+          <li><strong>Enrollment</strong> refuses a face covered by a mask, a hand or thick glasses (face-parsing model).</li>
+          <li><strong>Abuse limits:</strong> per-student rate limits and CSRF checks on every check-in request; each request is logged with its result and the reason for any refusal.</li>
+          <li><strong>Privacy (PDPA):</strong> consent before enrollment, templates signed against tampering, and no photos kept from check-ins.</li>
+        </ul>
       </section>
     </div>
 
     <div class="col">
       <section class="card">
         <h2>System overview</h2>
-        <div class="body">
-          <svg viewBox="0 0 1200 650" width="100%" role="img" aria-label="System overview diagram">
-            <defs>
-              <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                <path d="M0,0 L10,5 L0,10 z" fill="#0B1D3A"/></marker>
-            </defs>
-            <g font-size="24" fill="#0B1D3A">
-              <rect x="20" y="20" width="330" height="110" rx="18" fill="#fff" stroke="#0B1D3A" stroke-width="3"/>
-              <text x="185" y="64" text-anchor="middle" font-weight="700">Teacher&#8217;s phone</text>
-              <text x="185" y="102" text-anchor="middle" fill="#51607A">open class &#183; live N / M</text>
+        <svg viewBox="0 0 1200 650" width="100%" role="img" aria-label="System overview: teacher's phone, Firebase Cloud Messaging, SmartCheck server, Supabase, student's phone and the room board">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="#3A404A"/></marker>
+          </defs>
+          <g font-family="IBM Plex Sans, sans-serif" font-size="24" fill="#121212">
+            <rect x="20" y="20" width="330" height="110" rx="18" fill="#fff" stroke="#D4D7DD" stroke-width="3"/>
+            <text x="185" y="64" text-anchor="middle" font-weight="700">Teacher&#8217;s phone</text>
+            <text x="185" y="102" text-anchor="middle" fill="#656E81">open class &#183; live N / M</text>
 
-              <rect x="480" y="20" width="300" height="110" rx="18" fill="#fff" stroke="#0B1D3A" stroke-width="3"/>
-              <text x="630" y="64" text-anchor="middle" font-weight="700">Firebase Cloud</text>
-              <text x="630" y="100" text-anchor="middle" font-weight="700">Messaging</text>
+            <rect x="480" y="20" width="300" height="110" rx="18" fill="#fff" stroke="#D4D7DD" stroke-width="3"/>
+            <text x="630" y="64" text-anchor="middle" font-weight="700">Firebase Cloud</text>
+            <text x="630" y="100" text-anchor="middle" font-weight="700">Messaging</text>
 
-              <rect x="470" y="215" width="380" height="265" rx="18" fill="#0B1D3A"/>
-              <text x="660" y="262" text-anchor="middle" fill="#fff" font-weight="700" font-size="28">SmartCheck server</text>
-              <text x="660" y="300" text-anchor="middle" fill="#FFB000">Flask &#183; Python</text>
-              <text x="660" y="352" text-anchor="middle" fill="#fff">Room code check (HMAC)</text>
-              <text x="660" y="394" text-anchor="middle" fill="#fff">Face: SCRFD + ArcFace R50</text>
-              <text x="660" y="436" text-anchor="middle" fill="#fff">Anti-spoof: MiniFASNet</text>
+            <rect x="470" y="215" width="380" height="265" rx="18" fill="#2D64D2"/>
+            <text x="660" y="262" text-anchor="middle" fill="#fff" font-weight="700" font-size="28">SmartCheck server</text>
+            <text x="660" y="300" text-anchor="middle" fill="#DDE6F8">Flask &#183; Python</text>
+            <text x="660" y="352" text-anchor="middle" fill="#fff">Board code check (HMAC)</text>
+            <text x="660" y="394" text-anchor="middle" fill="#fff">Face: SCRFD + ArcFace R50</text>
+            <text x="660" y="436" text-anchor="middle" fill="#fff">Anti-spoof: MiniFASNet</text>
 
-              <rect x="925" y="290" width="255" height="110" rx="18" fill="#fff" stroke="#0B1D3A" stroke-width="3"/>
-              <text x="1052" y="334" text-anchor="middle" font-weight="700">Supabase</text>
-              <text x="1052" y="372" text-anchor="middle" fill="#51607A">PostgreSQL</text>
+            <rect x="925" y="290" width="255" height="110" rx="18" fill="#fff" stroke="#D4D7DD" stroke-width="3"/>
+            <text x="1052" y="334" text-anchor="middle" font-weight="700">Supabase</text>
+            <text x="1052" y="372" text-anchor="middle" fill="#656E81">PostgreSQL</text>
 
-              <rect x="20" y="285" width="330" height="150" rx="18" fill="#fff" stroke="#0B1D3A" stroke-width="3"/>
-              <text x="185" y="330" text-anchor="middle" font-weight="700">Student&#8217;s phone</text>
-              <text x="185" y="368" text-anchor="middle" fill="#51607A">Android app</text>
-              <text x="185" y="404" text-anchor="middle" fill="#51607A">camera + Bluetooth</text>
+            <rect x="20" y="285" width="330" height="150" rx="18" fill="#fff" stroke="#D4D7DD" stroke-width="3"/>
+            <text x="185" y="330" text-anchor="middle" font-weight="700">Student&#8217;s phone</text>
+            <text x="185" y="368" text-anchor="middle" fill="#656E81">Android app</text>
+            <text x="185" y="404" text-anchor="middle" fill="#656E81">camera + Bluetooth</text>
 
-              <rect x="20" y="540" width="330" height="100" rx="18" fill="#FFB000"/>
-              <text x="185" y="582" text-anchor="middle" font-weight="700">Room board</text>
-              <text x="185" y="618" text-anchor="middle">ESP32 &#183; BLE broadcast</text>
+            <rect x="20" y="540" width="330" height="100" rx="18" fill="#EEF3FB" stroke="#B3C7EF" stroke-width="3"/>
+            <text x="185" y="582" text-anchor="middle" font-weight="700">Room board</text>
+            <text x="185" y="618" text-anchor="middle" fill="#3A404A">ESP32 &#183; BLE broadcast</text>
 
-              <g stroke="#0B1D3A" stroke-width="3.5" fill="none" marker-end="url(#arrow)">
-                <path d="M350 100 C 420 140, 430 200, 500 230"/>
-                <path d="M630 215 L630 132"/>
-                <path d="M480 92 C 400 150, 370 230, 330 283"/>
-                <path d="M185 540 L185 438"/>
-                <path d="M350 360 L468 360"/>
-                <path d="M850 345 L923 345"/>
-                <path d="M780 215 C 830 160, 760 150, 352 120" stroke-dasharray="10 8"/>
-              </g>
-              <g font-family="Anuphan, sans-serif" font-weight="700" font-size="24" text-anchor="middle">
-                <circle cx="425" cy="165" r="21" fill="#FFB000"/><text x="425" y="173">1</text>
-                <circle cx="395" cy="225" r="21" fill="#FFB000"/><text x="395" y="233">2</text>
-                <circle cx="215" cy="489" r="21" fill="#FFB000"/><text x="215" y="497">3</text>
-                <circle cx="409" cy="332" r="21" fill="#FFB000"/><text x="409" y="340">4</text>
-                <circle cx="887" cy="314" r="21" fill="#FFB000"/><text x="887" y="322">5</text>
-                <circle cx="805" cy="178" r="21" fill="#FFB000"/><text x="805" y="186">6</text>
-              </g>
-              <g font-size="20" fill="#51607A">
-                <text x="244" y="496">signed code, new every 5 s</text>
-                <text x="409" y="398" text-anchor="middle">room code</text>
-                <text x="409" y="422" text-anchor="middle">+ face</text>
-                <text x="1052" y="430" text-anchor="middle">attendance</text>
-                <text x="835" y="215">live count, every 10 s</text>
-              </g>
+            <g stroke="#3A404A" stroke-width="3.5" fill="none" marker-end="url(#arrow)">
+              <path d="M350 100 C 420 140, 430 200, 500 230"/>
+              <path d="M630 215 L630 132"/>
+              <path d="M480 92 C 400 150, 370 230, 330 283"/>
+              <path d="M185 540 L185 438"/>
+              <path d="M350 360 L468 360"/>
+              <path d="M850 345 L923 345"/>
+              <path d="M780 215 C 830 160, 760 150, 352 120" stroke-dasharray="10 8"/>
             </g>
-          </svg>
-        </div>
+            <g font-weight="700" font-size="24" text-anchor="middle">
+              <circle cx="425" cy="165" r="21" fill="#2D64D2"/><text x="425" y="173" fill="#fff">1</text>
+              <circle cx="395" cy="225" r="21" fill="#2D64D2"/><text x="395" y="233" fill="#fff">2</text>
+              <circle cx="215" cy="489" r="21" fill="#2D64D2"/><text x="215" y="497" fill="#fff">3</text>
+              <circle cx="409" cy="332" r="21" fill="#2D64D2"/><text x="409" y="340" fill="#fff">4</text>
+              <circle cx="887" cy="314" r="21" fill="#2D64D2"/><text x="887" y="322" fill="#fff">5</text>
+              <circle cx="805" cy="178" r="21" fill="#2D64D2"/><text x="805" y="186" fill="#fff">6</text>
+            </g>
+            <g font-size="20" fill="#656E81">
+              <text x="244" y="496">signed code, new every 5 s</text>
+              <text x="409" y="398" text-anchor="middle">board code</text>
+              <text x="409" y="422" text-anchor="middle">+ face photo</text>
+              <text x="1052" y="430" text-anchor="middle">attendance</text>
+              <text x="835" y="215">live count, every 10 s</text>
+            </g>
+          </g>
+        </svg>
       </section>
 
       <section class="card">
-        <h2>Results so far <span class="tag">measured · Nov 2026</span></h2>
-        <div class="body">
-          <table>
-            <tr><th>What</th><th>Result</th><th>How</th></tr>
-            <tr><td>Notification reaches the phone</td><td class="num">≈ 1 s</td><td class="muted">after "open class", 2 phones</td></tr>
-            <tr><td>Room board found by the app</td><td class="num">0.13–0.45 s</td><td class="muted">in the room, Redmi</td></tr>
-            <tr><td>Server check-in (face + anti-spoof + record)</td><td class="num">0.83–1.10 s</td><td class="muted">7 real check-ins</td></tr>
-            <tr><td>One student, tap → recorded</td><td class="num">9–10 s</td><td class="muted">2 phones</td></tr>
-            <tr><td>Face model at the deployed threshold 0.40</td><td class="num">FRR 0.84%<br>FAR &lt; 0.001%</td><td class="muted">LFW, offline (6,409 images); not classroom data</td></tr>
-          </table>
-          <h3 style="font-size:23pt;margin-top:6mm">Field test: 10 students, one room <span class="tag">to be added</span></h3>
-          <div class="charts">
-            <div class="chart">Whole-class time<br>SmartCheck vs roll call</div>
-            <div class="chart">When each student<br>was recorded</div>
-            <div class="chart">Bigger classes<br>(estimate from the test)</div>
+        <h2>Results <span class="tag">measured · Nov 2026</span></h2>
+        <div class="tiles">
+          <div class="tile">
+            <div class="label">Room board found, app just opened</div>
+            <div class="value">0.7–0.9 s</div>
+            <div class="how">was about 3 s · one Android phone, 2 runs</div>
+          </div>
+          <div class="tile">
+            <div class="label">One student, start to finish</div>
+            <div class="value">5.0–6.2 s</div>
+            <div class="how">screen open to recorded, 3 runs · from tapping the notification 5.9–8.7 s · server part 0.9–1.6 s</div>
+          </div>
+          <div class="tile">
+            <div class="label">30 students at once, the slowest answer</div>
+            <div class="value">4.1 s</div>
+            <div class="how">worst of 10 rounds, 0 failures · server load test on a laptop CPU with LFW photos, no phones</div>
+          </div>
+          <div class="tile">
+            <div class="label">Face match at threshold 0.40</div>
+            <div class="value small">FRR 0.84 %<br>FAR &lt; 0.001 %</div>
+            <div class="how">LFW, offline, 6,409 images · not classroom data</div>
           </div>
         </div>
+
+        <div class="chart-head">
+          <h3>Time until the whole class is recorded</h3>
+          <span class="tag">estimate</span>
+        </div>
+        <div class="legend">
+          <span><i style="background:#2D64D2"></i>SmartCheck: everyone at the same time</span>
+          <span><i style="background:#EB6834"></i>Roll call: one name after another</span>
+        </div>
+        <!-- Points: see README "Estimate chart". x = students 0..30 -> 90..850, y = seconds 0..60 -> 380..24. -->
+        <svg class="chart" viewBox="0 0 1000 440" role="img"
+             aria-label="Estimate: roll call 1.8, 9, 18, 36, 54 seconds for 1, 5, 10, 20 and 30 students; SmartCheck 9.6, 10.1, 10.3, 11.3, 12.2 seconds">
+          <g stroke="#E2E4E9" stroke-width="1.5">
+            <line x1="90" y1="380.0" x2="850" y2="380.0"/><line x1="90" y1="261.3" x2="850" y2="261.3"/><line x1="90" y1="142.7" x2="850" y2="142.7"/><line x1="90" y1="24.0" x2="850" y2="24.0"/>
+          </g>
+          <g font-size="22" fill="#656E81" text-anchor="end">
+            <text x="78" y="388">0 s</text><text x="78" y="269">20 s</text><text x="78" y="151">40 s</text><text x="78" y="32">60 s</text>
+          </g>
+          <g font-size="22" fill="#656E81" text-anchor="middle">
+            <text x="115.3" y="412">1</text><text x="343.3" y="412">10</text><text x="596.7" y="412">20</text><text x="850.0" y="412">30</text>
+            <text x="470" y="437">students in the class</text>
+          </g>
+          <polyline fill="none" stroke="#EB6834" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" points="115.3,369.3 216.7,326.6 343.3,273.2 596.7,166.4 850.0,59.6"/>
+          <polyline fill="none" stroke="#2D64D2" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" points="115.3,322.8 216.7,320.3 343.3,318.9 596.7,312.7 850.0,307.6"/>
+          <g stroke="#fff" stroke-width="3.5">
+            <g fill="#EB6834"><circle cx="115.3" cy="369.3" r="8"/><circle cx="216.7" cy="326.6" r="8"/><circle cx="343.3" cy="273.2" r="8"/><circle cx="596.7" cy="166.4" r="8"/><circle cx="850.0" cy="59.6" r="8"/></g>
+            <g fill="#2D64D2"><circle cx="115.3" cy="322.8" r="8"/><circle cx="216.7" cy="320.3" r="8"/><circle cx="343.3" cy="318.9" r="8"/><circle cx="596.7" cy="312.7" r="8"/><circle cx="850.0" cy="307.6" r="8"/></g>
+          </g>
+          <g fill="#121212">
+            <text x="866" y="58" font-size="27" font-weight="700">54 s</text>
+            <text x="866" y="85" font-size="20" fill="#3A404A">roll call</text>
+            <text x="866" y="305" font-size="27" font-weight="700">12 s</text>
+            <text x="866" y="332" font-size="20" fill="#3A404A">SmartCheck</text>
+          </g>
+        </svg>
+        <p class="note">Estimate built from separate measurements, not a classroom test. Roll call: 10 names took 18 s (1.8 s each).
+          SmartCheck: notification (about 1 s) + the slowest phone from tapping the notification to the photo (7.1 s, 3 runs)
+          + the server's slowest answer with that many students at once (load test). <strong>Not included:</strong> the time to notice
+          the notification and pick up the phone, which the field test measures.</p>
       </section>
     </div>
   </div>
@@ -232,20 +291,22 @@
 <footer>
   <section class="card">
     <h2>Conclusion and future work</h2>
-    <div class="body">
-      <p>Every student is checked against the <strong>room board</strong> and <strong>their own face</strong>, so a forwarded code or a friend's phone is not enough. Students check in in parallel, so the time does not grow with class size the way calling names does <span class="muted">(to be confirmed by the field test)</span>.</p>
-      <p class="muted"><strong style="color:var(--ink)">Next:</strong> a native iPhone app · scanning for the board when the notification arrives · closing or extending a class early · tuning the face threshold on classroom data.</p>
-    </div>
+    <p>Every check-in needs the room board's live, signed code and the student's own face, so an old code is refused and a friend holding the student's phone is not enough.
+      Students check in at the same time: about 5–6 s on the phone, and in a load test the server answered 30 at once within 4.1 s, while roll call grows by 1.8 s per name.
+      How much class time this saves in practice depends on how quickly students pick up their phones, which the field test will show.</p>
+    <p class="muted"><strong style="color:var(--ink)">Next:</strong> the field test · load the face model while the board is being found · a GPU for large classes (30 at once: 3.3 s instead of 4.0 s, measured) · closing a class early or extending it · face thresholds tuned on classroom data.</p>
   </section>
   <section class="card">
     <h2>Acknowledgements and references</h2>
-    <div class="body refs">
+    <div class="refs">
       <p>Thanks to the advisors and the College of Computing, PSU Phuket Campus, for guidance and lab facilities.</p>
       <ol style="margin-top:2mm">
         <li>J. Deng, J. Guo, N. Xue, S. Zafeiriou. ArcFace: Additive Angular Margin Loss for Deep Face Recognition. CVPR 2019.</li>
         <li>J. Guo, J. Deng, A. Lattas, S. Zafeiriou. Sample and Computation Redistribution for Efficient Face Detection (SCRFD). ICLR 2022.</li>
         <li>G. B. Huang, M. Ramesh, T. Berg, E. Learned-Miller. Labeled Faces in the Wild. UMass Amherst TR 07-49, 2007.</li>
         <li>Minivision AI. Silent-Face-Anti-Spoofing (MiniFASNet). GitHub.</li>
+        <li>C. Yu et al. BiSeNet: Bilateral Segmentation Network for Real-time Semantic Segmentation. ECCV 2018.</li>
+        <li>Y. Kartynnik, A. Ablavatski, I. Grishchenko, M. Grundmann. Real-time Facial Surface Geometry from Monocular Video on Mobile GPUs (MediaPipe Face Mesh). CVPR Workshops 2019.</li>
       </ol>
     </div>
   </section>

@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}สถานะรายวิชา — SmartCheck{% endblock %}
+
+{% set LABEL = {'present': 'มา', 'late': 'สาย', 'absent': 'ขาด', 'excused': 'ลา', '': 'ยังไม่มีผล'} %}
+
+{% block content %}
+<div class="sc-page-head">
+    <div>
+        <h1>สถานะรายวิชา</h1>
+        <p>{% if term %}ภาคเรียน {{ term.name }} · {{ term.weeks }} สัปดาห์{% else %}การเข้าเรียนทั้งเทอมของนักศึกษาแต่ละคน{% endif %}</p>
+    </div>
+    {% if course and term %}
+    <div class="actions">
+        <a data-no-progress href="{{ url_for('teacher.export_course', course_id=course.id) }}" class="sc-btn-sm">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg>
+            ส่งออก Excel ทั้งเทอม
+        </a>
+    </div>
+    {% endif %}
+</div>
+
+{% if not courses %}
+<div class="sc-panel cs-empty">ยังไม่มีวิชาที่สอน</div>
+{% else %}
+<form method="GET" class="cs-pick" data-course-pick>
+    <label for="cs-course">วิชา</label>
+    <select id="cs-course" class="sc-input">
+        {% for c in courses %}
+        <option value="{{ url_for('teacher.class_status', course_id=c.id) }}" {% if course and c.id == course.id %}selected{% endif %}>
+            {{ c.code }}{% if c.section %} sec {{ c.section }}{% endif %} — {{ c.name }}
+        </option>
+        {% endfor %}
+    </select>
+</form>
+
+{% if not term %}
+<div class="sc-panel cs-empty">ยังไม่ได้ตั้งวันเปิดเทอม กรุณาแจ้งแอดมิน</div>
+{% else %}
+<div class="cs-summary">
+    <div><b>{{ students|length }}</b><span>นักศึกษา</span></div>
+    <div><b>{{ held_classes }}</b><span>คาบที่สอนแล้ว</span></div>
+    <div class="{{ 'is-risk' if at_risk }}"><b>{{ at_risk }}</b><span>เข้าเรียนต่ำกว่า {{ min_pct }}%</span></div>
+</div>
+
+<ul class="cs-legend" aria-label="ความหมายของสี">
+    <li><i class="cs-dot present"></i>มา</li>
+    <li><i class="cs-dot late"></i>สาย</li>
+    <li><i class="cs-dot absent"></i>ขาด</li>
+    <li><i class="cs-dot excused"></i>ลา</li>
+    <li><i class="cs-dot none"></i>ยังไม่ถึง / ไม่มีเรียน</li>
+</ul>
+
+<div class="sc-table cs-table">
+    <div class="scroll">
+        <table>
+            <thead>
+                <tr>
+                    <th class="cs-name" scope="col">นักศึกษา</th>
+                    <th scope="col" class="cs-num cs-pct">เข้าเรียน</th>
+                    <th scope="col" class="cs-num">มา</th>
+                    <th scope="col" class="cs-num">สาย</th>
+                    <th scope="col" class="cs-num">ขาด</th>
+                    <th scope="col" class="cs-num cs-last">ลา</th>
+                    {% for col in dates %}
+                    <th scope="col" class="cs-date{{ ' is-today' if col.today }}">
+                        {% if col.session_id %}<a href="{{ url_for('teacher.session_view', session_id=col.session_id) }}" title="ดูคาบวันที่ {{ col.date.day }}/{{ col.date.month }}">{{ col.date.day }}/{{ col.date.month }}</a>{% else %}{{ col.date.day }}/{{ col.date.month }}{% endif %}
+                    </th>
+                    {% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+            {% for s in students %}
+            <tr class="{{ 'is-risk' if s.at_risk }}">
+                <th scope="row" class="cs-name">
+                    <span class="cs-id">{{ s.student_id }}</span> {{ s.name }}
+                </th>
+                <td class="cs-num cs-pct">
+                    {% if s.pct is none %}—{% else %}{{ s.pct }}%{% if s.at_risk %} <span class="cs-warn" title="ต่ำกว่า {{ min_pct }}%">!</span>{% endif %}{% endif %}
+                </td>
+                <td class="cs-num">{{ s.present }}</td>
+                <td class="cs-num">{{ s.late }}</td>
+                <td class="cs-num">{{ s.absent }}</td>
+                <td class="cs-num cs-last">{{ s.excused }}</td>
+                {% for code in s.codes %}
+                {% set col = dates[loop.index0] %}
+                <td class="cs-cell{{ ' is-today' if col.today }}">
+                    <i class="cs-dot {{ code or 'none' }}" title="{{ col.date.day }}/{{ col.date.month }}: {{ LABEL[code] }}" role="img" aria-label="{{ col.date.day }}/{{ col.date.month }} {{ LABEL[code] }}"></i>
+                </td>
+                {% endfor %}
+            </tr>
+            {% else %}
+            <tr><td colspan="{{ dates|length + 6 }}" class="sc-table-empty">ยังไม่มีนักศึกษาในวิชานี้</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+<p class="cs-note">นับ "เข้าเรียน" จากคาบที่ปิดแล้วเท่านั้น: (มา + สาย + ลา) ÷ คาบที่มีผล · กดวันที่บนหัวตารางเพื่อเปิดคาบนั้นและแก้สถานะ</p>
+{% endif %}
+{% endif %}
+
+<style>
+.cs-pick { display:flex; align-items:center; gap:10px; margin-bottom:16px; }
+.cs-pick label { font-size:13px; font-weight:600; color:var(--sc-text-2); }
+.cs-pick select { max-width:28rem; }
+.cs-empty { padding:32px; text-align:center; color:var(--sc-text-3); }
+.cs-summary { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:12px; margin-bottom:16px; }
+.cs-summary > div { background:var(--sc-surface); border:1px solid var(--sc-line); border-radius:var(--sc-radius); padding:12px 16px; }
+.cs-summary b { display:block; font-size:22px; font-variant-numeric:tabular-nums; color:var(--sc-text); }
+.cs-summary span { font-size:12px; color:var(--sc-text-3); }
+.cs-summary .is-risk { background:var(--sc-err-bg); border-color:var(--sc-err-line); }
+.cs-summary .is-risk b, .cs-summary .is-risk span { color:var(--sc-err); }
+.cs-legend { display:flex; flex-wrap:wrap; gap:6px 16px; margin-bottom:10px; font-size:13px; color:var(--sc-text-2); }
+.cs-legend li { display:flex; align-items:center; gap:6px; }
+
+.cs-dot { display:inline-block; width:12px; height:12px; border-radius:50%; vertical-align:middle; }
+.cs-dot.present { background:#22A05B; }
+.cs-dot.late    { background:var(--sc-late-solid); }
+.cs-dot.absent  { background:#D93636; }
+.cs-dot.excused { background:var(--sc-primary); }
+.cs-dot.none    { background:transparent; box-shadow: inset 0 0 0 1.5px var(--sc-line-strong); }
+
+.cs-table th, .cs-table td { padding:8px 6px; white-space:nowrap; }
+.cs-table .cs-name { position:sticky; left:0; z-index:1; background:var(--sc-surface); text-align:left;
+    padding-left:16px; padding-right:12px; font-weight:500; font-size:14px; color:var(--sc-text);
+    box-shadow: 1px 0 0 var(--sc-line); }
+.cs-table thead .cs-name { background:var(--sc-bg); font-size:12px; font-weight:600; color:var(--sc-text-3); }
+.cs-table tbody tr:hover .cs-name { background:var(--sc-bg); }
+.cs-id { font-variant-numeric:tabular-nums; color:var(--sc-text-3); font-size:12px; margin-right:4px; }
+.cs-date { text-align:center !important; font-variant-numeric:tabular-nums; min-width:44px; }
+.cs-date a { color:var(--sc-primary); text-decoration:none; }
+.cs-date a:hover { text-decoration:underline; }
+.cs-cell { text-align:center; }
+.is-today { background:var(--sc-primary-lt); }
+.cs-num { text-align:right !important; font-variant-numeric:tabular-nums; padding-right:12px !important; }
+.cs-table .cs-last { box-shadow: inset -1px 0 0 var(--sc-line); padding-right:14px !important; }
+.cs-pct { font-weight:600; min-width:64px; }
+.is-risk .cs-pct { color:var(--sc-err); }
+.cs-warn { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; border-radius:50%;
+    background:var(--sc-err); color:#fff; font-size:11px; font-weight:700; margin-left:2px; }
+.cs-note { margin-top:10px; font-size:12px; color:var(--sc-text-3); }
+@media (max-width: 639px) {
+    .cs-summary { gap:8px; }
+    .cs-summary > div { padding:10px 12px; }
+    .cs-summary b { font-size:18px; }
+    .cs-table .cs-name { max-width:9.5rem; overflow:hidden; text-overflow:ellipsis; padding-left:12px; font-size:13px; }
+}
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll('[data-course-pick] select').forEach(sel =>
+    sel.addEventListener('change', () => { location.href = sel.value; }));
+</script>
+{% endblock %}

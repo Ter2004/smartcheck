@@ -16,9 +16,12 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 TZ = ZoneInfo("Asia/Bangkok")
 PAGE = 1000  # PostgREST returns at most this many rows per request
-ON_TIME, LATE, ABSENT = "ตรงเวลา", "Late", "ไม่มา"
-STATUS_LABELS = {"present": ON_TIME, "manual": ON_TIME, "late": LATE, "absent": ABSENT}
-COLORS = {ON_TIME: ("C6EFCE", "006100"), LATE: ("FFEB9C", "9C5700"), ABSENT: ("FFC7CE", "9C0006")}
+ON_TIME, LATE, ABSENT, EXCUSED = "ตรงเวลา", "Late", "ไม่มา", "ลา"
+STATUS_LABELS = {"present": ON_TIME, "manual": ON_TIME, "late": LATE, "absent": ABSENT, "excused": EXCUSED}
+# One code per cell, shared by the Excel sheet and the teacher's class status page.
+CODE_LABELS = {"present": ON_TIME, "late": LATE, "absent": ABSENT, "excused": EXCUSED, "": ""}
+COLORS = {ON_TIME: ("C6EFCE", "006100"), LATE: ("FFEB9C", "9C5700"), ABSENT: ("FFC7CE", "9C0006"),
+          EXCUSED: ("DDEBF7", "1F4E79")}
 FONT = "Tahoma"  # covers Thai and Latin in one face
 
 
@@ -38,12 +41,18 @@ def term_dates(start_date, weeks, weekdays):
     return [d for d in days if d.weekday() in weekdays]
 
 
-def cell_status(day, today, session, row):
+def cell_code(day, today, session, row):
+    """'present' | 'late' | 'absent' | '' (not yet, no class, or still open)."""
     if day > today or session is None:
         return ""  # not yet, or no class that day (holiday, server down)
     if row is not None:
-        return STATUS_LABELS.get(row.get("status"), "")
-    return "" if session.get("is_open") else ABSENT  # still open: not decided
+        status = row.get("status")
+        return "present" if status == "manual" else status if status in CODE_LABELS else ""
+    return "" if session.get("is_open") else "absent"  # still open: not decided
+
+
+def cell_status(day, today, session, row):
+    return CODE_LABELS[cell_code(day, today, session, row)]
 
 
 def local_date(timestamp):
@@ -52,6 +61,14 @@ def local_date(timestamp):
 
 def collect(db, course_id, term, today):
     """(dates, students) for the course: students = [{student_id, name, marks}]."""
+    dates, _, students = collect_codes(db, course_id, term, today)
+    for s in students:
+        s["marks"] = [CODE_LABELS[c] for c in s.pop("codes")]
+    return dates, students
+
+
+def collect_codes(db, course_id, term, today):
+    """(dates, sessions_by_date, students) with students = [{id, student_id, name, codes}]."""
     start = date.fromisoformat(str(term["start_date"]))
     weekdays = {s["day_of_week"] for s in read_all(lambda: db.table("schedules")
                 .select("day_of_week").eq("course_id", course_id).order("id"))}
@@ -76,13 +93,13 @@ def collect(db, course_id, term, today):
     students = []
     for e in enrolled:
         user = e.get("users") or {}
-        row = [cell_status(d, today, by_date.get(d),
-                           marks.get((by_date[d]["id"], e["student_id"])) if d in by_date else None)
+        row = [cell_code(d, today, by_date.get(d),
+                         marks.get((by_date[d]["id"], e["student_id"])) if d in by_date else None)
                for d in dates]
-        students.append({"student_id": user.get("student_id") or "",
-                         "name": user.get("full_name") or "", "marks": row})
+        students.append({"id": e["student_id"], "student_id": user.get("student_id") or "",
+                         "name": user.get("full_name") or "", "codes": row})
     students.sort(key=lambda s: (s["student_id"], s["name"]))
-    return dates, students
+    return dates, by_date, students
 
 
 def _text(cell, value):
@@ -138,7 +155,7 @@ def build_workbook(course, term, dates, students):
         status_range = f"C{first}:{get_column_letter(2 + len(dates))}{last_row}"
         dv = DataValidation(type="list", formula1='"' + ",".join(COLORS) + '"', allow_blank=True,
                             showErrorMessage=True, errorTitle="สถานะไม่ถูกต้อง",
-                            error="กรุณาเลือก ตรงเวลา, Late หรือ ไม่มา จากรายการ")
+                            error="กรุณาเลือก ตรงเวลา, Late, ไม่มา หรือ ลา จากรายการ")
         dv.add(status_range)
         ws.add_data_validation(dv)
         for status, (fill, text) in COLORS.items():
@@ -149,7 +166,7 @@ def build_workbook(course, term, dates, students):
     legend = last_row + 2
     ws.cell(row=legend, column=1, value="สถานะ").font = Font(name=FONT, bold=True)
     notes = {ON_TIME: "มาเรียน (รวมที่อาจารย์เช็คชื่อให้)", LATE: "มาสาย (เช็คชื่อหลังเริ่มคาบเกิน 15 นาที)",
-             ABSENT: "ขาดเรียน / ไม่ได้เช็คชื่อในคาบที่ปิดแล้ว"}
+             ABSENT: "ขาดเรียน / ไม่ได้เช็คชื่อในคาบที่ปิดแล้ว", EXCUSED: "ลา (นับเป็นมาเรียน)"}
     for i, (status, (fill, text)) in enumerate(COLORS.items()):
         cell = ws.cell(row=legend + i, column=2, value=status)
         cell.fill = PatternFill("solid", fgColor=fill)
@@ -157,7 +174,7 @@ def build_workbook(course, term, dates, students):
         cell.alignment = center
         cell.border = box
         ws.cell(row=legend + i, column=3, value=notes[status]).font = Font(name=FONT, color="595959")
-    ws.cell(row=legend + 3, column=2,
+    ws.cell(row=legend + len(COLORS), column=2,
             value="ช่องว่าง = ยังไม่ถึงวันเรียน หรือไม่มีคาบในวันนั้น · แก้ในไฟล์นี้ไม่เปลี่ยนข้อมูลในระบบ"
             ).font = Font(name=FONT, italic=True, color="7F7F7F")
 

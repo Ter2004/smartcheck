@@ -88,6 +88,54 @@ def history():
     )
 
 
+MIN_ATTENDANCE_PCT = 80   # common rule: below this a student may lose the right to sit the exam
+
+
+@teacher_bp.route("/status")
+@teacher_bp.route("/course/<course_id>/status")
+@login_required
+@role_required("teacher")
+def class_status(course_id=None):
+    """Whole-term attendance of one course: a dot per student per class date."""
+    courses = (
+        supabase_admin.table("courses")
+        .select("id, code, name, section")
+        .eq("teacher_id", session["user_id"])
+        .eq("is_active", True)
+        .order("code")
+        .execute()
+        .data or []
+    )
+    course = next((c for c in courses if c["id"] == course_id), None)
+    if course_id and not course:
+        flash("ไม่มีสิทธิ์ดูวิชานี้", "warning")
+        return redirect(url_for("teacher.class_status"))
+    course = course or (courses[0] if courses else None)
+    terms = (supabase_admin.table("terms").select("name, start_date, weeks")
+             .order("start_date", desc=True).limit(1).execute().data or [])
+    if not course or not terms:
+        return render_template("teacher/class_status.html", courses=courses, course=course,
+                               term=terms[0] if terms else None, dates=[], students=[])
+
+    today = datetime.now(attendance_export.TZ).date()
+    dates, by_date, students = attendance_export.collect_codes(
+        supabase_admin, course["id"], terms[0], today)
+    columns = [{"date": d, "session_id": (by_date.get(d) or {}).get("id"), "today": d == today}
+               for d in dates]
+    for s in students:
+        counts = {code: s["codes"].count(code) for code in ("present", "late", "absent", "excused")}
+        held = sum(counts.values())
+        # Leave (ลา) counts as attended.
+        attended = counts["present"] + counts["late"] + counts["excused"]
+        s.update(counts, held=held, pct=round(100 * attended / held) if held else None)
+        s["at_risk"] = s["pct"] is not None and s["pct"] < MIN_ATTENDANCE_PCT
+    held_classes = sum(1 for c in columns if c["session_id"] and c["date"] <= today)
+    return render_template("teacher/class_status.html", courses=courses, course=course,
+                           term=terms[0], dates=columns, students=students,
+                           held_classes=held_classes, min_pct=MIN_ATTENDANCE_PCT,
+                           at_risk=sum(1 for s in students if s["at_risk"]))
+
+
 def _valid_date(text):
     """YYYY-MM-DD from a query string, or "" (a malformed value used to reach the DB)."""
     try:
@@ -252,6 +300,9 @@ def session_view(session_id):
 
 
 CHECKED_STATUSES = ("present", "late", "manual")
+# Statuses a teacher can set, with their Thai names (excused = ลา, counts as attended).
+STATUS_NAMES = {"present": "มาเรียน", "late": "มาสาย", "absent": "ขาดเรียน",
+                "manual": "แก้โดยอาจารย์", "excused": "ลา"}
 
 
 def order_roster(enrollments, att_map, is_open):
@@ -264,11 +315,13 @@ def order_roster(enrollments, att_map, is_open):
 
 def live_counts(attendance, total):
     """Head-count for the teacher's live view. "rest" is not checked in yet while the
-    class is open, and absent once it has closed (the template words it)."""
+    class is open, and absent once it has closed (the template words it). Students
+    on leave (excused) are neither checked in nor in "rest"."""
     checked = [a for a in attendance if a.get("status") in CHECKED_STATUSES]
     late = sum(1 for a in checked if a.get("status") == "late")
-    return {"total": total, "checked": len(checked), "late": late,
-            "present": len(checked) - late, "rest": max(0, total - len(checked))}
+    excused = sum(1 for a in attendance if a.get("status") == "excused")
+    return {"total": total, "checked": len(checked), "late": late, "excused": excused,
+            "present": len(checked) - late, "rest": max(0, total - len(checked) - excused)}
 
 
 @teacher_bp.route("/session/<session_id>/live.json")
@@ -450,7 +503,7 @@ def override_attendance(session_id):
     new_status   = request.form.get("status")
     reason       = request.form.get("reason", "").strip()
 
-    if new_status not in ("present", "late", "absent", "manual"):
+    if new_status not in STATUS_NAMES:
         flash("สถานะไม่ถูกต้อง", "danger")
         return redirect(url_for("teacher.session_view", session_id=session_id))
 
@@ -529,7 +582,7 @@ def override_attendance(session_id):
         metadata   = {"reason": reason or ""},
     )
 
-    flash(f"บันทึกสถานะ '{new_status}' สำเร็จ", "success")
+    flash(f"บันทึกสถานะ '{STATUS_NAMES[new_status]}' สำเร็จ", "success")
     return redirect(url_for("teacher.session_view", session_id=session_id))
 
 

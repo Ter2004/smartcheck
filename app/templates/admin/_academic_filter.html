@@ -1,5 +1,7 @@
 {# Shared faculty -> major -> year filter (GET). Needs: faculties, flt, filter_action.
-   keep: dict of other query args to carry over (e.g. role). #}
+   keep: dict of other query args to carry over (e.g. role).
+   The page marks what the filter changes with data-filter-results (one or more, same
+   order on every render); choosing a value swaps those in place and fades them in. #}
 <form method="GET" action="{{ filter_action }}" class="flex flex-wrap items-end gap-3 mb-5" data-academic-filter>
     {% for k, v in (keep or {}).items() %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
     <div>
@@ -34,29 +36,80 @@
     </div>
     {# Choosing a value filters at once (script below); the button stays only without JavaScript. #}
     <noscript><button type="submit" class="min-h-[40px] text-sm font-medium px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white">กรอง</button></noscript>
-    {% if flt.faculty or flt.major or flt.year %}
-    <a href="{{ filter_action }}{% if keep and keep.role %}?role={{ keep.role }}{% endif %}"
-       class="min-h-[40px] inline-flex items-center text-sm px-3 text-slate-500 hover:text-slate-800">ล้างตัวกรอง</a>
-    {% endif %}
+    <button type="button" data-filter-clear {% if not (flt.faculty or flt.major or flt.year) %}hidden{% endif %}
+            class="min-h-[40px] inline-flex items-center text-sm px-3 text-slate-500 hover:text-slate-800">ล้างตัวกรอง</button>
 </form>
+<style>
+[data-filter-results] { transition: opacity .25s ease; }
+[data-filter-results].is-filtering { opacity: .35; }
+[data-filter-results].is-entering { opacity: 0; transition: none; }
+@media (prefers-reduced-motion: reduce) { [data-filter-results] { transition: none; } }
+</style>
 <script>
-// Major list follows the chosen faculty (also used by the per-student edit forms).
-// Runs after the page is parsed so edit forms further down are included.
-document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('[data-faculty-select]').forEach(fac => {
-    const major = fac.closest('form').querySelector('[data-major-select]');
-    const sync = () => {
-        major.querySelectorAll('option[data-faculty]').forEach(o => {
-            o.hidden = !!fac.value && o.dataset.faculty !== fac.value;
+// Major list follows the chosen faculty. Also used by the per-student edit forms,
+// so it is re-run on rows that a filter swaps in.
+function bindFacultySync(root) {
+    root.querySelectorAll('[data-faculty-select]').forEach(fac => {
+        if (fac.dataset.synced) return;
+        fac.dataset.synced = '1';
+        const major = fac.closest('form').querySelector('[data-major-select]');
+        const sync = () => {
+            major.querySelectorAll('option[data-faculty]').forEach(o => {
+                o.hidden = !!fac.value && o.dataset.faculty !== fac.value;
+            });
+            const chosen = major.selectedOptions[0];
+            if (chosen && chosen.hidden) major.value = '';
+        };
+        fac.addEventListener('change', sync);
+        sync();
+    });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    bindFacultySync(document);
+    document.querySelectorAll('[data-academic-filter]').forEach(form => {
+        const clear = form.querySelector('[data-filter-clear]');
+        let latest = 0;
+
+        async function apply() {
+            const params = new URLSearchParams(new FormData(form));
+            for (const [k, v] of [...params]) if (!v) params.delete(k);
+            const url = form.action + (params.toString() ? '?' + params : '');
+            clear.hidden = !form.querySelector('select[name="faculty"]').value
+                && !form.querySelector('select[name="major"]').value
+                && !form.querySelector('select[name="year"]').value;
+            const targets = [...document.querySelectorAll('[data-filter-results]')];
+            if (!targets.length) { location.href = url; return; }
+            const mine = ++latest;   // a newer choice wins over a slower older one
+            targets.forEach(t => t.classList.add('is-filtering'));
+            try {
+                const res = await fetch(url, {headers: {'X-Requested-With': 'fetch'}, credentials: 'same-origin'});
+                if (!res.ok || res.redirected) throw new Error(res.status);
+                const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+                const fresh = doc.querySelectorAll('[data-filter-results]');
+                if (fresh.length !== targets.length) throw new Error('layout');
+                if (mine !== latest) return;
+                targets.forEach((t, i) => {
+                    t.innerHTML = fresh[i].innerHTML;
+                    t.classList.remove('is-filtering');
+                    t.classList.add('is-entering');
+                    void t.offsetWidth;              // start the fade from 0
+                    t.classList.remove('is-entering');
+                    bindFacultySync(t);
+                });
+                history.replaceState(null, '', url);
+            } catch (_) {
+                location.href = url;                 // anything unexpected: normal page load
+            }
+        }
+
+        // sync (bound above) runs first on a faculty change, clearing a major from another faculty.
+        form.querySelectorAll('select').forEach(sel => sel.addEventListener('change', apply));
+        clear.addEventListener('click', () => {
+            form.querySelectorAll('select').forEach(sel => { sel.value = ''; });
+            form.querySelectorAll('[data-major-select] option').forEach(o => { o.hidden = false; });
+            apply();
         });
-        const chosen = major.selectedOptions[0];
-        if (chosen && chosen.hidden) major.value = '';
-    };
-    fac.addEventListener('change', sync);
-    sync();
-}));
-// The filter bar applies itself as soon as a faculty, major or year is chosen.
-// (sync runs first on a faculty change, so a major from another faculty is cleared.)
-document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('[data-academic-filter]').forEach(form => {
-    form.querySelectorAll('select').forEach(sel => sel.addEventListener('change', () => form.submit()));
-}));
+    });
+});
 </script>

@@ -4,7 +4,7 @@
 {% block content %}
 {% set enrolled = records | selectattr('v2_current') | list | length %}
 
-<div class="flex items-center justify-between mb-8">
+<div class="flex items-center justify-between mb-8" data-filter-results>
     <div>
         <h1 class="text-xl font-semibold text-slate-900">ข้อมูลใบหน้า</h1>
         <p class="text-sm text-slate-500 mt-0.5">ลงทะเบียนแล้ว {{ enrolled }} / {{ records|length }} คน</p>
@@ -25,7 +25,7 @@
 {% set filter_action = url_for('admin.biometrics') %}
 {% include "admin/_academic_filter.html" %}
 
-<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" data-filter-results>
     <div class="overflow-x-auto">
         <table class="w-full">
             <thead>

@@ -2,7 +2,7 @@
 {% block title %}วิชาเรียน — SmartCheck{% endblock %}
 
 {% macro course_card(g) %}
-<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+<div class="course-card bg-white rounded-xl border border-slate-200 shadow-sm">
     <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-100">
         <div>
             <div class="flex items-center gap-2.5">
@@ -144,6 +144,32 @@
 .major-chips [role="tab"][aria-selected="true"] { color:#fff; background:#4f46e5; border-color:#4f46e5; }
 .tab-n { font-size:.75rem; font-weight:500; opacity:.65; margin-left:.2rem; }
 .course-panel[hidden], .major-pane[hidden] { display:none; }
+
+/* ---- Motion: short, ease-out, only where something changes ---- */
+.fac-tabs [role="tab"], .major-chips [role="tab"] {
+    transition: background-color .18s ease-out, color .18s ease-out, border-color .18s ease-out, transform .12s ease-out; }
+.major-chips [role="tab"]:active, .fac-tabs [role="tab"]:active { transform: scale(.96); }
+.course-card { transition: box-shadow .2s ease-out, transform .2s ease-out; }
+.course-card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px -6px rgba(18,40,77,.18); }
+.course-card table { border-radius: 0 0 .75rem .75rem; overflow: hidden; }
+@keyframes cc-rise { from { opacity:0; transform: translateY(8px); } to { opacity:1; transform:none; } }
+@keyframes cc-fade { from { opacity:0; } to { opacity:1; } }
+@keyframes cc-pop  { from { opacity:0; transform: translateY(8px) scale(.97); } to { opacity:1; transform:none; } }
+@keyframes cc-drop { from { opacity:0; transform: translateY(-4px); } to { opacity:1; transform:none; } }
+/* cards come in one after another when a faculty/major is chosen */
+.major-pane.is-entering > h3, .major-pane.is-entering > div:first-child { animation: cc-fade .2s ease-out both; }
+.major-pane.is-entering .course-card, .major-pane.is-entering > p,
+.course-panel.is-entering[data-panel="none"] .course-card {
+    animation: cc-rise .28s cubic-bezier(.2,.7,.3,1) both; animation-delay: calc(var(--i, 0) * 45ms); }
+.course-panel.is-entering > p:first-child { animation: cc-fade .2s ease-out both; }
+#addModal.flex { animation: cc-fade .18s ease-out; }
+#addModal.flex > div { animation: cc-pop .22s cubic-bezier(.2,.7,.3,1); }
+.course-card details[open] > form { animation: cc-drop .15s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+    .fac-tabs [role="tab"], .major-chips [role="tab"], .course-card { transition: none; }
+    .course-card:hover, [role="tab"]:active { transform: none; }
+    .is-entering *, .is-entering, #addModal.flex, #addModal.flex > div, details[open] > form { animation: none !important; }
+}
 </style>
 
 <!-- Add Course Modal -->
@@ -246,8 +272,18 @@ function openAddCourse(majorId) {
         let chip = chips.find(c => c.dataset.major === majorId)
                 || chips.find(c => c.dataset.count !== '0') || chips[0];
         chips.forEach(c => c.setAttribute('aria-selected', c === chip ? 'true' : 'false'));
-        panel.querySelectorAll('.major-pane').forEach(p => { p.hidden = p.dataset.majorPane !== chip.dataset.major; });
+        panel.querySelectorAll('.major-pane').forEach(p => {
+            p.hidden = p.dataset.majorPane !== chip.dataset.major;
+            if (!p.hidden) replay(p);
+        });
         return chip.dataset.major;
+    }
+    // Restart the entrance animation; each card waits a little longer than the one above.
+    function replay(el) {
+        el.querySelectorAll('.course-card').forEach((c, i) => c.style.setProperty('--i', Math.min(i, 8)));
+        el.classList.remove('is-entering');
+        void el.offsetWidth;
+        el.classList.add('is-entering');
     }
     function select(facKey, majorId) {
         let tab = tabs.find(t => t.dataset.tab === facKey)
@@ -256,7 +292,7 @@ function openAddCourse(majorId) {
         let chosen = null;
         panels.forEach(p => {
             p.hidden = p.dataset.panel !== tab.dataset.tab;
-            if (!p.hidden) chosen = selectMajor(p, majorId);
+            if (!p.hidden) { replay(p); chosen = selectMajor(p, majorId); }
         });
         history.replaceState(null, '', '#tab-' + tab.dataset.tab + (chosen ? '.' + chosen : ''));
     }

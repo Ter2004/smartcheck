@@ -117,8 +117,9 @@ def _login_account_key():
 
 def _login_email(raw):
     email = (raw or "").strip()
-    # Short IDs for the manual test accounts; Supabase still verifies passwords.
-    if re.fullmatch(r"(?:std[1-4]|t[1-5]|admin)", email, flags=re.IGNORECASE):
+    # Short IDs: 3-digit student IDs (001, 002, ...) and the test staff accounts;
+    # Supabase still verifies passwords.
+    if re.fullmatch(r"(?:\d{3}|t[1-5]|admin)", email, flags=re.IGNORECASE):
         email = f"{email.lower()}@smartcheck.local"
     return email
 

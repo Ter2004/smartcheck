@@ -25,7 +25,7 @@ class ShortLoginTests(unittest.TestCase):
                 return auth.login.__wrapped__()
 
     def test_all_short_ids_use_real_password_authentication(self):
-        for alias in ['std1', 'std2', 'std3', 'std4', 't1', 't2', 't3', 't4', 't5', 'admin']:
+        for alias in ['001', '002', '010', 't1', 't2', 't3', 't4', 't5', 'admin']:
             with self.subTest(alias=alias):
                 self.assertEqual(self.login(f' {alias.upper()} '), 'logged-in')
                 self.backend.auth.sign_in_with_password.assert_called_with(

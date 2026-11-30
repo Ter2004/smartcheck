@@ -1,6 +1,20 @@
 {% extends "base.html" %}
 {% block title %}วิชาเรียน — SmartCheck{% endblock %}
 
+{% macro shared_checks(checked) %}
+<div class="shared-list">
+    {% for f in faculties %}
+    <p class="shared-fac">{{ f.code }}</p>
+    {% for m in f.majors %}
+    <label class="shared-opt" title="{{ m.name }}">
+        <input type="checkbox" name="shared_major_ids" value="{{ m.id }}" {% if m.id in checked %}checked{% endif %}>
+        <span>{{ m.code }}</span>
+    </label>
+    {% endfor %}
+    {% endfor %}
+</div>
+{% endmacro %}
+
 {% macro course_card(g) %}
 <div class="course-card bg-white rounded-xl border border-slate-200 shadow-sm">
     <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-100">
@@ -12,18 +26,31 @@
             <p class="text-xs text-slate-400 mt-0.5">
                 อ.{{ g.teacher.full_name if g.teacher else '—' }} &nbsp;·&nbsp; เทอม {{ g.semester }}
             </p>
+            {% if g.major_labels|length > 1 %}
+            <p class="major-tags" aria-label="สาขาที่เรียนวิชานี้">
+                <span class="text-xs text-slate-400">เรียนร่วม</span>
+                {% for t in g.major_labels %}<span class="major-tag{% if t.main %} is-main{% endif %}"{% if t.main %} title="สาขาหลัก"{% endif %}>{{ t.label }}{% if t.main %} · หลัก{% endif %}</span>{% endfor %}
+            </p>
+            {% endif %}
         </div>
         <div class="flex items-center gap-2">
             <details class="text-xs relative">
-                <summary class="cursor-pointer text-slate-500 hover:text-indigo-600 px-2 py-1.5">ย้ายสาขา</summary>
+                <summary class="cursor-pointer text-slate-500 hover:text-indigo-600 px-2 py-1.5">แก้สาขา</summary>
                 <form method="POST" action="{{ url_for('admin.course_major_update', course_id=g.sections[0].id) }}"
-                      class="absolute right-0 z-10 mt-1 flex gap-2 bg-white border border-slate-200 rounded-lg shadow-sm p-2">
-                    <select name="major_id" aria-label="สาขา" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
-                        {% for f in faculties %}<optgroup label="{{ f.code }}">
-                            {% for m in f.majors %}<option value="{{ m.id }}" {% if m.id == g.major_id %}selected{% endif %}>{{ f.code }} · {{ m.code }}</option>{% endfor %}
-                        </optgroup>{% endfor %}
-                    </select>
-                    <button type="submit" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white">ย้าย</button>
+                      class="major-edit absolute right-0 z-10 mt-1 bg-white border border-slate-200 rounded-lg shadow-sm p-3 space-y-3">
+                    <label class="block">
+                        <span class="block text-xs font-medium text-slate-600 mb-1">สาขาหลัก</span>
+                        <select name="major_id" class="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
+                            {% for f in faculties %}<optgroup label="{{ f.code }}">
+                                {% for m in f.majors %}<option value="{{ m.id }}" {% if m.id == g.major_id %}selected{% endif %}>{{ f.code }} · {{ m.code }}</option>{% endfor %}
+                            </optgroup>{% endfor %}
+                        </select>
+                    </label>
+                    <fieldset>
+                        <legend class="text-xs font-medium text-slate-600 mb-1">สาขาที่เรียนร่วม <span class="font-normal text-slate-400">(ข้ามคณะได้)</span></legend>
+                        {{ shared_checks(g.shared_ids) }}
+                    </fieldset>
+                    <button type="submit" class="w-full text-xs font-medium px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white">บันทึก</button>
                 </form>
             </details>
             <form method="POST" action="{{ url_for('admin.section_add', course_id=g.sections[0].id) }}">
@@ -123,7 +150,7 @@
 
 {% if unassigned %}
 <section class="course-panel" data-panel="none" hidden>
-    <p class="text-sm text-slate-500 mb-4">กด "ย้ายสาขา" ที่วิชาเพื่อจัดเข้าสาขา</p>
+    <p class="text-sm text-slate-500 mb-4">กด "แก้สาขา" ที่วิชาเพื่อจัดเข้าสาขา</p>
     <div class="space-y-3">{% for g in unassigned %}{{ course_card(g) }}{% endfor %}</div>
 </section>
 {% endif %}
@@ -144,6 +171,21 @@
 .major-chips [role="tab"][aria-selected="true"] { color:var(--sc-primary-c); background:var(--sc-primary-lt2); border-color:var(--sc-primary); }
 .tab-n { font-size:.75rem; font-weight:500; opacity:.65; margin-left:.2rem; }
 .course-panel[hidden], .major-pane[hidden] { display:none; }
+/* Shared course: which majors take it */
+.major-tags { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem; margin-top:.4rem; }
+.major-tag { font-size:.7rem; font-weight:500; padding:.1rem .5rem; border-radius:999px;
+    color:var(--sc-text-2); background:var(--sc-bg); border:1px solid var(--sc-line); }
+.major-tag.is-main { color:var(--sc-primary-c); background:var(--sc-primary-lt2); border-color:var(--sc-primary-line); }
+/* Major picker: faculty heading, then its majors as checkboxes */
+.major-edit { width:min(18rem, calc(100vw - 2rem)); }
+.shared-list { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:.15rem .5rem;
+    max-height:14rem; overflow-y:auto; padding:.25rem .1rem; }
+.shared-fac { grid-column:1 / -1; font-size:.7rem; font-weight:600; color:var(--sc-text-3); margin-top:.35rem; }
+.shared-fac:first-child { margin-top:0; }
+.shared-opt { display:flex; align-items:center; gap:.35rem; font-size:.78rem; color:var(--sc-text-2);
+    padding:.2rem .25rem; border-radius:.4rem; cursor:pointer; }
+.shared-opt:hover { background:var(--sc-hover); }
+.shared-opt input { accent-color:var(--sc-primary); }
 
 /* ---- Motion: short, ease-out, only where something changes ---- */
 .fac-tabs [role="tab"], .major-chips [role="tab"] {
@@ -189,6 +231,13 @@
                     </optgroup>{% endfor %}
                 </select>
             </div>
+            <details>
+                <summary class="cursor-pointer text-xs font-medium text-indigo-600 hover:text-indigo-800">+ เรียนร่วมกับสาขาอื่น (ถ้ามี)</summary>
+                <fieldset class="mt-2">
+                    <legend class="sr-only">สาขาที่เรียนร่วม</legend>
+                    {{ shared_checks([]) }}
+                </fieldset>
+            </details>
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block text-xs font-medium text-slate-600 mb-1.5">รหัสวิชา</label>

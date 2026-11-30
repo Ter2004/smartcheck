@@ -620,12 +620,14 @@ def session_delete(session_id):
 @login_required
 @role_required("admin")
 def courses():
-    """Courses in faculty tabs, grouped under each major (a course belongs to one major)."""
+    """Courses in faculty tabs, grouped under each major. A course has one main major
+    (courses.major_id) and may be shared with other majors, also in other faculties
+    (course_majors); a shared course shows under every one of its majors."""
     from app.services import academic
     catalog_read = _reads.submit(academic.catalog)
     courses_read = _reads.submit(lambda: (
         supabase_admin.table("courses")
-        .select("*, users(full_name), course_enrollments(count)")
+        .select("*, users(full_name), course_enrollments(count), course_majors(major_id)")
         .eq("is_active", True)
         .order("code")
         .execute()
@@ -647,15 +649,24 @@ def courses():
     for c in courses_data:
         # course_enrollments(count) comes back as [{"count": n}]
         c["enrollment_count"] = ((c.pop("course_enrollments", None) or [{}])[0]).get("count", 0)
+        shared = {r["major_id"] for r in (c.pop("course_majors", None) or [])}
         key = (c["code"], c["name"], c["teacher_id"], c.get("major_id"))
         if key not in groups:
             groups[key] = {"code": c["code"], "name": c["name"], "major_id": c.get("major_id"),
                            "teacher": c.get("users") or {}, "semester": c["semester"],
-                           "sections": []}
+                           "sections": [], "shared_ids": set()}
         groups[key]["sections"].append(c)
+        groups[key]["shared_ids"] |= shared
     for g in groups.values():
         # Numeric secs in order; a blank sec (None) sorts first instead of crashing the page.
         g["sections"].sort(key=lambda s: (str(s.get("section") or "").zfill(4)))
+        g["shared_ids"] = sorted((m for m in g["shared_ids"]
+                                  if m in majors_by_id and m != g["major_id"]),
+                                 key=lambda m: _major_label(majors_by_id[m]))
+        # Every major of the course, main first, for the chips on the card.
+        mains = [g["major_id"]] if g["major_id"] in majors_by_id else []
+        g["major_labels"] = [{"label": _major_label(majors_by_id[m]), "main": m == g["major_id"]}
+                             for m in mains + g["shared_ids"]]
 
     by_major = {}
     unassigned = []
@@ -664,14 +675,37 @@ def courses():
             by_major.setdefault(g["major_id"], []).append(g)
         else:
             unassigned.append(g)
+        for m in g["shared_ids"]:
+            by_major.setdefault(m, []).append(g)
     for f in faculties:
-        f["course_count"] = 0
+        seen = set()   # a course shared by two majors of one faculty counts once
         for m in f["majors"]:
-            m["course_groups"] = by_major.get(m["id"], [])
-            f["course_count"] += len(m["course_groups"])
+            m["course_groups"] = sorted(by_major.get(m["id"], []), key=lambda g: g["code"])
+            seen.update(id(g) for g in m["course_groups"])
+        f["course_count"] = len(seen)
 
     return render_template("admin/courses.html", faculties=faculties, unassigned=unassigned,
                            total=len(groups), teachers=teachers)
+
+
+def _major_label(m):
+    """'CoC · SE' for a major dict from academic.catalog()."""
+    return f"{m['faculty']['code']} · {m['code']}" if m.get("faculty") else m["code"]
+
+
+def _shared_major_ids(form, majors_by_id, main_id):
+    """Checked shared majors from a form: known ids only, never the main major."""
+    return sorted({m for m in form.getlist("shared_major_ids") if m in majors_by_id and m != main_id})
+
+
+def _set_shared_majors(course_ids, major_ids):
+    """Replace the shared majors of these course rows (all secs of one course)."""
+    if not course_ids:
+        return
+    supabase_admin.table("course_majors").delete().in_("course_id", course_ids).execute()
+    rows = [{"course_id": c, "major_id": m} for c in course_ids for m in major_ids]
+    if rows:
+        supabase_admin.table("course_majors").insert(rows).execute()
 
 
 @admin_bp.route("/courses/<course_id>/major", methods=["POST"])
@@ -679,13 +713,14 @@ def courses():
 @role_required("admin")
 @csrf_protect_form
 def course_major_update(course_id):
-    """Move a course (all its secs) to another major."""
+    """Set a course's main major and its shared majors (all its secs)."""
     from app.services import academic
     _, majors_by_id = academic.catalog()
     major_id = request.form.get("major_id", "")
     if major_id not in majors_by_id:
-        flash("กรุณาเลือกสาขา", "danger")
+        flash("กรุณาเลือกสาขาหลัก", "danger")
         return redirect(url_for("admin.courses"))
+    shared = _shared_major_ids(request.form, majors_by_id, major_id)
     res = (supabase_admin.table("courses").select("code, teacher_id, semester")
            .eq("id", course_id).maybe_single().execute())
     course = res.data if res else None
@@ -693,11 +728,14 @@ def course_major_update(course_id):
         flash("ไม่พบวิชา", "danger")
         return redirect(url_for("admin.courses"))
     try:
-        (supabase_admin.table("courses").update({"major_id": major_id})
-         .eq("code", course["code"]).eq("teacher_id", course["teacher_id"])
-         .eq("semester", course["semester"]).execute())
-        m = majors_by_id[major_id]
-        flash(f"ย้ายวิชา {course['code']} ไปสาขา {m['faculty']['code']} · {m['code']} แล้ว", "success")
+        secs = (supabase_admin.table("courses").update({"major_id": major_id})
+                .eq("code", course["code"]).eq("teacher_id", course["teacher_id"])
+                .eq("semester", course["semester"]).execute().data or [])
+        _set_shared_majors([s["id"] for s in secs], shared)
+        msg = f"บันทึกสาขาวิชา {course['code']} แล้ว: หลัก {_major_label(majors_by_id[major_id])}"
+        if shared:
+            msg += " · ร่วมกับ " + ", ".join(_major_label(majors_by_id[m]) for m in shared)
+        flash(msg, "success")
     except Exception as e:
         flash(f"บันทึกไม่สำเร็จ: {_friendly_error(e)}", "danger")
     return redirect(url_for("admin.courses") + f"#tab-{majors_by_id[major_id]['faculty_id']}.{major_id}")
@@ -726,8 +764,9 @@ def course_add():
         flash("ไม่พบสาขานี้", "danger")
         return redirect(url_for("admin.courses"))
 
+    shared = _shared_major_ids(request.form, majors_by_id, major_id)
     try:
-        supabase_admin.table("courses").insert({
+        rows = supabase_admin.table("courses").insert({
             "code":       code,
             "name":       name,
             "teacher_id": teacher_id,
@@ -735,7 +774,8 @@ def course_add():
             "section":    section,
             "major_id":   major_id,
             "is_active":  True,
-        }).execute()
+        }).execute().data or []
+        _set_shared_majors([r["id"] for r in rows], shared)
         flash(f"เพิ่มวิชา {code} สำเร็จ", "success")
     except Exception as e:
         flash(f"เพิ่มวิชาไม่สำเร็จ: {_friendly_error(e)}", "danger")
@@ -751,7 +791,7 @@ def section_add(course_id):
     # ดึง course ต้นแบบ
     parent = (
         supabase_admin.table("courses")
-        .select("code, name, teacher_id, semester, major_id")
+        .select("code, name, teacher_id, semester, major_id, course_majors(major_id)")
         .eq("id", course_id)
         .maybe_single()
         .execute()
@@ -782,7 +822,7 @@ def section_add(course_id):
     next_sec = str(max_sec + 1)
 
     try:
-        supabase_admin.table("courses").insert({
+        rows = supabase_admin.table("courses").insert({
             "code":       parent["code"],
             "name":       parent["name"],
             "teacher_id": parent["teacher_id"],
@@ -790,7 +830,10 @@ def section_add(course_id):
             "section":    next_sec,
             "major_id":   parent.get("major_id"),
             "is_active":  True,
-        }).execute()
+        }).execute().data or []
+        # The new sec is shared with the same majors as the sec it was copied from.
+        _set_shared_majors([r["id"] for r in rows],
+                           [r["major_id"] for r in (parent.get("course_majors") or [])])
         flash(f"เพิ่ม sec {next_sec} สำเร็จ", "success")
     except Exception as e:
         flash(f"เพิ่มไม่สำเร็จ: {_friendly_error(e)}", "danger")

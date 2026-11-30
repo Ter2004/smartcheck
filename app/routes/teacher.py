@@ -120,20 +120,38 @@ def class_status(course_id=None):
     today = datetime.now(attendance_export.TZ).date()
     dates, by_date, students = attendance_export.collect_codes(
         supabase_admin, course["id"], terms[0], today)
-    columns = [{"date": d, "session_id": (by_date.get(d) or {}).get("id"), "today": d == today}
-               for d in dates]
+    # Each class date is one of three kinds, so the page can play down the ones that
+    # carry no attendance yet instead of drawing them as loudly as a real result:
+    #   held    – a class happened (or is happening); its cells are real statuses
+    #   future  – not yet; nothing to show
+    #   noclass – a scheduled day with no session (holiday, or server was down)
+    columns = []
+    last_held = -1
+    for i, d in enumerate(dates):
+        sid = (by_date.get(d) or {}).get("id")
+        kind = "future" if d > today else ("held" if sid else "noclass")
+        if kind == "held":
+            last_held = i
+        columns.append({"date": d, "session_id": sid, "today": d == today, "kind": kind})
+
+    held_classes = sum(1 for c in columns if c["kind"] == "held")
+    remaining = sum(1 for c in columns if c["kind"] == "future")   # classes still to come
+    # Denominator for the 80% rule: classes held plus the ones still to come.
+    total_rule = held_classes + remaining
     for s in students:
         counts = {code: s["codes"].count(code) for code in ("present", "late", "absent", "excused")}
         held = sum(counts.values())
         # Leave (ลา) counts as attended.
         attended = counts["present"] + counts["late"] + counts["excused"]
         s.update(counts, held=held, pct=round(100 * attended / held) if held else None)
-        s["at_risk"] = s["pct"] is not None and s["pct"] < MIN_ATTENDANCE_PCT
-    held_classes = sum(1 for c in columns if c["session_id"] and c["date"] <= today)
+        # Flag only when the student can no longer reach the bar even by attending
+        # every remaining class — so early in the term nobody is falsely in the red.
+        best_case = attended + remaining
+        s["at_risk"] = total_rule > 0 and 100 * best_case / total_rule < MIN_ATTENDANCE_PCT
     return render_template("teacher/class_status.html", courses=courses, course=course,
                            term=terms[0], dates=columns, students=students,
                            held_classes=held_classes, min_pct=MIN_ATTENDANCE_PCT,
-                           at_risk=sum(1 for s in students if s["at_risk"]))
+                           last_held=last_held, at_risk=sum(1 for s in students if s["at_risk"]))
 
 
 def _valid_date(text):
@@ -259,7 +277,7 @@ def session_view(session_id):
     # นักศึกษาทั้งหมดในวิชานี้ (the course is found through the session)
     students_read = _reads.submit(lambda: (
         supabase_admin.table("course_enrollments")
-        .select("*, users(id, full_name, student_id, email), courses!inner(sessions!inner(id))")
+        .select("*, users(id, full_name, student_id, email, is_active), courses!inner(sessions!inner(id))")
         .eq("courses.sessions.id", session_id)
         .execute()
         .data or []

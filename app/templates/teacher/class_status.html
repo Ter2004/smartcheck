@@ -39,7 +39,7 @@
 <div class="cs-summary">
     <div><b>{{ students|length }}</b><span>นักศึกษา</span></div>
     <div><b>{{ held_classes }}</b><span>คาบที่สอนแล้ว</span></div>
-    <div class="{{ 'is-risk' if at_risk }}"><b>{{ at_risk }}</b><span>เข้าเรียนต่ำกว่า {{ min_pct }}%</span></div>
+    <div class="{{ 'is-risk' if at_risk }}"><b>{{ at_risk }}</b><span>เสี่ยงไม่ถึง {{ min_pct }}%</span></div>
 </div>
 
 <ul class="cs-legend" aria-label="ความหมายของสี">
@@ -47,7 +47,8 @@
     <li><i class="cs-dot late"></i>สาย</li>
     <li><i class="cs-dot absent"></i>ขาด</li>
     <li><i class="cs-dot excused"></i>ลา</li>
-    <li><i class="cs-dot none"></i>ยังไม่ถึง / ไม่มีเรียน</li>
+    <li><i class="cs-dot future"></i>ยังไม่ถึง</li>
+    <li><span class="cs-nomark">·</span>ไม่มีเรียน</li>
 </ul>
 
 <div class="sc-table cs-table">
@@ -62,7 +63,7 @@
                     <th scope="col" class="cs-num">ขาด</th>
                     <th scope="col" class="cs-num cs-last">ลา</th>
                     {% for col in dates %}
-                    <th scope="col" class="cs-date{{ ' is-today' if col.today }}">
+                    <th scope="col" class="cs-date{{ ' is-today' if col.today }} {{ 'cs-h-' ~ col.kind }}"{{ ' data-last-held' if loop.index0 == last_held }}>
                         {% if col.session_id %}<a href="{{ url_for('teacher.session_view', session_id=col.session_id) }}" title="ดูคาบวันที่ {{ col.date.day }}/{{ col.date.month }}">{{ col.date.day }}/{{ col.date.month }}</a>{% else %}{{ col.date.day }}/{{ col.date.month }}{% endif %}
                     </th>
                     {% endfor %}
@@ -73,18 +74,26 @@
             <tr class="{{ 'is-risk' if s.at_risk }}">
                 <th scope="row" class="cs-name">
                     <span class="cs-id">{{ s.student_id }}</span> {{ s.name }}
+                    {% if not s.active %}<span class="cs-retired">ปลดออก</span>{% endif %}
                 </th>
                 <td class="cs-num cs-pct">
-                    {% if s.pct is none %}—{% else %}{{ s.pct }}%{% if s.at_risk %} <span class="cs-warn" title="ต่ำกว่า {{ min_pct }}%">!</span>{% endif %}{% endif %}
+                    {% if s.pct is none %}—{% else %}{{ s.pct }}%{% if s.at_risk %} <span class="cs-warn" title="แม้เข้าครบทุกคาบที่เหลือก็ไม่ถึง {{ min_pct }}%">!</span>{% endif %}{% endif %}
                 </td>
                 <td class="cs-num">{{ s.present }}</td>
                 <td class="cs-num">{{ s.late }}</td>
                 <td class="cs-num">{{ s.absent }}</td>
                 <td class="cs-num cs-last">{{ s.excused }}</td>
-                {% for code in s.codes %}
-                {% set col = dates[loop.index0] %}
+                {% for col in dates %}
+                {% set code = s.codes[loop.index0] %}
+                {% set d = col.date.day ~ '/' ~ col.date.month %}
                 <td class="cs-cell{{ ' is-today' if col.today }}">
-                    <i class="cs-dot {{ code or 'none' }}" title="{{ col.date.day }}/{{ col.date.month }}: {{ LABEL[code] }}" role="img" aria-label="{{ col.date.day }}/{{ col.date.month }} {{ LABEL[code] }}"></i>
+                    {% if col.kind == 'held' %}
+                    <i class="cs-dot {{ code or 'none' }}" title="{{ d }}: {{ LABEL[code] }}" role="img" aria-label="{{ d }} {{ LABEL[code] }}"></i>
+                    {% elif col.kind == 'noclass' %}
+                    <span class="cs-nomark" title="{{ d }}: ไม่มีเรียน" role="img" aria-label="{{ d }} ไม่มีเรียน">·</span>
+                    {% else %}
+                    <i class="cs-dot future" title="{{ d }}: ยังไม่ถึง" role="img" aria-label="{{ d }} ยังไม่ถึง"></i>
+                    {% endif %}
                 </td>
                 {% endfor %}
             </tr>
@@ -95,7 +104,7 @@
         </table>
     </div>
 </div>
-<p class="cs-note">นับ "เข้าเรียน" จากคาบที่ปิดแล้วเท่านั้น: (มา + สาย + ลา) ÷ คาบที่มีผล · กดวันที่บนหัวตารางเพื่อเปิดคาบนั้นและแก้สถานะ</p>
+<p class="cs-note">% เข้าเรียน = (มา + สาย + ลา) ÷ คาบที่มีผล · เตือนสีแดงเมื่อถึงจุดที่เข้าครบทุกคาบที่เหลือก็ยังไม่ถึง {{ min_pct }}% · กดวันที่บนหัวตารางเพื่อเปิดคาบนั้นและแก้สถานะ</p>
 {% endif %}
 {% endif %}
 
@@ -114,11 +123,14 @@
 .cs-legend li { display:flex; align-items:center; gap:6px; }
 
 .cs-dot { display:inline-block; width:12px; height:12px; border-radius:50%; vertical-align:middle; }
-.cs-dot.present { background:#22A05B; }
+.cs-dot.present { background:var(--sc-ok); }
 .cs-dot.late    { background:var(--sc-late-solid); }
-.cs-dot.absent  { background:#D93636; }
+.cs-dot.absent  { background:var(--sc-err); }
 .cs-dot.excused { background:var(--sc-primary); }
 .cs-dot.none    { background:transparent; box-shadow: inset 0 0 0 1.5px var(--sc-line-strong); }
+/* Dates with nothing to show are played down so the real results stand out. */
+.cs-dot.future  { width:5px; height:5px; background:var(--sc-line-strong); }
+.cs-nomark      { color:var(--sc-text-3); opacity:.45; font-weight:700; line-height:1; }
 
 .cs-table th, .cs-table td { padding:8px 6px; white-space:nowrap; }
 .cs-table .cs-name { position:sticky; left:0; z-index:1; background:var(--sc-surface); text-align:left;
@@ -127,9 +139,13 @@
 .cs-table thead .cs-name { background:var(--sc-bg); font-size:12px; font-weight:600; color:var(--sc-text-3); }
 .cs-table tbody tr:hover .cs-name { background:var(--sc-bg); }
 .cs-id { font-variant-numeric:tabular-nums; color:var(--sc-text-3); font-size:12px; margin-right:4px; }
+.cs-retired { display:inline-block; margin-left:6px; font-size:11px; font-weight:500; padding:1px 7px; border-radius:999px;
+    color:var(--sc-text-3); background:var(--sc-bg); border:1px solid var(--sc-line); }
 .cs-date { text-align:center !important; font-variant-numeric:tabular-nums; min-width:44px; }
 .cs-date a { color:var(--sc-primary); text-decoration:none; }
 .cs-date a:hover { text-decoration:underline; }
+/* Future and no-class date headers: lighter and narrower than held ones. */
+.cs-h-future, .cs-h-noclass { color:var(--sc-text-3); font-weight:400; opacity:.55; min-width:30px; }
 .cs-cell { text-align:center; }
 .is-today { background:var(--sc-primary-lt); }
 .cs-num { text-align:right !important; font-variant-numeric:tabular-nums; padding-right:12px !important; }
@@ -152,5 +168,18 @@
 <script>
 document.querySelectorAll('[data-course-pick] select').forEach(sel =>
     sel.addEventListener('change', () => { location.href = sel.value; }));
+
+// On a wide screen, open with the most recent class in view so the column a teacher
+// wants is not behind a long scroll of earlier weeks. Skipped on phones, where the
+// leading columns (name and %) are what must stay visible; there the teacher swipes.
+(function () {
+    if (window.innerWidth < 640) return;
+    const cell = document.querySelector('[data-last-held]');
+    if (!cell) return;
+    const scroller = cell.closest('.scroll');
+    if (!scroller || scroller.scrollWidth <= scroller.clientWidth) return;
+    // Align the latest held column's right edge with the scroller's right edge.
+    scroller.scrollLeft += cell.getBoundingClientRect().right - scroller.getBoundingClientRect().right;
+})();
 </script>
 {% endblock %}

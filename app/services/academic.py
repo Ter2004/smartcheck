@@ -70,6 +70,23 @@ def label(user, majors_by_id):
     return " · ".join(parts)
 
 
+def profile(user):
+    """{'faculty', 'major', 'year'} full names for a student's own profile; None when unset."""
+    if not user or not (user.get("major_id") or user.get("year_level")):
+        return None
+    info = {"faculty": None, "major": None, "year": user.get("year_level")}
+    if user.get("major_id"):
+        res = (supabase_admin.table("majors").select("code, name, faculties(code, name)")
+               .eq("id", user["major_id"]).maybe_single().execute())
+        major = res.data if res else None
+        if major:
+            info["major"] = f"{major['name']} ({major['code']})"
+            fac = major.get("faculties")
+            if fac:
+                info["faculty"] = f"{fac['name']} ({fac['code']})"
+    return info
+
+
 def find_major(faculties, faculty_code, major_code):
     """majors.id for (faculty code, major code), matched without case; None if unknown."""
     fc, mc = (faculty_code or "").strip().lower(), (major_code or "").strip().lower()

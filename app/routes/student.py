@@ -185,7 +185,12 @@ def account():
     except EnrollmentStatusUnavailable:
         enrolled = None   # the page still opens; it says the status could not be read
     user = user_read.result() or {}
-    return render_template("student/account.html", user=user, enrolled=enrolled)
+    from app.services import academic
+    try:
+        study = academic.profile(user)   # faculty / major / year, read-only for students
+    except Exception:
+        study = None                     # the page still opens without it
+    return render_template("student/account.html", user=user, enrolled=enrolled, study=study)
 
 
 @student_bp.route("/today.json")

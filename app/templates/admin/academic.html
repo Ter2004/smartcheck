@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}คณะและสาขา — SmartCheck{% endblock %}
+
+{% block content %}
+{% set input_cls = "px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" %}
+{% set btn_cls = "text-sm font-medium px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white" %}
+<div class="mb-8">
+    <h1 class="text-xl font-semibold text-slate-900">คณะและสาขา</h1>
+    <p class="text-sm text-slate-500 mt-0.5">
+        {{ faculties|length }} คณะ · {{ faculties | map(attribute='majors') | map('length') | sum }} สาขา
+        · นักศึกษาที่ยังไม่ได้ระบุสาขา {{ unassigned }} คน
+    </p>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <!-- Faculties with their majors -->
+    <div class="lg:col-span-2 space-y-4">
+    {% for f in faculties %}
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center gap-3">
+                <span class="font-mono text-xs font-semibold bg-indigo-50 text-indigo-700 px-2 py-1 rounded-md">{{ f.code }}</span>
+                <h2 class="text-sm font-semibold text-slate-800 flex-1">{{ f.name }}</h2>
+                <details class="text-xs">
+                    <summary class="cursor-pointer text-indigo-600">แก้ไขคณะ</summary>
+                    <div class="mt-2 flex flex-wrap items-center gap-2">
+                        <form method="POST" action="{{ url_for('admin.faculty_edit', faculty_id=f.id) }}" class="flex flex-wrap gap-2">
+                            <input name="code" value="{{ f.code }}" aria-label="รหัสคณะ" required class="{{ input_cls }} w-24">
+                            <input name="name" value="{{ f.name }}" aria-label="ชื่อคณะ" required class="{{ input_cls }} w-64">
+                            <button type="submit" class="{{ btn_cls }}">บันทึก</button>
+                        </form>
+                        {% if not f.majors %}
+                        <form method="POST" action="{{ url_for('admin.faculty_delete', faculty_id=f.id) }}"
+                              data-name="{{ f.code }}" onsubmit="return confirm('ลบคณะ ' + this.dataset.name + '?')">
+                            <button type="submit" class="text-xs text-rose-600 border border-rose-200 px-3 py-2 rounded-lg">ลบคณะ</button>
+                        </form>
+                        {% endif %}
+                    </div>
+                </details>
+            </div>
+            <table class="w-full">
+                <tbody class="divide-y divide-slate-100">
+                {% for m in f.majors %}
+                    <tr>
+                        <td class="px-5 py-3 w-28"><span class="font-mono text-xs text-slate-600">{{ m.code }}</span></td>
+                        <td class="px-4 py-3 text-sm text-slate-800">{{ m.name }}</td>
+                        <td class="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">{{ counts.get(m.id, 0) }} คน</td>
+                        <td class="px-4 py-3 text-right">
+                            <details class="text-xs inline-block text-left">
+                                <summary class="cursor-pointer text-indigo-600">แก้ไข</summary>
+                                <div class="mt-2 flex flex-wrap items-center gap-2">
+                                    <form method="POST" action="{{ url_for('admin.major_edit', major_id=m.id) }}" class="flex flex-wrap gap-2">
+                                        <input name="code" value="{{ m.code }}" aria-label="รหัสสาขา" required class="{{ input_cls }} w-24">
+                                        <input name="name" value="{{ m.name }}" aria-label="ชื่อสาขา" required class="{{ input_cls }} w-56">
+                                        <button type="submit" class="{{ btn_cls }}">บันทึก</button>
+                                    </form>
+                                    <form method="POST" action="{{ url_for('admin.major_delete', major_id=m.id) }}"
+                                          data-name="{{ m.code }}" data-count="{{ counts.get(m.id, 0) }}"
+                                          onsubmit="return confirm('ลบสาขา ' + this.dataset.name + '?' + (this.dataset.count !== '0' ? '\nนักศึกษา ' + this.dataset.count + ' คนจะกลับเป็น ยังไม่ได้ระบุสาขา' : ''))">
+                                        <button type="submit" class="text-xs text-rose-600 border border-rose-200 px-3 py-2 rounded-lg">ลบ</button>
+                                    </form>
+                                </div>
+                            </details>
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr><td class="px-5 py-6 text-center text-sm text-slate-400">ยังไม่มีสาขา</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="bg-white rounded-xl border border-slate-200 p-10 text-center text-sm text-slate-400">ยังไม่มีคณะ</div>
+    {% endfor %}
+    </div>
+
+    <!-- Add forms + CSV -->
+    <div class="space-y-4">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <h2 class="text-sm font-semibold text-slate-800 mb-3">เพิ่มสาขา</h2>
+            <form method="POST" action="{{ url_for('admin.major_add') }}" class="space-y-2">
+                <select name="faculty_id" required aria-label="คณะ" class="{{ input_cls }} w-full">
+                    <option value="">— เลือกคณะ —</option>
+                    {% for f in faculties %}<option value="{{ f.id }}">{{ f.code }} — {{ f.name }}</option>{% endfor %}
+                </select>
+                <input name="code" placeholder="รหัส เช่น COMP" required class="{{ input_cls }} w-full">
+                <input name="name" placeholder="ชื่อสาขา" required class="{{ input_cls }} w-full">
+                <button type="submit" class="{{ btn_cls }} w-full">เพิ่มสาขา</button>
+            </form>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <h2 class="text-sm font-semibold text-slate-800 mb-3">เพิ่มคณะ</h2>
+            <form method="POST" action="{{ url_for('admin.faculty_add') }}" class="space-y-2">
+                <input name="code" placeholder="รหัส เช่น CoC" required class="{{ input_cls }} w-full">
+                <input name="name" placeholder="ชื่อคณะ" required class="{{ input_cls }} w-full">
+                <button type="submit" class="{{ btn_cls }} w-full">เพิ่มคณะ</button>
+            </form>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <h2 class="text-sm font-semibold text-slate-800 mb-1">ระบุคณะ/สาขา/ชั้นปี จาก CSV</h2>
+            <p class="text-xs text-slate-500 mb-3">สำหรับนักศึกษาที่มีบัญชีอยู่แล้ว จับคู่ด้วย student_id ช่องที่ว่างจะไม่ไปลบข้อมูลเดิม</p>
+            <pre class="bg-slate-50 rounded-lg px-3 py-2 font-mono text-xs text-slate-600 mb-3 overflow-x-auto">student_id,faculty,major,year_level
+001,CoC,COMP,3
+002,FIS,LC-CN,1</pre>
+            <form method="POST" action="{{ url_for('admin.academic_import') }}" enctype="multipart/form-data" class="space-y-2">
+                <input type="file" name="csv_file" accept=".csv" required class="text-xs w-full">
+                <button type="submit" class="{{ btn_cls }} w-full">นำเข้า</button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

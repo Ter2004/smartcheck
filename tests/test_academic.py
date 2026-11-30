@@ -73,5 +73,37 @@ class UpdateTests(unittest.TestCase):
         self.assertIsNone(self.parse(year_level="9")[0])
 
 
+CATALOG = [
+    {"id": "f-coc", "code": "CoC", "majors": [{"id": "m-comp", "code": "COMP"}, {"id": "m-de", "code": "DE"}]},
+    {"id": "f-fis", "code": "FIS", "majors": [{"id": "m-lccn", "code": "LC-CN"}]},
+]
+
+
+class CsvFieldTests(unittest.TestCase):
+    def test_codes_match_without_case(self):
+        self.assertEqual(academic.csv_fields({"faculty": "coc", "major": "comp", "year_level": "3"}, CATALOG),
+                         ({"major_id": "m-comp", "year_level": 3}, None))
+
+    def test_blank_columns_are_left_out(self):
+        self.assertEqual(academic.csv_fields({"faculty": "", "major": "", "year_level": ""}, CATALOG), ({}, None))
+        self.assertEqual(academic.csv_fields({}, CATALOG), ({}, None))
+
+    def test_major_needs_its_faculty(self):
+        self.assertIsNone(academic.csv_fields({"major": "COMP"}, CATALOG)[0])
+
+    def test_major_in_another_faculty_is_rejected(self):
+        fields, error = academic.csv_fields({"faculty": "FIS", "major": "COMP"}, CATALOG)
+        self.assertIsNone(fields)
+        self.assertIn("COMP", error)
+
+    def test_bad_year_rejected(self):
+        self.assertIsNone(academic.csv_fields({"year_level": "9"}, CATALOG)[0])
+
+    def test_code_name_form(self):
+        self.assertEqual(academic.parse_code_name({"code": " SE ", "name": "Software"}), ("SE", "Software", None))
+        self.assertIsNotNone(academic.parse_code_name({"code": "S E", "name": "x"})[2])
+        self.assertIsNotNone(academic.parse_code_name({"code": "", "name": "x"})[2])
+
+
 if __name__ == "__main__":
     unittest.main()

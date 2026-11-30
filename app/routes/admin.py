@@ -134,6 +134,158 @@ def user_academic_update(user_id):
     return redirect(back)
 
 
+# ─── Faculties and majors ─────────────────────────────────────
+
+@admin_bp.route("/academic")
+@login_required
+@role_required("admin")
+def academic_page():
+    from app.services import academic
+    faculties, _ = academic.catalog()
+    students = (supabase_admin.table("users").select("major_id")
+                .eq("role", "student").execute().data or [])
+    counts = {}
+    for s in students:
+        if s.get("major_id"):
+            counts[s["major_id"]] = counts.get(s["major_id"], 0) + 1
+    return render_template("admin/academic.html", faculties=faculties, counts=counts,
+                           unassigned=sum(1 for s in students if not s.get("major_id")))
+
+
+def _academic_write(action, done_message):
+    """Run one faculty/major write; flash the result and return to the page."""
+    try:
+        action()
+        flash(done_message, "success")
+    except Exception as e:
+        text = str(e)
+        if "23505" in text or "duplicate" in text.lower():
+            flash("รหัสนี้มีอยู่แล้ว", "danger")
+        elif "23503" in text or "foreign key" in text.lower():
+            flash("ลบคณะไม่ได้ เพราะยังมีสาขาอยู่ — ลบสาขาก่อน", "danger")
+        else:
+            flash(f"บันทึกไม่สำเร็จ: {_friendly_error(e)}", "danger")
+    return redirect(url_for("admin.academic_page"))
+
+
+@admin_bp.route("/academic/faculties/add", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect_form
+def faculty_add():
+    from app.services import academic
+    code, name, error = academic.parse_code_name(request.form)
+    if error:
+        flash(error, "danger")
+        return redirect(url_for("admin.academic_page"))
+    return _academic_write(lambda: supabase_admin.table("faculties").insert(
+        {"code": code, "name": name}).execute(), f"เพิ่มคณะ {code} แล้ว")
+
+
+@admin_bp.route("/academic/faculties/<faculty_id>/edit", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect_form
+def faculty_edit(faculty_id):
+    from app.services import academic
+    code, name, error = academic.parse_code_name(request.form)
+    if error:
+        flash(error, "danger")
+        return redirect(url_for("admin.academic_page"))
+    return _academic_write(lambda: supabase_admin.table("faculties").update(
+        {"code": code, "name": name}).eq("id", faculty_id).execute(), f"แก้คณะ {code} แล้ว")
+
+
+@admin_bp.route("/academic/faculties/<faculty_id>/delete", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect_form
+def faculty_delete(faculty_id):
+    return _academic_write(lambda: supabase_admin.table("faculties").delete()
+                           .eq("id", faculty_id).execute(), "ลบคณะแล้ว")
+
+
+@admin_bp.route("/academic/majors/add", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect_form
+def major_add():
+    from app.services import academic
+    code, name, error = academic.parse_code_name(request.form)
+    faculty_id = request.form.get("faculty_id", "")
+    if error or not faculty_id:
+        flash(error or "กรุณาเลือกคณะ", "danger")
+        return redirect(url_for("admin.academic_page"))
+    return _academic_write(lambda: supabase_admin.table("majors").insert(
+        {"faculty_id": faculty_id, "code": code, "name": name}).execute(), f"เพิ่มสาขา {code} แล้ว")
+
+
+@admin_bp.route("/academic/majors/<major_id>/edit", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect_form
+def major_edit(major_id):
+    from app.services import academic
+    code, name, error = academic.parse_code_name(request.form)
+    if error:
+        flash(error, "danger")
+        return redirect(url_for("admin.academic_page"))
+    return _academic_write(lambda: supabase_admin.table("majors").update(
+        {"code": code, "name": name}).eq("id", major_id).execute(), f"แก้สาขา {code} แล้ว")
+
+
+@admin_bp.route("/academic/majors/<major_id>/delete", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect_form
+def major_delete(major_id):
+    # Students in this major go back to "no major" (on delete set null).
+    return _academic_write(lambda: supabase_admin.table("majors").delete()
+                           .eq("id", major_id).execute(), "ลบสาขาแล้ว")
+
+
+@admin_bp.route("/academic/import", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect_form
+def academic_import():
+    """Set faculty/major/year of existing students from a CSV keyed by student_id."""
+    from app.services import academic
+    file = request.files.get("csv_file")
+    if not file or not file.filename.lower().endswith(".csv"):
+        flash("กรุณาอัปโหลดไฟล์ .csv", "danger")
+        return redirect(url_for("admin.academic_page"))
+    faculties, _ = academic.catalog()
+    reader = csv.DictReader(io.StringIO(file.stream.read().decode("utf-8-sig")))
+    updated, errors = 0, []
+    for i, row in enumerate(reader, start=2):
+        sid = (row.get("student_id") or "").strip()
+        if not sid:
+            errors.append(f"แถว {i}: ไม่มี student_id")
+            continue
+        fields, error = academic.csv_fields(row, faculties)
+        if error:
+            errors.append(f"แถว {i} ({sid}): {error}")
+            continue
+        if not fields:
+            continue
+        try:
+            rows = (supabase_admin.table("users").update(fields)
+                    .eq("student_id", sid).eq("role", "student").execute().data or [])
+            if rows:
+                updated += 1
+            else:
+                errors.append(f"แถว {i}: ไม่พบนักศึกษารหัส {sid}")
+        except Exception as e:
+            errors.append(f"แถว {i} ({sid}): {_friendly_error(e)}")
+    flash(f"อัปเดตนักศึกษา {updated} คน", "success" if updated else "warning")
+    for err in errors[:20]:
+        flash(err, "danger")
+    if len(errors) > 20:
+        flash(f"…และอีก {len(errors) - 20} แถวที่มีปัญหา", "danger")
+    return redirect(url_for("admin.academic_page"))
+
+
 # ─── CSV Import ───────────────────────────────────────────────
 
 @admin_bp.route("/import-csv", methods=["GET", "POST"])
@@ -155,12 +307,14 @@ def import_csv():
 
     stream = io.StringIO(file.stream.read().decode("utf-8-sig"))
     reader = csv.DictReader(stream)
+    from app.services import academic
+    faculties, _ = academic.catalog()
 
     for i, row in enumerate(reader, start=2):
-        email = row.get("email", "").strip()
-        full_name = row.get("full_name", "").strip()
-        role = row.get("role", "student").strip().lower()
-        student_id = row.get("student_id", "").strip() or None
+        email = (row.get("email") or "").strip()
+        full_name = (row.get("full_name") or "").strip()
+        role = (row.get("role") or "student").strip().lower()
+        student_id = (row.get("student_id") or "").strip() or None
 
         if not email or not full_name:
             error_rows.append(f"แถว {i}: email หรือ full_name ว่าง")
@@ -168,6 +322,15 @@ def import_csv():
 
         if role not in ("student", "teacher"):
             role = "student"
+
+        # Optional faculty / major / year_level columns (students only); checked
+        # before the account is created so a bad row creates nothing.
+        academic_fields = {}
+        if role == "student":
+            academic_fields, error = academic.csv_fields(row, faculties)
+            if error:
+                error_rows.append(f"แถว {i} ({email}): {error}")
+                continue
 
         temp_password = secrets.token_urlsafe(12)
 
@@ -186,6 +349,7 @@ def import_csv():
                 "role":                 role,
                 "student_id":           student_id,
                 "must_change_password": True,   # A6: force change on first login
+                **academic_fields,
             }).execute()
 
             if role == "student":

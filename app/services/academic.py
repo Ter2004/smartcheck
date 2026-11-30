@@ -70,6 +70,52 @@ def label(user, majors_by_id):
     return " · ".join(parts)
 
 
+def find_major(faculties, faculty_code, major_code):
+    """majors.id for (faculty code, major code), matched without case; None if unknown."""
+    fc, mc = (faculty_code or "").strip().lower(), (major_code or "").strip().lower()
+    for f in faculties:
+        if f["code"].lower() == fc:
+            for m in f["majors"]:
+                if m["code"].lower() == mc:
+                    return m["id"]
+    return None
+
+
+def csv_fields(row, faculties):
+    """(fields, error) from a CSV row's optional faculty, major and year_level columns.
+
+    Blank columns are left out of fields (they do not clear existing data). A major
+    needs its faculty, because major codes repeat across faculties.
+    """
+    fields = {}
+    fac = (row.get("faculty") or "").strip()
+    maj = (row.get("major") or "").strip()
+    year = (row.get("year_level") or "").strip()
+    if maj or fac:
+        if not (maj and fac):
+            return None, "ต้องใส่ทั้ง faculty และ major"
+        major_id = find_major(faculties, fac, maj)
+        if not major_id:
+            return None, f"ไม่พบสาขา {maj} ในคณะ {fac}"
+        fields["major_id"] = major_id
+    if year:
+        if not (year.isdigit() and int(year) in YEARS):
+            return None, "year_level ต้องเป็น 1–8"
+        fields["year_level"] = int(year)
+    return fields, None
+
+
+def parse_code_name(form):
+    """(code, name, error) for the faculty / major forms."""
+    code = (form.get("code") or "").strip()
+    name = (form.get("name") or "").strip()
+    if not code or not name:
+        return None, None, "กรุณาใส่ทั้งรหัสและชื่อ"
+    if len(code) > 20 or " " in code:
+        return None, None, "รหัสต้องไม่มีช่องว่าง และยาวไม่เกิน 20 ตัว"
+    return code, name, None
+
+
 def parse_update(form, majors_by_id):
     """(fields, error) for an admin edit: major_id and year_level, either may be blank."""
     major_id = form.get("major_id", "").strip() or None

@@ -1,9 +1,12 @@
 // SmartCheck broadcast board: advertises a signed rolling code and accepts no
 // connections, so any number of phones can read it at the same time.
 //
-// Advertisement (non-connectable, legacy, 30 of 31 bytes):
+// Advertisement (scannable but non-connectable, legacy, 30 of 31 bytes):
 //   Flags (3) | Manufacturer Specific Data (4 + 23):
 //     company ID 0xFFFF (testing) | payload
+// Scan response: the name "SmartCheck <ROOM_ID>", so a scanner app such as
+// nRF Connect shows which board is which. It is only sent to a phone that asks
+// (active scan); the check-in app reads the advertisement and ignores the name.
 // Payload (23 bytes):
 //   "SC" | version 0x01 | board id (8 bytes, ble_room_code padded with 0x00)
 //   | counter (4 bytes, big-endian)
@@ -130,7 +133,8 @@ void advertise(uint32_t counter) {
 
   advertising->stop();
   advertising->setAdvertisementData(data);
-  advertising->setAdvertisementType(ADV_TYPE_NONCONN_IND);
+  // SCAN_IND: answers scan requests with the name, still accepts no connections.
+  advertising->setAdvertisementType(ADV_TYPE_SCAN_IND);
   advertising->setMinInterval(0xA0);  // 100 ms (units of 0.625 ms)
   advertising->setMaxInterval(0xA0);
   advertising->start();
@@ -173,7 +177,13 @@ void setup() {
 
   BLEDevice::init(DEVICE_NAME);
   advertising = BLEDevice::getAdvertising();
-  Serial.printf("board=%s step=%lums non-connectable\n", ROOM_ID, (unsigned long)COUNTER_STEP_MS);
+  // Name for scanner apps, sent in the scan response (the advertisement is full).
+  BLEAdvertisementData scanResponse;
+  scanResponse.setName(String("SmartCheck ") + ROOM_ID);  // at most 19 of 31 bytes
+  advertising->setScanResponseData(scanResponse);
+  advertising->setScanResponse(true);
+  Serial.printf("board=%s step=%lums non-connectable, name \"SmartCheck %s\"\n",
+                ROOM_ID, (unsigned long)COUNTER_STEP_MS, ROOM_ID);
 }
 
 void loop() {

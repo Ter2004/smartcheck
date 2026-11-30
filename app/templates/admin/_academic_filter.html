@@ -32,7 +32,8 @@
             {% endfor %}
         </select>
     </div>
-    <button type="submit" class="min-h-[40px] text-sm font-medium px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white">กรอง</button>
+    {# Choosing a value filters at once (script below); the button stays only without JavaScript. #}
+    <noscript><button type="submit" class="min-h-[40px] text-sm font-medium px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white">กรอง</button></noscript>
     {% if flt.faculty or flt.major or flt.year %}
     <a href="{{ filter_action }}{% if keep and keep.role %}?role={{ keep.role }}{% endif %}"
        class="min-h-[40px] inline-flex items-center text-sm px-3 text-slate-500 hover:text-slate-800">ล้างตัวกรอง</a>
@@ -52,5 +53,10 @@ document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('[
     };
     fac.addEventListener('change', sync);
     sync();
+}));
+// The filter bar applies itself as soon as a faculty, major or year is chosen.
+// (sync runs first on a faculty change, so a major from another faculty is cleared.)
+document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('[data-academic-filter]').forEach(form => {
+    form.querySelectorAll('select').forEach(sel => sel.addEventListener('change', () => form.submit()));
 }));
 </script>

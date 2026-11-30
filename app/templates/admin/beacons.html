@@ -16,7 +16,7 @@
 
 <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
     <div class="overflow-x-auto">
-        <table class="w-full">
+        <table class="w-full sc-mtable">
             <thead>
                 <tr class="bg-slate-50 border-b border-slate-200">
                     <th class="text-left text-xs font-medium text-slate-500 px-5 py-3">ห้อง</th>
@@ -34,16 +34,16 @@
                     <td class="px-5 py-3.5">
                         <span class="text-sm font-medium text-slate-800">{{ b.room_name }}</span>
                     </td>
-                    <td class="px-4 py-3.5 max-w-[200px]">
+                    <td data-label="UUID" class="px-4 py-3.5 max-w-[200px]">
                         <span class="font-mono text-xs text-slate-500 truncate block">{{ b.uuid }}</span>
                     </td>
-                    <td class="px-4 py-3.5">
+                    <td data-label="Major / Minor" class="px-4 py-3.5">
                         <span class="font-mono text-sm text-slate-700">{{ b.major }} / {{ b.minor }}</span>
                     </td>
-                    <td class="px-4 py-3.5">
+                    <td data-label="BLE Room Code" class="px-4 py-3.5">
                         <span class="font-mono text-xs text-slate-500">{{ b.ble_room_code or '—' }}</span>
                     </td>
-                    <td class="px-4 py-3.5">
+                    <td data-label="BLE Secret" class="px-4 py-3.5">
                         <div class="flex items-center gap-2">
                             {% if b.has_ble_secret %}
                             <span class="whitespace-nowrap text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">ตั้งแล้ว</span>
@@ -59,7 +59,7 @@
                             </form>
                         </div>
                     </td>
-                    <td class="px-4 py-3.5">
+                    <td data-label="สถานะ" class="px-4 py-3.5">
                         {% if b.is_active %}
                         <span class="whitespace-nowrap inline-flex items-center gap-1 text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
                             <span class="w-1.5 h-1.5 bg-emerald-500 rounded-full"></span>เปิดใช้งาน

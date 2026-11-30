@@ -27,7 +27,7 @@
 
 <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" data-filter-results>
     <div class="overflow-x-auto">
-        <table class="w-full">
+        <table class="w-full sc-mtable">
             <thead>
                 <tr class="bg-slate-50 border-b border-slate-200">
                     <th class="text-left text-xs font-medium text-slate-500 whitespace-nowrap px-5 py-3">นักศึกษา</th>
@@ -57,13 +57,13 @@
                                 {% if r.users and r.users.email %}<span class="block text-xs text-slate-400 truncate">{{ r.users.email }}</span>{% endif %}</span>
                         </div>
                     </td>
-                    <td class="px-4 py-3.5 hidden sm:table-cell">
+                    <td data-label="รหัส" class="px-4 py-3.5 hidden sm:table-cell">
                         <span class="font-mono text-xs text-slate-500">{{ r.users.student_id if r.users else '—' }}</span>
                     </td>
-                    <td class="px-4 py-3.5 hidden sm:table-cell">
+                    <td data-label="คณะ · สาขา · ปี" class="px-4 py-3.5 hidden sm:table-cell">
                         <span class="whitespace-nowrap text-xs {% if r.academic %}text-slate-600{% else %}text-slate-300{% endif %}">{{ r.academic or '—' }}</span>
                     </td>
-                    <td class="px-4 py-3.5">
+                    <td data-label="ใบหน้า" class="px-4 py-3.5">
                         {% if r.v2_current %}
                         <span class="inline-flex items-center gap-1 text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
                             <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>ลงทะเบียนแล้ว
@@ -74,7 +74,7 @@
                         <span class="text-xs text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">ยังไม่ได้ลง</span>
                         {% endif %}
                     </td>
-                    <td class="px-4 py-3.5 hidden sm:table-cell">
+                    <td data-label="PDPA Consent" class="px-4 py-3.5 hidden sm:table-cell">
                         {% set cl = consent_map.get(r.user_id) %}
                         {% if cl and cl.consent_given %}
                         <div class="flex flex-col gap-0.5">
@@ -87,7 +87,7 @@
                         <span class="text-xs text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">ยังไม่มีบันทึก</span>
                         {% endif %}
                     </td>
-                    <td class="px-4 py-3.5 hidden lg:table-cell">
+                    <td data-label="ลงทะเบียนเมื่อ" class="px-4 py-3.5 hidden lg:table-cell">
                         {% set when = (r.v2.completed_at if r.v2 and r.v2.completed_at else r.enrolled_at) %}
                         <span class="text-xs text-slate-500 whitespace-nowrap tabular-nums">{{ when | thai_date }}</span>
                     </td>

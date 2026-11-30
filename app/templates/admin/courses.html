@@ -164,6 +164,10 @@
 .fac-tabs [role="tab"]:hover { color:var(--sc-text); background:var(--sc-hover); }
 .fac-tabs [role="tab"][aria-selected="true"] { color:#fff; background:var(--sc-primary); border-color:var(--sc-primary); }
 .fac-body { background:var(--sc-primary-lt); border:1px solid var(--sc-primary-line); box-shadow: inset 0 2px 0 var(--sc-primary); border-radius:0 1rem 1rem 1rem; padding:1.25rem; }
+@media (max-width: 639px) {   /* phone: every faculty tab fits in one row */
+    .fac-tabs { padding-left:0; gap:.2rem; }
+    .fac-tabs [role="tab"] { flex:1 1 0; min-width:0; padding:.55rem .3rem; font-size:.85rem; text-align:center; }
+    .fac-body { padding:1rem .75rem; border-radius:0 0 1rem 1rem; } }
 .major-chips { display:flex; flex-wrap:wrap; gap:.5rem; margin-bottom:1.25rem; }
 .major-chips [role="tab"] { padding:.45rem 1.1rem; font-size:.85rem; font-weight:600; border-radius:999px;
     color:var(--sc-text-2); background:var(--sc-surface); border:1px solid var(--sc-line-strong); }

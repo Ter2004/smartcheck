@@ -8,7 +8,12 @@ class LiveCountTests(unittest.TestCase):
     def test_counts_checked_late_and_rest(self):
         rows = [{"status": "present"}, {"status": "late"}, {"status": "manual"}, {"status": "absent"}]
         self.assertEqual(live_counts(rows, 6),
-                         {"total": 6, "checked": 3, "late": 1, "present": 2, "rest": 3})
+                         {"total": 6, "checked": 3, "late": 1, "excused": 0, "present": 2, "rest": 3})
+
+    def test_leave_is_neither_checked_nor_rest(self):
+        rows = [{"status": "present"}, {"status": "excused"}, {"status": "excused"}]
+        self.assertEqual(live_counts(rows, 5),
+                         {"total": 5, "checked": 1, "late": 0, "excused": 2, "present": 1, "rest": 2})
 
     def test_never_negative_when_rows_outnumber_the_roster(self):
         self.assertEqual(live_counts([{"status": "present"}] * 3, 2)["rest"], 0)

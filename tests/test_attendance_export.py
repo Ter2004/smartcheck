@@ -68,6 +68,7 @@ class TermAndStatusTests(unittest.TestCase):
             (past, None, None, ""),                       # no class that day
             (past, closed, {"status": "present"}, "ตรงเวลา"),
             (past, closed, {"status": "manual"}, "ตรงเวลา"),
+            (past, closed, {"status": "excused"}, "ลา"),
             (past, closed, {"status": "late"}, "Late"),
             (past, closed, {"status": "absent"}, "ไม่มา"),
             (past, closed, None, "ไม่มา"),                # closed without check-in
@@ -114,10 +115,10 @@ class CollectAndWorkbookTests(unittest.TestCase):
         self.assertEqual((name.value, name.data_type), ("=HYPERLINK(\"http://x\")", "s"))
         self.assertEqual(ws["C5"].value, "Late")
         (validation,) = ws.data_validations.dataValidation
-        self.assertEqual(validation.formula1, '"ตรงเวลา,Late,ไม่มา"')
+        self.assertEqual(validation.formula1, '"ตรงเวลา,Late,ไม่มา,ลา"')
         self.assertEqual(str(validation.sqref), "C5:R6")
         rules = [r.formula for rng in ws.conditional_formatting for r in rng.rules]
-        self.assertEqual(rules, [['"ตรงเวลา"'], ['"Late"'], ['"ไม่มา"']])
+        self.assertEqual(rules, [['"ตรงเวลา"'], ['"Late"'], ['"ไม่มา"'], ['"ลา"']])
 
 
 class ExportRouteTests(unittest.TestCase):

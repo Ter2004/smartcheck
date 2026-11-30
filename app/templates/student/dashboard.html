@@ -1,4 +1,10 @@
 {% extends "base.html" %}
+{# The student's result for a class: leave and absence (set by the teacher) have no check-in time. #}
+{% macro att_badge(a, late_word) -%}
+{% if a.status == 'excused' %}<span class="sc-badge excused">ลา</span>
+{%- elif a.status == 'absent' %}<span class="sc-badge err">ขาดเรียน</span>
+{%- else %}<span class="sc-badge" data-state="{{ 'late' if a.status == 'late' else 'boarded' }}">{{ late_word if a.status == 'late' else 'มาเรียน' }} {{ a.check_in_at | thai_time('%H:%M') }}</span>{% endif %}
+{%- endmacro %}
 {% block title %}หน้าหลัก — SmartCheck{% endblock %}
 
 {% block content %}
@@ -35,7 +41,7 @@
         <span class="sc-badge live" data-band data-state="{{ 'late' if hero.late_now else 'boarding' }}" data-until="{{ hero.on_time_until or '' }}"><span data-band-label>{{ 'ตอนนี้นับสาย' if hero.late_now else 'เปิดอยู่' }}</span></span>
         {% elif hero.state == 'boarded' %}
         <span class="sc-eyebrow muted">คาบล่าสุด</span>
-        <span class="sc-badge" data-state="{{ 'late' if a.status == 'late' else 'boarded' }}">{{ 'มาสาย' if a.status == 'late' else 'มาเรียน' }} {{ a.check_in_at | thai_time('%H:%M') }}</span>
+        {{ att_badge(a, 'มาสาย') }}
         {% elif hero.state == 'closed' %}
         <span class="sc-eyebrow muted">คาบล่าสุด</span>
         <span class="sc-badge err">ไม่ได้เช็คชื่อ</span>
@@ -81,7 +87,7 @@
 <{{ 'a' if clickable else 'div' }} class="sc-card"{% if clickable %} href="{{ url_for('student.checkin', session_id=row.id) }}"{% endif %}>
     <div class="sc-top">
         <span class="sc-eyebrow">{{ row.code }}</span>
-        {% if row.state == 'boarded' %}<span class="sc-badge" data-state="{{ 'late' if a.status == 'late' else 'boarded' }}">{{ 'สาย' if a.status == 'late' else 'มาเรียน' }} {{ a.check_in_at | thai_time('%H:%M') }}</span>
+        {% if row.state == 'boarded' %}{{ att_badge(a, 'สาย') }}
         {% elif row.state == 'boarding' %}<span class="sc-badge open">เปิดอยู่</span>
         {% elif row.state == 'closed' %}<span class="sc-badge">ปิดแล้ว</span>
         {% else %}<span class="sc-badge">รอเปิด</span>{% endif %}

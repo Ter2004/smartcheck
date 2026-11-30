@@ -273,6 +273,7 @@ a.sc-card:active { background: var(--sc-primary-lt); }
 .sc-badge[data-state="boarding"], .sc-badge.open { background: var(--sc-primary-lt); color: var(--sc-primary-h); }
 .sc-badge[data-state="boarded"], .sc-badge.ok { background: var(--sc-ok-bg); color: var(--sc-ok); }
 .sc-badge[data-state="late"], .sc-badge.late { background: var(--sc-late-bg); color: var(--sc-late); }
+.sc-badge[data-state="excused"], .sc-badge.excused { background: var(--sc-primary-lt2); color: var(--sc-primary-c); }
 .sc-badge[data-state="closing"], .sc-badge.err { background: var(--sc-err-bg); color: var(--sc-err); }
 
 .sc-banner { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; border-radius: var(--sc-radius);

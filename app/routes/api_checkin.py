@@ -403,7 +403,8 @@ def _record_attendance(sess, session_id, student_id, score, antispoof_pass, live
     if dup and dup.data:
         reject("already_checked")
         prior = dup.data[0].get("status")
-        prior_label = {"present": "มาเรียน", "late": "มาสาย"}.get(prior, prior)
+        prior_label = {"present": "มาเรียน", "late": "มาสาย", "manual": "อาจารย์เช็คชื่อให้",
+                       "absent": "อาจารย์บันทึกว่าขาด", "excused": "ลา"}.get(prior, prior)
         return jsonify({"ok": False, "already_checked": True, "status": prior,
                         "error": f"เช็คชื่อคาบนี้ไว้แล้ว ({prior_label})"}), 400
 

@@ -31,6 +31,8 @@
             <span class="sc-badge ok">มาเรียน</span><b id="livePresent">{{ counts.present }}</b></button>
         <button type="button" class="sc-stat live-filter" data-filter="late" aria-pressed="false">
             <span class="sc-badge late">มาสาย</span><b id="liveLate">{{ counts.late }}</b></button>
+        <button type="button" class="sc-stat live-filter" data-filter="excused" aria-pressed="false">
+            <span class="sc-badge excused">ลา</span><b id="liveExcused">{{ counts.excused }}</b></button>
         <button type="button" class="sc-stat live-filter" data-filter="rest" aria-pressed="false">
             <span class="sc-badge{{ ' err' if not is_open }}" id="liveRestBadge"><span id="liveRestLabel">{{ 'ยังไม่เช็ค' if is_open else 'ขาด' }}</span></span><b id="liveRest">{{ counts.rest }}</b></button>
     </div>
@@ -66,6 +68,7 @@
             <option value="present">มาเรียน</option>
             <option value="late">มาสาย</option>
             <option value="absent">ขาดเรียน</option>
+            <option value="excused">ลา</option>
             <option value="manual">แก้โดยอาจารย์</option>
         </select>
         <input id="bulkReason" type="text" placeholder="เหตุผล (ถ้ามี)" class="sc-input flex-1" style="min-width:160px">
@@ -115,6 +118,7 @@
                             {% elif a.status == 'late' %}<span class="sc-badge late">มาสาย</span>
                             {% elif a.status == 'manual' %}<span class="sc-badge">แก้โดยอาจารย์</span>
                             {% elif a.status == 'absent' %}<span class="sc-badge err">ขาดเรียน</span>
+                            {% elif a.status == 'excused' %}<span class="sc-badge excused">ลา</span>
                             {% else %}<span class="sc-badge">{{ a.status }}</span>{% endif %}
                         {% elif is_open %}<span class="sc-badge">ยังไม่เช็ค</span>
                         {% else %}<span class="sc-badge err">ขาด</span>{% endif %}
@@ -157,6 +161,7 @@
                     <option value="present">มาเรียน</option>
                     <option value="late">มาสาย</option>
                     <option value="absent">ขาดเรียน</option>
+                    <option value="excused">ลา (นับเป็นมาเรียน)</option>
                     <option value="manual">แก้โดยอาจารย์ (อาจารย์เช็คชื่อให้)</option>
                 </select>
             </div>
@@ -217,7 +222,8 @@ let statusFilter = null;
 const FILTER_MATCH = {
     present: s => s === 'present' || s === 'manual',
     late:    s => s === 'late',
-    rest:    s => !['present', 'manual', 'late'].includes(s),
+    excused: s => s === 'excused',
+    rest:    s => !['present', 'manual', 'late', 'excused'].includes(s),
 };
 function applyFilters() {
     const q = (document.getElementById('searchInput')?.value || '').toLowerCase();
@@ -291,6 +297,7 @@ async function submitBulk() {
         late:    chip('late', 'มาสาย'),
         manual:  chip('', 'แก้โดยอาจารย์'),
         absent:  chip('err', 'ขาดเรียน'),
+        excused: chip('excused', 'ลา'),
     };
     const fmt = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
     const set = (id, v) => { const el = document.getElementById(id); if (el && el.textContent !== String(v)) el.textContent = v; };
@@ -317,7 +324,7 @@ async function submitBulk() {
             const data = await res.json();
             const c = data.counts;
             set('liveChecked', c.checked); set('livePresent', c.present);
-            set('liveLate', c.late); set('liveRest', c.rest);
+            set('liveLate', c.late); set('liveRest', c.rest); set('liveExcused', c.excused ?? 0);
             document.querySelectorAll('#attendBody tr[data-student]').forEach(tr => {
                 const row = data.rows[tr.dataset.student];
                 tr.dataset.status = row ? row.status : 'none';

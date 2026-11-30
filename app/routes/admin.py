@@ -698,7 +698,7 @@ def course_major_update(course_id):
         flash(f"ย้ายวิชา {course['code']} ไปสาขา {m['faculty']['code']} · {m['code']} แล้ว", "success")
     except Exception as e:
         flash(f"บันทึกไม่สำเร็จ: {_friendly_error(e)}", "danger")
-    return redirect(url_for("admin.courses") + f"#tab-{majors_by_id[major_id]['faculty_id']}")
+    return redirect(url_for("admin.courses") + f"#tab-{majors_by_id[major_id]['faculty_id']}.{major_id}")
 
 
 @admin_bp.route("/courses/add", methods=["POST"])
@@ -738,7 +738,7 @@ def course_add():
     except Exception as e:
         flash(f"เพิ่มวิชาไม่สำเร็จ: {_friendly_error(e)}", "danger")
 
-    return redirect(url_for("admin.courses") + f"#tab-{majors_by_id[major_id]['faculty_id']}")
+    return redirect(url_for("admin.courses") + f"#tab-{majors_by_id[major_id]['faculty_id']}.{major_id}")
 
 
 @admin_bp.route("/courses/<course_id>/add-section", methods=["POST"])

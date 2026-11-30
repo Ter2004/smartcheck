@@ -81,35 +81,40 @@
     </button>
 </div>
 
-<!-- Faculty tabs -->
-<div class="course-tabs bg-white border border-slate-200 rounded-xl mb-6" role="tablist" aria-label="คณะ">
-    <button type="button" role="tab" data-tab="all" aria-selected="true">ทั้งหมด <span class="course-tab-n">{{ total }}</span></button>
+<!-- Faculty tabs (folder style) -->
+<div class="fac-tabs" role="tablist" aria-label="คณะ">
     {% for f in faculties %}
-    <button type="button" role="tab" data-tab="{{ f.id }}" aria-selected="false" title="{{ f.name }}">{{ f.code }} <span class="course-tab-n">{{ f.course_count }}</span></button>
+    <button type="button" role="tab" data-tab="{{ f.id }}" aria-selected="false" title="{{ f.name }}">{{ f.code }} <span class="tab-n">{{ f.course_count }}</span></button>
     {% endfor %}
     {% if unassigned %}
-    <button type="button" role="tab" data-tab="none" aria-selected="false">ยังไม่ระบุสาขา <span class="course-tab-n">{{ unassigned|length }}</span></button>
+    <button type="button" role="tab" data-tab="none" aria-selected="false">ยังไม่ระบุสาขา <span class="tab-n">{{ unassigned|length }}</span></button>
     {% endif %}
 </div>
 
+<div class="fac-body mb-10">
 {% for f in faculties %}
-<section class="course-panel mb-10" data-panel="{{ f.id }}">
-    <h2 class="text-2xl font-semibold text-slate-900 mb-1">{{ f.name }}</h2>
-    <p class="text-sm text-slate-400 mb-5">{{ f.code }} · {{ f.majors|length }} สาขา · {{ f.course_count }} วิชา</p>
+<section class="course-panel" data-panel="{{ f.id }}" hidden>
+    <p class="text-sm text-slate-500 mb-3">{{ f.name }} · {{ f.majors|length }} สาขา · {{ f.course_count }} วิชา</p>
+    <!-- Major buttons -->
+    <div class="major-chips" role="tablist" aria-label="สาขา">
+        {% for m in f.majors %}
+        <button type="button" role="tab" data-major="{{ m.id }}" data-count="{{ m.course_groups|length }}" aria-selected="false" title="{{ m.name }}">
+            {{ m.code }} <span class="tab-n">{{ m.course_groups|length }}</span>
+        </button>
+        {% endfor %}
+    </div>
     {% for m in f.majors %}
-    <div class="mb-6">
+    <div class="major-pane" data-major-pane="{{ m.id }}" hidden>
         <div class="flex items-center justify-between mb-3">
-            <h3 class="text-sm font-semibold text-slate-700">
-                <span class="font-mono text-xs bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-md mr-1.5">{{ m.code }}</span>{{ m.name }}
-                <span class="text-xs font-normal text-slate-400 ml-1">{{ m.course_groups|length }} วิชา</span>
-            </h3>
+            <h3 class="text-sm font-semibold text-slate-700">{{ m.name }}
+                <span class="text-xs font-normal text-slate-400 ml-1">{{ m.course_groups|length }} วิชา</span></h3>
             <button type="button" onclick="openAddCourse('{{ m.id }}')"
-                    class="text-xs text-indigo-600 hover:text-indigo-800">+ เพิ่มวิชาในสาขานี้</button>
+                    class="text-xs font-medium text-indigo-600 hover:text-indigo-800">+ เพิ่มวิชาในสาขานี้</button>
         </div>
         {% if m.course_groups %}
         <div class="space-y-3">{% for g in m.course_groups %}{{ course_card(g) }}{% endfor %}</div>
         {% else %}
-        <p class="text-sm text-slate-400 bg-white border border-dashed border-slate-200 rounded-xl px-5 py-4">ยังไม่มีวิชาในสาขานี้</p>
+        <p class="text-sm text-slate-400 bg-white border border-dashed border-slate-300 rounded-xl px-5 py-6 text-center">ยังไม่มีวิชาในสาขานี้</p>
         {% endif %}
     </div>
     {% endfor %}
@@ -117,22 +122,28 @@
 {% endfor %}
 
 {% if unassigned %}
-<section class="course-panel mb-10" data-panel="none">
-    <h2 class="text-2xl font-semibold text-slate-900 mb-1">ยังไม่ระบุสาขา</h2>
-    <p class="text-sm text-slate-400 mb-5">กด "ย้ายสาขา" ที่วิชาเพื่อจัดเข้าสาขา</p>
+<section class="course-panel" data-panel="none" hidden>
+    <p class="text-sm text-slate-500 mb-4">กด "ย้ายสาขา" ที่วิชาเพื่อจัดเข้าสาขา</p>
     <div class="space-y-3">{% for g in unassigned %}{{ course_card(g) }}{% endfor %}</div>
 </section>
 {% endif %}
+</div>
 
 <style>
-.course-tabs { display:flex; overflow-x:auto; }
-.course-tabs [role="tab"] { flex:1 0 auto; min-width:7rem; padding:.9rem 1.25rem; font-size:.95rem; font-weight:600;
-    color:#64748b; border-bottom:3px solid transparent; border-right:1px solid #e2e8f0; background:none; white-space:nowrap; }
-.course-tabs [role="tab"]:last-child { border-right:none; }
-.course-tabs [role="tab"]:hover { color:#0B1D3A; }
-.course-tabs [role="tab"][aria-selected="true"] { color:#0B1D3A; border-bottom-color:#12284D; }
-.course-tab-n { font-size:.75rem; font-weight:500; color:#94a3b8; margin-left:.25rem; }
-.course-panel[hidden] { display:none; }
+/* Folder tabs sit on top of the panel; the selected one joins it. */
+.fac-tabs { display:flex; gap:.25rem; padding-left:.5rem; overflow-x:auto; }
+.fac-tabs [role="tab"] { padding:.6rem 1.5rem; font-size:.95rem; font-weight:600; white-space:nowrap;
+    color:#64748b; background:#fff; border:1px solid #e2e8f0; border-bottom:none; border-radius:.9rem .9rem 0 0; }
+.fac-tabs [role="tab"]:hover { color:#0B1D3A; }
+.fac-tabs [role="tab"][aria-selected="true"] { color:#fff; background:#12284D; border-color:#12284D; }
+.fac-body { background:#EEF2F7; border:1px solid #e2e8f0; border-top:3px solid #12284D; border-radius:0 1rem 1rem 1rem; padding:1.25rem; }
+.major-chips { display:flex; flex-wrap:wrap; gap:.5rem; margin-bottom:1.25rem; }
+.major-chips [role="tab"] { padding:.45rem 1.1rem; font-size:.85rem; font-weight:600; border-radius:999px;
+    color:#334155; background:#fff; border:1px solid #cbd5e1; }
+.major-chips [role="tab"]:hover { border-color:#12284D; }
+.major-chips [role="tab"][aria-selected="true"] { color:#fff; background:#4f46e5; border-color:#4f46e5; }
+.tab-n { font-size:.75rem; font-weight:500; opacity:.65; margin-left:.2rem; }
+.course-panel[hidden], .major-pane[hidden] { display:none; }
 </style>
 
 <!-- Add Course Modal -->
@@ -222,20 +233,39 @@ function openAddCourse(majorId) {
     showModal('addModal');
 }
 
-// Faculty tabs: "ทั้งหมด" shows every faculty; the choice is kept in the URL hash.
+// Faculty tab -> major button -> that major's courses.
+// The choice is kept in the URL hash as #tab-<faculty>.<major>.
 (function () {
-    const tabs = [...document.querySelectorAll('.course-tabs [role="tab"]')];
+    const tabs = [...document.querySelectorAll('.fac-tabs [role="tab"]')];
     const panels = [...document.querySelectorAll('.course-panel')];
-    function select(key) {
-        if (!tabs.some(t => t.dataset.tab === key)) key = 'all';
-        tabs.forEach(t => t.setAttribute('aria-selected', t.dataset.tab === key ? 'true' : 'false'));
-        panels.forEach(p => { p.hidden = key !== 'all' && p.dataset.panel !== key; });
+    if (!tabs.length) return;
+
+    function selectMajor(panel, majorId) {
+        const chips = [...panel.querySelectorAll('.major-chips [role="tab"]')];
+        if (!chips.length) return null;
+        let chip = chips.find(c => c.dataset.major === majorId)
+                || chips.find(c => c.dataset.count !== '0') || chips[0];
+        chips.forEach(c => c.setAttribute('aria-selected', c === chip ? 'true' : 'false'));
+        panel.querySelectorAll('.major-pane').forEach(p => { p.hidden = p.dataset.majorPane !== chip.dataset.major; });
+        return chip.dataset.major;
     }
-    tabs.forEach(t => t.addEventListener('click', () => {
-        select(t.dataset.tab);
-        history.replaceState(null, '', t.dataset.tab === 'all' ? location.pathname : '#tab-' + t.dataset.tab);
-    }));
-    select(location.hash.startsWith('#tab-') ? location.hash.slice(5) : 'all');
+    function select(facKey, majorId) {
+        let tab = tabs.find(t => t.dataset.tab === facKey)
+               || tabs.find(t => t.querySelector('.tab-n').textContent.trim() !== '0') || tabs[0];
+        tabs.forEach(t => t.setAttribute('aria-selected', t === tab ? 'true' : 'false'));
+        let chosen = null;
+        panels.forEach(p => {
+            p.hidden = p.dataset.panel !== tab.dataset.tab;
+            if (!p.hidden) chosen = selectMajor(p, majorId);
+        });
+        history.replaceState(null, '', '#tab-' + tab.dataset.tab + (chosen ? '.' + chosen : ''));
+    }
+    tabs.forEach(t => t.addEventListener('click', () => select(t.dataset.tab)));
+    document.querySelectorAll('.major-chips [role="tab"]').forEach(c => c.addEventListener('click', () =>
+        select(c.closest('.course-panel').dataset.panel, c.dataset.major)));
+
+    const [fac, major] = location.hash.startsWith('#tab-') ? location.hash.slice(5).split('.') : [];
+    select(fac, major);
 })();
 </script>
 {% endblock %}

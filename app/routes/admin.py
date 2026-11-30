@@ -620,6 +620,9 @@ def session_delete(session_id):
 @login_required
 @role_required("admin")
 def courses():
+    """Courses in faculty tabs, grouped under each major (a course belongs to one major)."""
+    from app.services import academic
+    catalog_read = _reads.submit(academic.catalog)
     courses_read = _reads.submit(lambda: (
         supabase_admin.table("courses")
         .select("*, users(full_name)")
@@ -637,19 +640,65 @@ def courses():
         .data or []
     )
     courses_data = courses_read.result()
+    faculties, majors_by_id = catalog_read.result()
 
-    # จัดกลุ่มโดย (code, name, teacher_id)
+    # จัดกลุ่มโดย (code, name, teacher_id, major): one card per course, its rows are the secs
     groups = {}
     for c in courses_data:
-        key = (c["code"], c["name"], c["teacher_id"])
+        key = (c["code"], c["name"], c["teacher_id"], c.get("major_id"))
         if key not in groups:
-            groups[key] = {"code": c["code"], "name": c["name"],
+            groups[key] = {"code": c["code"], "name": c["name"], "major_id": c.get("major_id"),
                            "teacher": c.get("users") or {}, "semester": c["semester"],
                            "sections": []}
         groups[key]["sections"].append(c)
-    course_groups = list(groups.values())
+    for g in groups.values():
+        # Numeric secs in order; a blank sec (None) sorts first instead of crashing the page.
+        g["sections"].sort(key=lambda s: (str(s.get("section") or "").zfill(4)))
 
-    return render_template("admin/courses.html", course_groups=course_groups, teachers=teachers)
+    by_major = {}
+    unassigned = []
+    for g in groups.values():
+        if g["major_id"] in majors_by_id:
+            by_major.setdefault(g["major_id"], []).append(g)
+        else:
+            unassigned.append(g)
+    for f in faculties:
+        f["course_count"] = 0
+        for m in f["majors"]:
+            m["course_groups"] = by_major.get(m["id"], [])
+            f["course_count"] += len(m["course_groups"])
+
+    return render_template("admin/courses.html", faculties=faculties, unassigned=unassigned,
+                           total=len(groups), teachers=teachers)
+
+
+@admin_bp.route("/courses/<course_id>/major", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect_form
+def course_major_update(course_id):
+    """Move a course (all its secs) to another major."""
+    from app.services import academic
+    _, majors_by_id = academic.catalog()
+    major_id = request.form.get("major_id", "")
+    if major_id not in majors_by_id:
+        flash("กรุณาเลือกสาขา", "danger")
+        return redirect(url_for("admin.courses"))
+    res = (supabase_admin.table("courses").select("code, teacher_id, semester")
+           .eq("id", course_id).maybe_single().execute())
+    course = res.data if res else None
+    if not course:
+        flash("ไม่พบวิชา", "danger")
+        return redirect(url_for("admin.courses"))
+    try:
+        (supabase_admin.table("courses").update({"major_id": major_id})
+         .eq("code", course["code"]).eq("teacher_id", course["teacher_id"])
+         .eq("semester", course["semester"]).execute())
+        m = majors_by_id[major_id]
+        flash(f"ย้ายวิชา {course['code']} ไปสาขา {m['faculty']['code']} · {m['code']} แล้ว", "success")
+    except Exception as e:
+        flash(f"บันทึกไม่สำเร็จ: {_friendly_error(e)}", "danger")
+    return redirect(url_for("admin.courses") + f"#tab-{majors_by_id[major_id]['faculty_id']}")
 
 
 @admin_bp.route("/courses/add", methods=["POST"])
@@ -661,10 +710,18 @@ def course_add():
     name       = request.form.get("name", "").strip()
     teacher_id = request.form.get("teacher_id", "").strip()
     semester   = request.form.get("semester", "1").strip()
-    section    = request.form.get("section", "").strip() or None
+    # A blank sec became NULL and broke the courses page (2026-11-30); default to sec 1.
+    section    = request.form.get("section", "").strip() or "1"
+    major_id   = request.form.get("major_id", "").strip()
 
-    if not all([code, name, teacher_id, semester]):
-        flash("กรุณากรอกข้อมูลให้ครบ", "danger")
+    if not all([code, name, teacher_id, semester, major_id]):
+        flash("กรุณากรอกข้อมูลให้ครบ (รวมสาขา)", "danger")
+        return redirect(url_for("admin.courses"))
+
+    from app.services import academic
+    _, majors_by_id = academic.catalog()
+    if major_id not in majors_by_id:
+        flash("ไม่พบสาขานี้", "danger")
         return redirect(url_for("admin.courses"))
 
     try:
@@ -674,13 +731,14 @@ def course_add():
             "teacher_id": teacher_id,
             "semester":   int(semester),
             "section":    section,
+            "major_id":   major_id,
             "is_active":  True,
         }).execute()
         flash(f"เพิ่มวิชา {code} สำเร็จ", "success")
     except Exception as e:
         flash(f"เพิ่มวิชาไม่สำเร็จ: {_friendly_error(e)}", "danger")
 
-    return redirect(url_for("admin.courses"))
+    return redirect(url_for("admin.courses") + f"#tab-{majors_by_id[major_id]['faculty_id']}")
 
 
 @admin_bp.route("/courses/<course_id>/add-section", methods=["POST"])
@@ -691,7 +749,7 @@ def section_add(course_id):
     # ดึง course ต้นแบบ
     parent = (
         supabase_admin.table("courses")
-        .select("code, name, teacher_id, semester")
+        .select("code, name, teacher_id, semester, major_id")
         .eq("id", course_id)
         .maybe_single()
         .execute()
@@ -728,6 +786,7 @@ def section_add(course_id):
             "teacher_id": parent["teacher_id"],
             "semester":   parent["semester"],
             "section":    next_sec,
+            "major_id":   parent.get("major_id"),
             "is_active":  True,
         }).execute()
         flash(f"เพิ่ม sec {next_sec} สำเร็จ", "success")

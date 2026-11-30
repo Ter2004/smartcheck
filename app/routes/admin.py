@@ -351,29 +351,47 @@ def sessions():
 @role_required("admin")
 @csrf_protect_form
 def session_create():
+    """One-off session on a chosen date and time. Created closed: the teacher opens it;
+    the scheduler closes it at planned_end (it has no weekly schedule)."""
+    from datetime import datetime, timezone, timedelta
     course_id = request.form.get("course_id")
     beacon_id = request.form.get("beacon_id")
+    day       = request.form.get("date", "").strip()
+    start_s   = request.form.get("start_time", "").strip()
+    end_s     = request.form.get("end_time", "").strip()
 
-    if not all([course_id, beacon_id]):
+    if not all([course_id, beacon_id, day, start_s, end_s]):
         flash("กรุณากรอกข้อมูลให้ครบ", "danger")
+        return redirect(url_for("admin.sessions"))
+    thai = timezone(timedelta(hours=7))
+    try:
+        start = datetime.strptime(f"{day} {start_s}", "%Y-%m-%d %H:%M").replace(tzinfo=thai)
+        end   = datetime.strptime(f"{day} {end_s}", "%Y-%m-%d %H:%M").replace(tzinfo=thai)
+    except ValueError:
+        flash("วันที่หรือเวลาไม่ถูกต้อง", "danger")
+        return redirect(url_for("admin.sessions"))
+    if end <= start:
+        flash("เวลาจบต้องอยู่หลังเวลาเริ่ม", "danger")
+        return redirect(url_for("admin.sessions"))
+    if end <= datetime.now(timezone.utc):
+        flash("ช่วงเวลานี้ผ่านไปแล้ว", "danger")
         return redirect(url_for("admin.sessions"))
 
     course = (supabase_admin.table("courses").select("code, name")
               .eq("id", course_id).maybe_single().execute())
     course = (course.data if course else None) or {}
-    title = f"{course.get('code', '')} — {course.get('name', '')}"
+    title = f"{course.get('code', '')} {day} ({start_s}–{end_s})"
 
     try:
-        from datetime import datetime, timezone
-        now = datetime.now(timezone.utc).isoformat()
         supabase_admin.table("sessions").insert({
-            "course_id":  course_id,
-            "beacon_id":  beacon_id,
-            "title":      title,
-            "start_time": now,
-            "is_open":    False,
+            "course_id":   course_id,
+            "beacon_id":   beacon_id,
+            "title":       title,
+            "start_time":  start.astimezone(timezone.utc).isoformat(),
+            "planned_end": end.astimezone(timezone.utc).isoformat(),
+            "is_open":     False,
         }).execute()
-        flash(f"สร้างคาบเรียน '{title}' สำเร็จ — อาจารย์กดเปิดเองได้เลย", "success")
+        flash(f"สร้างคาบ '{title}' แล้ว — อาจารย์กดเปิดได้ตั้งแต่ใกล้เวลาเริ่ม ระบบปิดให้เองตอน {end_s}", "success")
     except Exception as e:
         flash(f"สร้างไม่สำเร็จ: {_friendly_error(e)}", "danger")
     return redirect(url_for("admin.sessions"))

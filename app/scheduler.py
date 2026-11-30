@@ -72,12 +72,15 @@ def _close_expired_sessions(sb, now):
     schedules = _read_all(lambda: sb.table("schedules")
                           .select("id, course_id, day_of_week, start_time, end_time").order("id"))
     sessions = _read_all(lambda: sb.table("sessions")
-                        .select("id, course_id, start_time, end_time")
+                        .select("id, course_id, start_time, end_time, planned_end")
                         .eq("is_open", True).order("id"))
     unmatched = set()
     for sess in sessions:
         try:
             end = _scheduled_end(sess, schedules)
+            if end is None and sess.get("planned_end"):
+                # One-off session created by an admin: no weekly schedule, its own end.
+                end = datetime.fromisoformat(sess["planned_end"].replace("Z", "+00:00"))
             if end is None:
                 unmatched.add(sess["id"])
                 if sess["id"] not in _warned_unmatched:

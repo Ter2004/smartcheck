@@ -40,9 +40,9 @@ class LoginRateLimitTests(unittest.TestCase):
 
     def test_short_test_ids_share_the_account_key(self):
         for _ in range(6):
-            self.post("STD1")
+            self.post("001")
         for _ in range(6):
-            self.post("std1@smartcheck.local")
+            self.post("001@smartcheck.local")
         self.assertEqual(self.mock.call_count, 10)
 
     def test_forty_students_behind_one_address_all_reach_sign_in(self):

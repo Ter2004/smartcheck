@@ -69,12 +69,12 @@
 {% endmacro %}
 
 {% block content %}
-<div class="flex items-center justify-between mb-6">
+<div class="flex flex-wrap items-center justify-between gap-3 mb-6">
     <div>
         <h1 class="text-xl font-semibold text-slate-900">วิชาเรียน</h1>
         <p class="text-sm text-slate-500 mt-0.5">{{ total }} วิชา · แยกตามคณะและสาขา</p>
     </div>
-    <button type="button" onclick="openAddCourse('')"
+    <button type="button" data-add-course=""
             class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-colors">
         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         เพิ่มวิชา
@@ -106,9 +106,9 @@
     {% for m in f.majors %}
     <div class="major-pane" data-major-pane="{{ m.id }}" hidden>
         <div class="flex items-center justify-between mb-3">
-            <h3 class="text-sm font-semibold text-slate-700">{{ m.name }}
-                <span class="text-xs font-normal text-slate-400 ml-1">{{ m.course_groups|length }} วิชา</span></h3>
-            <button type="button" onclick="openAddCourse('{{ m.id }}')"
+            <h2 class="text-sm font-semibold text-slate-700">{{ m.name }}
+                <span class="text-xs font-normal text-slate-400 ml-1">{{ m.course_groups|length }} วิชา</span></h2>
+            <button type="button" data-add-course="{{ m.id }}"
                     class="text-xs font-medium text-indigo-600 hover:text-indigo-800">+ เพิ่มวิชาในสาขานี้</button>
         </div>
         {% if m.course_groups %}
@@ -133,15 +133,15 @@
 /* Folder tabs sit on top of the panel; the selected one joins it. */
 .fac-tabs { display:flex; gap:.25rem; padding-left:.5rem; overflow-x:auto; }
 .fac-tabs [role="tab"] { padding:.6rem 1.5rem; font-size:.95rem; font-weight:600; white-space:nowrap;
-    color:#64748b; background:#fff; border:1px solid #e2e8f0; border-bottom:none; border-radius:.9rem .9rem 0 0; }
-.fac-tabs [role="tab"]:hover { color:#0B1D3A; }
-.fac-tabs [role="tab"][aria-selected="true"] { color:#fff; background:#12284D; border-color:#12284D; }
-.fac-body { background:#EEF2F7; border:1px solid #e2e8f0; border-top:3px solid #12284D; border-radius:0 1rem 1rem 1rem; padding:1.25rem; }
+    color:var(--sc-text-3); background:var(--sc-surface); border:1px solid var(--sc-line); border-bottom:none; border-radius:.9rem .9rem 0 0; }
+.fac-tabs [role="tab"]:hover { color:var(--sc-text); background:var(--sc-hover); }
+.fac-tabs [role="tab"][aria-selected="true"] { color:#fff; background:var(--sc-primary); border-color:var(--sc-primary); }
+.fac-body { background:var(--sc-primary-lt); border:1px solid var(--sc-primary-line); box-shadow: inset 0 2px 0 var(--sc-primary); border-radius:0 1rem 1rem 1rem; padding:1.25rem; }
 .major-chips { display:flex; flex-wrap:wrap; gap:.5rem; margin-bottom:1.25rem; }
 .major-chips [role="tab"] { padding:.45rem 1.1rem; font-size:.85rem; font-weight:600; border-radius:999px;
-    color:#334155; background:#fff; border:1px solid #cbd5e1; }
-.major-chips [role="tab"]:hover { border-color:#12284D; }
-.major-chips [role="tab"][aria-selected="true"] { color:#fff; background:#4f46e5; border-color:#4f46e5; }
+    color:var(--sc-text-2); background:var(--sc-surface); border:1px solid var(--sc-line-strong); }
+.major-chips [role="tab"]:hover { border-color:var(--sc-primary); color:var(--sc-primary); }
+.major-chips [role="tab"][aria-selected="true"] { color:var(--sc-primary-c); background:var(--sc-primary-lt2); border-color:var(--sc-primary); }
 .tab-n { font-size:.75rem; font-weight:500; opacity:.65; margin-left:.2rem; }
 .course-panel[hidden], .major-pane[hidden] { display:none; }
 
@@ -150,14 +150,14 @@
     transition: background-color .18s ease-out, color .18s ease-out, border-color .18s ease-out, transform .12s ease-out; }
 .major-chips [role="tab"]:active, .fac-tabs [role="tab"]:active { transform: scale(.96); }
 .course-card { transition: box-shadow .2s ease-out, transform .2s ease-out; }
-.course-card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px -6px rgba(18,40,77,.18); }
+.course-card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px -6px rgb(45 100 210 / 22%); }
 .course-card table { border-radius: 0 0 .75rem .75rem; overflow: hidden; }
 @keyframes cc-rise { from { opacity:0; transform: translateY(8px); } to { opacity:1; transform:none; } }
 @keyframes cc-fade { from { opacity:0; } to { opacity:1; } }
 @keyframes cc-pop  { from { opacity:0; transform: translateY(8px) scale(.97); } to { opacity:1; transform:none; } }
 @keyframes cc-drop { from { opacity:0; transform: translateY(-4px); } to { opacity:1; transform:none; } }
 /* cards come in one after another when a faculty/major is chosen */
-.major-pane.is-entering > h3, .major-pane.is-entering > div:first-child { animation: cc-fade .2s ease-out both; }
+.major-pane.is-entering > div:first-child { animation: cc-fade .2s ease-out both; }
 .major-pane.is-entering .course-card, .major-pane.is-entering > p,
 .course-panel.is-entering[data-panel="none"] .course-card {
     animation: cc-rise .28s cubic-bezier(.2,.7,.3,1) both; animation-delay: calc(var(--i, 0) * 45ms); }
@@ -176,7 +176,7 @@
 <div class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4" id="addModal">
     <div class="bg-white rounded-2xl shadow-xl w-full max-w-md">
         <div class="px-6 py-5 border-b border-slate-100">
-            <h3 class="text-base font-semibold text-slate-900">เพิ่มวิชาใหม่</h3>
+            <h2 class="text-base font-semibold text-slate-900">เพิ่มวิชาใหม่</h2>
         </div>
         <form method="POST" action="{{ url_for('admin.course_add') }}" class="px-6 py-5 space-y-4">
             <div>
@@ -258,6 +258,8 @@ function openAddCourse(majorId) {
     document.getElementById('addMajor').value = majorId;
     showModal('addModal');
 }
+document.querySelectorAll('[data-add-course]').forEach(b =>
+    b.addEventListener('click', () => openAddCourse(b.dataset.addCourse)));
 
 // Faculty tab -> major button -> that major's courses.
 // The choice is kept in the URL hash as #tab-<faculty>.<major>.

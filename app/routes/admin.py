@@ -625,7 +625,7 @@ def courses():
     catalog_read = _reads.submit(academic.catalog)
     courses_read = _reads.submit(lambda: (
         supabase_admin.table("courses")
-        .select("*, users(full_name)")
+        .select("*, users(full_name), course_enrollments(count)")
         .eq("is_active", True)
         .order("code")
         .execute()
@@ -645,6 +645,8 @@ def courses():
     # จัดกลุ่มโดย (code, name, teacher_id, major): one card per course, its rows are the secs
     groups = {}
     for c in courses_data:
+        # course_enrollments(count) comes back as [{"count": n}]
+        c["enrollment_count"] = ((c.pop("course_enrollments", None) or [{}])[0]).get("count", 0)
         key = (c["code"], c["name"], c["teacher_id"], c.get("major_id"))
         if key not in groups:
             groups[key] = {"code": c["code"], "name": c["name"], "major_id": c.get("major_id"),

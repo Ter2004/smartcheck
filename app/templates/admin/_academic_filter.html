@@ -2,22 +2,22 @@
    keep: dict of other query args to carry over (e.g. role).
    The page marks what the filter changes with data-filter-results (one or more, same
    order on every render); choosing a value swaps those in place and fades them in. #}
-<form method="GET" action="{{ filter_action }}" class="flex flex-wrap items-end gap-3 mb-5" data-academic-filter>
+<form method="GET" action="{{ filter_action }}" class="grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-3 mb-5" data-academic-filter>
     {% for k, v in (keep or {}).items() %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
-    <div>
-        <label class="block text-xs font-medium text-slate-600 mb-1.5">คณะ</label>
-        <select name="faculty" data-faculty-select
-                class="min-w-[10rem] px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+    <div class="col-span-2 sm:col-span-1">
+        <label class="block text-xs font-medium text-slate-600 mb-1.5" for="flt-faculty">คณะ</label>
+        <select name="faculty" id="flt-faculty" data-faculty-select
+                class="w-full sm:w-56 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
             <option value="">ทุกคณะ</option>
             {% for f in faculties %}
             <option value="{{ f.id }}" {% if flt.faculty == f.id %}selected{% endif %}>{{ f.code }} — {{ f.name }}</option>
             {% endfor %}
         </select>
     </div>
-    <div>
-        <label class="block text-xs font-medium text-slate-600 mb-1.5">สาขา</label>
-        <select name="major" data-major-select
-                class="min-w-[10rem] px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+    <div class="col-span-2 sm:col-span-1">
+        <label class="block text-xs font-medium text-slate-600 mb-1.5" for="flt-major">สาขา</label>
+        <select name="major" id="flt-major" data-major-select
+                class="w-full sm:w-64 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
             <option value="">ทุกสาขา</option>
             {% for f in faculties %}{% for m in f.majors %}
             <option value="{{ m.id }}" data-faculty="{{ f.id }}" {% if flt.major == m.id %}selected{% endif %}>{{ f.code }} · {{ m.code }} — {{ m.name }}</option>
@@ -25,9 +25,9 @@
         </select>
     </div>
     <div>
-        <label class="block text-xs font-medium text-slate-600 mb-1.5">ชั้นปี</label>
-        <select name="year"
-                class="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        <label class="block text-xs font-medium text-slate-600 mb-1.5" for="flt-year">ชั้นปี</label>
+        <select name="year" id="flt-year"
+                class="w-full sm:w-auto px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
             <option value="">ทุกชั้นปี</option>
             {% for y in range(1, 9) %}
             <option value="{{ y }}" {% if flt.year == y %}selected{% endif %}>ปี {{ y }}</option>
@@ -40,6 +40,7 @@
             class="min-h-[40px] inline-flex items-center text-sm px-3 text-slate-500 hover:text-slate-800">ล้างตัวกรอง</button>
 </form>
 <style>
+[data-filter-clear][hidden] { display: none; }
 [data-filter-results] { transition: opacity .25s ease; }
 [data-filter-results].is-filtering { opacity: .35; }
 [data-filter-results].is-entering { opacity: 0; transition: none; }

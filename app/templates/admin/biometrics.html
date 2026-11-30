@@ -4,7 +4,7 @@
 {% block content %}
 {% set enrolled = records | selectattr('v2_current') | list | length %}
 
-<div class="flex items-center justify-between mb-8" data-filter-results>
+<div class="flex flex-wrap items-center justify-between gap-3 mb-8" data-filter-results>
     <div>
         <h1 class="text-xl font-semibold text-slate-900">ข้อมูลใบหน้า</h1>
         <p class="text-sm text-slate-500 mt-0.5">ลงทะเบียนแล้ว {{ enrolled }} / {{ records|length }} คน</p>
@@ -30,14 +30,13 @@
         <table class="w-full">
             <thead>
                 <tr class="bg-slate-50 border-b border-slate-200">
-                    <th class="text-left text-xs font-medium text-slate-500 px-5 py-3">นักศึกษา</th>
-                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3 hidden sm:table-cell">รหัส</th>
-                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3 hidden sm:table-cell">คณะ · สาขา · ปี</th>
-                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3 hidden md:table-cell">อีเมล</th>
-                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3">ใบหน้า</th>
-                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3 hidden sm:table-cell">PDPA Consent</th>
-                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3 hidden lg:table-cell">ลงทะเบียนเมื่อ</th>
-                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3">จัดการ</th>
+                    <th class="text-left text-xs font-medium text-slate-500 whitespace-nowrap px-5 py-3">นักศึกษา</th>
+                    <th class="text-left text-xs font-medium text-slate-500 whitespace-nowrap px-4 py-3 hidden sm:table-cell">รหัส</th>
+                    <th class="text-left text-xs font-medium text-slate-500 whitespace-nowrap px-4 py-3 hidden sm:table-cell">คณะ · สาขา · ปี</th>
+                    <th class="text-left text-xs font-medium text-slate-500 whitespace-nowrap px-4 py-3">ใบหน้า</th>
+                    <th class="text-left text-xs font-medium text-slate-500 whitespace-nowrap px-4 py-3 hidden sm:table-cell">PDPA Consent</th>
+                    <th class="text-left text-xs font-medium text-slate-500 whitespace-nowrap px-4 py-3 hidden lg:table-cell">ลงทะเบียนเมื่อ</th>
+                    <th class="text-left text-xs font-medium text-slate-500 whitespace-nowrap px-4 py-3">จัดการ</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
@@ -46,7 +45,7 @@
                     <td class="px-5 py-3.5">
                         <div class="flex items-center gap-3">
                             {% if r.face_image_url %}
-                            <img src="{{ r.face_image_url }}" alt="face"
+                            <img src="{{ r.face_image_url }}" alt="รูปใบหน้า {{ r.users.full_name if r.users else '' }}" loading="lazy"
                                  class="w-9 h-9 rounded-full object-cover border border-slate-200 cursor-pointer hover:opacity-80 transition-opacity flex-shrink-0"
                                  onclick="openFaceModal(this.src)">
                             {% else %}
@@ -54,17 +53,15 @@
                                 <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M6 20v-2a6 6 0 0 1 12 0v2"/></svg>
                             </div>
                             {% endif %}
-                            <span class="text-sm font-medium text-slate-800">{{ r.users.full_name if r.users else '—' }}</span>
+                            <span class="min-w-0"><span class="block text-sm font-medium text-slate-800 whitespace-nowrap">{{ r.users.full_name if r.users else '—' }}</span>
+                                {% if r.users and r.users.email %}<span class="block text-xs text-slate-400 truncate">{{ r.users.email }}</span>{% endif %}</span>
                         </div>
                     </td>
                     <td class="px-4 py-3.5 hidden sm:table-cell">
                         <span class="font-mono text-xs text-slate-500">{{ r.users.student_id if r.users else '—' }}</span>
                     </td>
                     <td class="px-4 py-3.5 hidden sm:table-cell">
-                        <span class="text-xs {% if r.academic %}text-slate-600{% else %}text-slate-300{% endif %}">{{ r.academic or '—' }}</span>
-                    </td>
-                    <td class="px-4 py-3.5 hidden md:table-cell">
-                        <span class="text-xs text-slate-400">{{ r.users.email if r.users else '—' }}</span>
+                        <span class="whitespace-nowrap text-xs {% if r.academic %}text-slate-600{% else %}text-slate-300{% endif %}">{{ r.academic or '—' }}</span>
                     </td>
                     <td class="px-4 py-3.5">
                         {% if r.v2_current %}
@@ -82,7 +79,7 @@
                         {% if cl and cl.consent_given %}
                         <div class="flex flex-col gap-0.5">
                             <span class="text-xs font-medium bg-sky-50 text-sky-700 border border-sky-200 px-2 py-0.5 rounded-full w-fit">ยินยอม v{{ cl.consent_version or '1.0' }}</span>
-                            <span class="text-xs text-slate-500">{{ cl.created_at | thai_date(empty='') }}</span>
+                            <span class="text-xs text-slate-500 whitespace-nowrap">{{ cl.created_at | thai_date(empty='') }}</span>
                         </div>
                         {% elif cl and not cl.consent_given %}
                         <span class="text-xs font-medium bg-red-50 text-red-600 border border-red-200 px-2 py-0.5 rounded-full">ถอนความยินยอม</span>
@@ -92,11 +89,11 @@
                     </td>
                     <td class="px-4 py-3.5 hidden lg:table-cell">
                         {% set when = (r.v2.completed_at if r.v2 and r.v2.completed_at else r.enrolled_at) %}
-                        <span class="text-xs text-slate-400 font-mono">{{ when | thai_date }}</span>
+                        <span class="text-xs text-slate-500 whitespace-nowrap tabular-nums">{{ when | thai_date }}</span>
                     </td>
                     <td class="px-4 py-3.5">
                         {% if r.face_embeddings or r.v2 %}
-                        <button type="button" class="text-xs text-rose-600 hover:text-rose-800 hover:underline"
+                        <button type="button" class="text-xs text-rose-600 hover:text-rose-800 hover:underline text-left whitespace-nowrap min-h-[32px]"
                                 data-student="{{ r.user_id }}" data-name="{{ r.users.full_name if r.users else '' }}"
                                 onclick="withdrawBiometrics(this)">ถอนความยินยอม / ลบข้อมูลใบหน้า</button>
                         {% endif %}
@@ -104,7 +101,7 @@
                 </tr>
             {% else %}
                 <tr>
-                    <td colspan="8" class="px-5 py-12 text-center text-sm text-slate-400">ไม่พบข้อมูล</td>
+                    <td colspan="7" class="px-5 py-12 text-center text-sm text-slate-400">ไม่พบข้อมูล</td>
                 </tr>
             {% endfor %}
             </tbody>

@@ -3,7 +3,7 @@
 
 {% block content %}
 <!-- Header -->
-<div class="flex items-center justify-between mb-8">
+<div class="flex flex-wrap items-center justify-between gap-3 mb-8">
     <div>
         <h1 class="text-xl font-semibold text-slate-900">ผู้ใช้</h1>
         <p class="text-sm text-slate-500 mt-0.5">นักศึกษา อาจารย์ และผู้ดูแล</p>
@@ -102,7 +102,7 @@
                                 <option value="{{ f.id }}" {% if f.majors | selectattr('id', 'equalto', cur) | list %}selected{% endif %}>{{ f.code }}</option>
                                 {% endfor %}
                             </select>
-                            <select name="major_id" data-major-select aria-label="สาขา" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
+                            <select name="major_id" data-major-select aria-label="สาขา" class="max-w-[13rem] px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
                                 <option value="">— สาขา —</option>
                                 {% for f in faculties %}{% for m in f.majors %}
                                 <option value="{{ m.id }}" data-faculty="{{ f.id }}" {% if cur == m.id %}selected{% endif %}>{{ m.code }} — {{ m.name }}</option>

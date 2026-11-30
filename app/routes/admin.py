@@ -91,6 +91,10 @@ def users():
     from app.services import academic
     role_filter = request.args.get("role", "")
     flt = academic.parse_filter(request.args)
+    if role_filter == "admin":      # admins belong to no faculty; the page shows no filter
+        flt = {"faculty": "", "major": "", "year": None}
+    elif role_filter == "teacher":  # teachers have a major but no year
+        flt["year"] = None
     catalog_read = _reads.submit(academic.catalog)
     query = supabase_admin.table("users").select("*").order("created_at", desc=True)
     if role_filter:
@@ -110,7 +114,7 @@ def users():
 @role_required("admin")
 @csrf_protect_form
 def user_academic_update(user_id):
-    """Admin sets a student's major (faculty follows) and year level."""
+    """Admin sets a student's major (faculty follows) and year level, or a teacher's major."""
     from app.services import academic
     _, majors_by_id = academic.catalog()
     fields, error = academic.parse_update(request.form, majors_by_id)
@@ -121,14 +125,21 @@ def user_academic_update(user_id):
         flash(error, "danger")
         return redirect(back)
     try:
-        updated = (supabase_admin.table("users").update(fields)
-                   .eq("id", user_id).eq("role", "student").execute().data or [])
+        res = (supabase_admin.table("users").select("role").eq("id", user_id)
+               .in_("role", ["student", "teacher"]).maybe_single().execute())
+        target = res.data if res else None
+        updated = []
+        if target:
+            if target["role"] == "teacher":
+                fields["year_level"] = None      # a teacher has no year level
+            updated = (supabase_admin.table("users").update(fields)
+                       .eq("id", user_id).eq("role", target["role"]).execute().data or [])
         if updated:
             # audit_logs.event_type has a fixed list; this is not a security event.
-            _log.info("[ADMIN] academic update student=%s by=%s %s", user_id, session["user_id"], fields)
+            _log.info("[ADMIN] academic update %s=%s by=%s %s", target["role"], user_id, session["user_id"], fields)
             flash(f"บันทึกข้อมูลของ {updated[0].get('full_name', '')} แล้ว", "success")
         else:
-            flash("ไม่พบนักศึกษาคนนี้", "danger")
+            flash("ไม่พบผู้ใช้นี้ (ตั้งสาขาได้เฉพาะนักศึกษาและอาจารย์)", "danger")
     except Exception as e:
         flash(f"บันทึกไม่สำเร็จ: {_friendly_error(e)}", "danger")
     return redirect(back)

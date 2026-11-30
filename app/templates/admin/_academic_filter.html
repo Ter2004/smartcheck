@@ -1,5 +1,6 @@
 {# Shared faculty -> major -> year filter (GET). Needs: faculties, flt, filter_action.
    keep: dict of other query args to carry over (e.g. role).
+   hide_year: leave out the year select (teachers have a major but no year).
    The page marks what the filter changes with data-filter-results (one or more, same
    order on every render); choosing a value swaps those in place and fades them in. #}
 <form method="GET" action="{{ filter_action }}" class="grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-3 mb-5" data-academic-filter>
@@ -24,6 +25,7 @@
             {% endfor %}{% endfor %}
         </select>
     </div>
+    {% if not hide_year %}
     <div>
         <label class="block text-xs font-medium text-slate-600 mb-1.5" for="flt-year">ชั้นปี</label>
         <select name="year" id="flt-year"
@@ -34,6 +36,7 @@
             {% endfor %}
         </select>
     </div>
+    {% endif %}
     {# Choosing a value filters at once (script below); the button stays only without JavaScript. #}
     <noscript><button type="submit" class="min-h-[40px] text-sm font-medium px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white">กรอง</button></noscript>
     <button type="button" data-filter-clear {% if not (flt.faculty or flt.major or flt.year) %}hidden{% endif %}
@@ -76,9 +79,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const params = new URLSearchParams(new FormData(form));
             for (const [k, v] of [...params]) if (!v) params.delete(k);
             const url = form.action + (params.toString() ? '?' + params : '');
-            clear.hidden = !form.querySelector('select[name="faculty"]').value
-                && !form.querySelector('select[name="major"]').value
-                && !form.querySelector('select[name="year"]').value;
+            clear.hidden = ![...form.querySelectorAll('select[name]')].some(s => s.value);
             const targets = [...document.querySelectorAll('[data-filter-results]')];
             if (!targets.length) { location.href = url; return; }
             const mine = ++latest;   // a newer choice wins over a slower older one

@@ -36,8 +36,12 @@
 </div>
 
 {% set filter_action = url_for('admin.users') %}
+{# Admins belong to no faculty: no filter on their tab. Teachers have a major but no year. #}
+{% if role_filter != 'admin' %}
 {% set keep = {'role': role_filter} %}
+{% set hide_year = role_filter == 'teacher' %}
 {% include "admin/_academic_filter.html" %}
+{% endif %}
 
 <!-- Table -->
 <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" data-filter-results>
@@ -87,7 +91,7 @@
                     {% endif %}
                 </td>
                 <td class="px-4 py-3.5">
-                    {% if u.role == 'student' %}
+                    {% if u.role in ('student', 'teacher') %}
                     <details>
                         <summary class="cursor-pointer text-xs {% if u.academic %}text-slate-700{% else %}text-slate-400{% endif %}">
                             {{ u.academic or 'ยังไม่ได้ระบุ' }} <span class="text-indigo-600 ml-1">แก้ไข</span>
@@ -108,12 +112,14 @@
                                 <option value="{{ m.id }}" data-faculty="{{ f.id }}" {% if cur == m.id %}selected{% endif %}>{{ m.code }} — {{ m.name }}</option>
                                 {% endfor %}{% endfor %}
                             </select>
+                            {% if u.role == 'student' %}
                             <select name="year_level" aria-label="ชั้นปี" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
                                 <option value="">— ปี —</option>
                                 {% for y in range(1, 9) %}
                                 <option value="{{ y }}" {% if u.year_level == y %}selected{% endif %}>ปี {{ y }}</option>
                                 {% endfor %}
                             </select>
+                            {% endif %}
                             <button type="submit" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white">บันทึก</button>
                         </form>
                     </details>

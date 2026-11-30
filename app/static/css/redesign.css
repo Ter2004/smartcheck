@@ -539,6 +539,9 @@ button.sc-stat[aria-pressed="true"] { border-color: var(--sc-primary); box-shado
 .ev2-seg { fill: none; stroke-width: 7; stroke-linecap: round; stroke: rgb(255 255 255 / 30%); transition: stroke .2s; }
 .ev2-seg.active { stroke: #5B8DEB; }
 .ev2-seg.done { stroke: #3BC27A; }
+/* Live mask/glasses hint (enrollment_v2.js ev2CoverSet): red ring and red instruction. */
+.ev2-covered .ev2-seg { stroke: #F87171; }
+.ev2-covered .sc-instruction { background: var(--sc-err-bg); color: var(--sc-err); border-color: var(--sc-err-line); }
 .ev2-arrow { opacity: 0; fill: #5B8DEB; }
 .ev2-arrow.show { animation: ev2blink .9s ease-in-out infinite; }
 @keyframes ev2blink { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }

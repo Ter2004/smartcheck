@@ -164,6 +164,18 @@ def quality(img):
     return None, metrics
 
 
+def covered_reason(seen):
+    """"covered" (mouth hidden), "glasses", or None for a face_occlusion.visible() result.
+
+    Lips first: a mask is also labelled "glasses" by the model.
+    """
+    if seen["lips"] < MIN_LIPS_FRAC:
+        return "covered"
+    if seen["glasses"] > MAX_GLASSES_FRAC:
+        return "glasses"
+    return None
+
+
 def _most_common(reasons, default):
     return Counter(reasons).most_common(1)[0][0] if reasons else default
 
@@ -285,10 +297,9 @@ def check(frames, challenge, deps, thresholds, log=lambda *a: None):
             raise EnrollFail("system", "ระบบตรวจใบหน้าขัดข้องชั่วคราว (ไม่ใช่ความผิดของคุณ) — รอสักครู่แล้วกดลองใหม่",
                              http=503, retry=False, system=True) from None
         log("occlusion", f"lips={seen['lips']} nose={seen['nose']} glasses={seen['glasses']}")
-        if seen["lips"] < MIN_LIPS_FRAC:
-            covered.append("covered")
-        elif seen["glasses"] > MAX_GLASSES_FRAC:
-            covered.append("glasses")
+        reason = covered_reason(seen)
+        if reason:
+            covered.append(reason)
     if len(covered) >= COVERED_FAIL:
         raise EnrollFail(_most_common(covered, "covered"), detail={"covered": covered})
     fe = [f["face"]["embedding"] for f in frontal]

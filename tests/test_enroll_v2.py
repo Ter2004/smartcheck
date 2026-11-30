@@ -323,6 +323,44 @@ class EnrollV2RouteTests(unittest.TestCase):
         self.tables["face_enrollments"].delete.assert_called_once()
         self.assertIn("face_templates", r.json["deleted"])
 
+    # Live hint while the camera is open: POST /student/api/enroll/covered.
+    def covered(self, challenge_id, seen=None, face=None):
+        name = self.face("live", 2.0, PERSON_A)
+        if seen is not None:
+            self.seen[name] = seen
+        main = face if face is not None else {"bbox": [100, 100, 300, 340]}
+        with patch.object(face_engine, "detect_main",
+                          side_effect=main if isinstance(main, Exception) else lambda img: main):
+            return self.client.post("/student/api/enroll/covered", headers=HEADERS,
+                                    json={"challenge_id": challenge_id, "image": name})
+
+    def test_live_hint_clear_covered_glasses(self):
+        cid = self.challenge()
+        self.assertEqual(self.covered(cid).json["state"], "clear")
+        self.assertEqual(self.covered(cid, {"lips": 0.0, "nose": 0.0, "glasses": 0.2}).json["state"], "covered")
+        self.assertEqual(self.covered(cid, {"lips": 0.05, "nose": 0.1, "glasses": 0.12}).json["state"], "glasses")
+
+    def test_live_hint_no_face_and_several_faces(self):
+        cid = self.challenge()
+        self.assertEqual(self.covered(cid, face=face_engine.NoFaceError()).json["state"], "no_face")
+        self.assertEqual(self.covered(cid, face=face_engine.MultipleFacesError()).json["state"], "multiple_faces")
+
+    def test_live_hint_needs_the_live_challenge_and_stores_nothing(self):
+        self.challenge()
+        r = self.covered("not-the-challenge")
+        self.assertEqual((r.status_code, r.json["state"]), (400, "no_challenge"))
+        self.covered(self.challenge())
+        self.assertEqual(self.saved, [])
+        self.db.rpc.assert_not_called()          # no enrollment attempt is used up
+
+    def test_live_hint_model_error_is_503(self):
+        name = "live"
+        cid = self.challenge()
+        self.face(name, 2.0, PERSON_A)
+        self.seen[name] = face_occlusion.OcclusionUnavailable("missing")
+        r = self.covered(cid)
+        self.assertEqual((r.status_code, r.json["state"]), (503, "unknown"))
+
 
 class ChallengeTests(unittest.TestCase):
     def test_orders_are_random_permutations_of_the_four_poses(self):

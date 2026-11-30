@@ -1165,6 +1165,52 @@ def api_enroll_challenge():
                    expires_in=CHALLENGE_TTL_S)
 
 
+COVER_CHECK_MAX_B64 = 400_000    # a 640x480 JPEG data URL is ~40-80 KB
+
+
+@student_bp.route("/api/enroll/covered", methods=["POST"])
+@login_required
+@role_required("student")
+@_limiter.limit("120 per minute")
+@csrf_protect
+def api_enroll_covered():
+    """Live hint while the camera is open: is the mouth covered or are glasses on?
+
+    Advice only: it decides nothing. The attempt is judged again in /api/enroll
+    (enroll_v2 step 6a) with the same rule. Only during a live challenge of this
+    session; the frame is never stored or logged.
+    """
+    import secrets as _secrets
+    import time as _time
+    from app.services import enroll_v2, face_engine, face_occlusion
+    from app.services.face_service import _decode_image
+    from app.services.liveness_challenge import CHALLENGE_TTL_S
+    data = request.get_json(silent=True) or {}
+    challenge = session.get("enroll_v2_challenge") or {}
+    image = data.get("image")
+    if not isinstance(data.get("challenge_id"), str) or not challenge.get("nonce") \
+            or not _secrets.compare_digest(data["challenge_id"], challenge["nonce"]) \
+            or not 0 <= _time.time() - challenge.get("issued_at", 0) <= CHALLENGE_TTL_S:
+        return jsonify(state="no_challenge"), 400
+    if not isinstance(image, str) or len(image) > COVER_CHECK_MAX_B64:
+        return jsonify(state="bad_image"), 400
+    try:
+        img = _decode_image(image)
+        face = face_engine.detect_main(img)
+    except face_engine.MultipleFacesError:
+        return jsonify(state="multiple_faces")
+    except face_engine.NoFaceError:
+        return jsonify(state="no_face")
+    except Exception:
+        return jsonify(state="bad_image"), 400
+    try:
+        reason = enroll_v2.covered_reason(face_occlusion.visible(img, face["bbox"]))
+    except Exception as error:
+        _log(session["user_id"], "enroll_covered", "unavailable", type(error).__name__)
+        return jsonify(state="unknown"), 503
+    return jsonify(state=reason or "clear")
+
+
 def _consent_id_or_error(user_id):
     """(consent_id, None) when the latest consent row is a grant; (None, response) otherwise. Fail-closed."""
     if not session.get("consent_given_at"):

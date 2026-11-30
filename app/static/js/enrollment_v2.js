@@ -183,6 +183,7 @@ const ev2 = {
     stream: null, fm: null, running: false, phase: 'idle', challenge: null, order: [], t0: 0,
     lastSample: 0, alignSince: 0, lookSince: 0, poseIdx: 0, poseSince: 0, flashUntil: 0,
     blink: null, frontal: null, poses: {}, ratioSamples: [], ratioBase: 0.5, sending: false, audio: null,
+    cover: { state: 'unknown', inflight: false, last: 0 },
 };
 
 function $(id) { return document.getElementById(id); }
@@ -299,8 +300,9 @@ async function ev2NewSession() {
         alignSince: 0, lookSince: 0, poseIdx: 0, poseSince: 0, flashUntil: 0, sending: false,
         blink: new Ev2BlinkDetector(), frontal: new Ev2Keeper(EV2.KEEP_FRONTAL),
         poses: Object.fromEntries(order.map(p => [p, new Ev2Keeper(EV2.KEEP_POSE)])),
-        ratioSamples: [], ratioBase: 0.5,
+        ratioSamples: [], ratioBase: 0.5, cover: { state: 'unknown', inflight: false, last: 0 },
     });
+    ev2CoverSet('unknown');
     ev2Segments(ev2SegmentStates());
     ev2Say('👤 วางหน้าในวงรี');
     if (!ev2.fm) {
@@ -338,11 +340,38 @@ function ev2Score(video, lm) {
     return { score: blur * (1 - Math.min(ev2Mar(lm, w, h), 0.5)) };
 }
 
-function ev2Grab(video) {
+function ev2Grab(video, quality = 0.88) {
     const c = $('ev2Canvas');
     c.width = video.videoWidth; c.height = video.videoHeight;
     c.getContext('2d').drawImage(video, 0, 0);     // the raw (unmirrored) frame
-    return c.toDataURL('image/jpeg', 0.88);
+    return c.toDataURL('image/jpeg', quality);
+}
+
+// Live mask / glasses hint while the face is lined up (server face parsing,
+// POST /api/enroll/covered, the same rule /api/enroll applies at the end).
+// Advice only: when the check fails or is slow, capture goes on as before.
+const EV2_COVER_MS = 800;
+const EV2_COVER_TEXT = {
+    covered: '🚫 มีอะไรบังปาก — ถอดแมสก์หรือเอามือออก ให้เห็นจมูกและปาก',
+    glasses: '🚫 ถอดแว่นตาก่อน',
+};
+
+function ev2Covered() { return Object.prototype.hasOwnProperty.call(EV2_COVER_TEXT, ev2.cover.state); }
+
+function ev2CoverSet(state) {
+    ev2.cover.state = state;
+    $('ev2Camera').classList.toggle('ev2-covered', ev2Covered());
+}
+
+function ev2CoverPoll(video, now) {
+    const c = ev2.cover;
+    if (c.inflight || now - c.last < EV2_COVER_MS || !ENROLL_V2_CONFIG.coveredUrl) return;
+    c.inflight = true; c.last = now;
+    const id = ev2.challenge && ev2.challenge.challenge_id;
+    ev2Post(ENROLL_V2_CONFIG.coveredUrl, { challenge_id: id, image: ev2Grab(video, 0.7) })
+        .then(r => { if (ev2.challenge && ev2.challenge.challenge_id === id) ev2CoverSet(r.status === 200 ? r.json.state : 'unknown'); })
+        .catch(() => ev2CoverSet('unknown'))
+        .finally(() => { c.inflight = false; });
 }
 
 function ev2OnResults(results) {
@@ -367,6 +396,20 @@ function ev2OnResults(results) {
         ev2.alignSince = 0;
         ev2Say(box.h < EV2.FACE_MIN_H ? 'ขยับเข้าใกล้กล้องอีกนิด' : 'เลื่อนหน้าให้อยู่กลางวงรี');
         return;
+    }
+    if (ev2.phase === 'align' || ev2.phase === 'look') {
+        ev2CoverPoll(video, now);
+        if (ev2Covered()) {
+            // Covered: hold here, and drop the frontal frames taken before the hint arrived.
+            ev2.alignSince = 0;
+            if (ev2.phase === 'look') {
+                ev2.lookSince = now;
+                ev2.frontal = new Ev2Keeper(EV2.KEEP_FRONTAL);
+                ev2.ratioSamples = [];
+            }
+            ev2Say(EV2_COVER_TEXT[ev2.cover.state]);
+            return;
+        }
     }
     const tooBig = box.h > EV2.FACE_BIG_H ? 'ถอยออกหน่อย' : '';
     const ear = ev2Ear(lm, w, h);

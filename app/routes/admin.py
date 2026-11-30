@@ -88,12 +88,50 @@ def _v2_enrollments(user_ids):
 @login_required
 @role_required("admin")
 def users():
+    from app.services import academic
     role_filter = request.args.get("role", "")
+    flt = academic.parse_filter(request.args)
+    catalog_read = _reads.submit(academic.catalog)
     query = supabase_admin.table("users").select("*").order("created_at", desc=True)
     if role_filter:
         query = query.eq("role", role_filter)
     users_data = query.execute().data or []
-    return render_template("admin/users.html", users=users_data, role_filter=role_filter)
+    faculties, majors_by_id = catalog_read.result()
+    if academic.is_active(flt):
+        users_data = [u for u in users_data if academic.matches(u, flt, majors_by_id)]
+    for u in users_data:
+        u["academic"] = academic.label(u, majors_by_id)
+    return render_template("admin/users.html", users=users_data, role_filter=role_filter,
+                           faculties=faculties, flt=flt)
+
+
+@admin_bp.route("/users/<user_id>/academic", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect_form
+def user_academic_update(user_id):
+    """Admin sets a student's major (faculty follows) and year level."""
+    from app.services import academic
+    _, majors_by_id = academic.catalog()
+    fields, error = academic.parse_update(request.form, majors_by_id)
+    back = request.form.get("next") or url_for("admin.users")
+    if not back.startswith("/admin/"):
+        back = url_for("admin.users")
+    if error:
+        flash(error, "danger")
+        return redirect(back)
+    try:
+        updated = (supabase_admin.table("users").update(fields)
+                   .eq("id", user_id).eq("role", "student").execute().data or [])
+        if updated:
+            # audit_logs.event_type has a fixed list; this is not a security event.
+            _log.info("[ADMIN] academic update student=%s by=%s %s", user_id, session["user_id"], fields)
+            flash(f"บันทึกข้อมูลของ {updated[0].get('full_name', '')} แล้ว", "success")
+        else:
+            flash("ไม่พบนักศึกษาคนนี้", "danger")
+    except Exception as e:
+        flash(f"บันทึกไม่สำเร็จ: {_friendly_error(e)}", "danger")
+    return redirect(back)
 
 
 # ─── CSV Import ───────────────────────────────────────────────

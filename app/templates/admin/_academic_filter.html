@@ -1,0 +1,56 @@
+{# Shared faculty -> major -> year filter (GET). Needs: faculties, flt, filter_action.
+   keep: dict of other query args to carry over (e.g. role). #}
+<form method="GET" action="{{ filter_action }}" class="flex flex-wrap items-end gap-3 mb-5" data-academic-filter>
+    {% for k, v in (keep or {}).items() %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+    <div>
+        <label class="block text-xs font-medium text-slate-600 mb-1.5">คณะ</label>
+        <select name="faculty" data-faculty-select
+                class="min-w-[10rem] px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="">ทุกคณะ</option>
+            {% for f in faculties %}
+            <option value="{{ f.id }}" {% if flt.faculty == f.id %}selected{% endif %}>{{ f.code }} — {{ f.name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div>
+        <label class="block text-xs font-medium text-slate-600 mb-1.5">สาขา</label>
+        <select name="major" data-major-select
+                class="min-w-[10rem] px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="">ทุกสาขา</option>
+            {% for f in faculties %}{% for m in f.majors %}
+            <option value="{{ m.id }}" data-faculty="{{ f.id }}" {% if flt.major == m.id %}selected{% endif %}>{{ f.code }} · {{ m.code }} — {{ m.name }}</option>
+            {% endfor %}{% endfor %}
+        </select>
+    </div>
+    <div>
+        <label class="block text-xs font-medium text-slate-600 mb-1.5">ชั้นปี</label>
+        <select name="year"
+                class="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="">ทุกชั้นปี</option>
+            {% for y in range(1, 9) %}
+            <option value="{{ y }}" {% if flt.year == y %}selected{% endif %}>ปี {{ y }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <button type="submit" class="min-h-[40px] text-sm font-medium px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white">กรอง</button>
+    {% if flt.faculty or flt.major or flt.year %}
+    <a href="{{ filter_action }}{% if keep and keep.role %}?role={{ keep.role }}{% endif %}"
+       class="min-h-[40px] inline-flex items-center text-sm px-3 text-slate-500 hover:text-slate-800">ล้างตัวกรอง</a>
+    {% endif %}
+</form>
+<script>
+// Major list follows the chosen faculty (also used by the per-student edit forms).
+// Runs after the page is parsed so edit forms further down are included.
+document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('[data-faculty-select]').forEach(fac => {
+    const major = fac.closest('form').querySelector('[data-major-select]');
+    const sync = () => {
+        major.querySelectorAll('option[data-faculty]').forEach(o => {
+            o.hidden = !!fac.value && o.dataset.faculty !== fac.value;
+        });
+        const chosen = major.selectedOptions[0];
+        if (chosen && chosen.hidden) major.value = '';
+    };
+    fac.addEventListener('change', sync);
+    sync();
+}));
+</script>

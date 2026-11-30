@@ -1,0 +1,77 @@
+"""Phase 4a (2026-11-30): faculty / major / year filter, label and admin edit parsing."""
+import unittest
+
+from werkzeug.datastructures import MultiDict
+
+from app.services import academic
+
+FAC_COC = {"id": "f-coc", "code": "CoC", "name": "วิทยาลัยการคอมพิวเตอร์"}
+FAC_FTE = {"id": "f-fte", "code": "FTE", "name": "คณะเทคโนโลยีและสิ่งแวดล้อม"}
+MAJORS = {
+    "m-se": {"id": "m-se", "faculty_id": "f-coc", "code": "SE", "faculty": FAC_COC},
+    "m-coe-coc": {"id": "m-coe-coc", "faculty_id": "f-coc", "code": "COE", "faculty": FAC_COC},
+    "m-coe-fte": {"id": "m-coe-fte", "faculty_id": "f-fte", "code": "COE", "faculty": FAC_FTE},
+}
+
+
+def flt(**kw):
+    return academic.parse_filter(MultiDict(kw))
+
+
+class FilterTests(unittest.TestCase):
+    se3 = {"major_id": "m-se", "year_level": 3}
+    coe_fte1 = {"major_id": "m-coe-fte", "year_level": 1}
+    blank = {"major_id": None, "year_level": None}
+
+    def test_empty_filter_is_inactive(self):
+        self.assertFalse(academic.is_active(flt()))
+
+    def test_faculty_filter_uses_the_major_s_faculty(self):
+        f = flt(faculty="f-coc")
+        self.assertTrue(academic.matches(self.se3, f, MAJORS))
+        self.assertFalse(academic.matches(self.coe_fte1, f, MAJORS))
+        self.assertFalse(academic.matches(self.blank, f, MAJORS))
+
+    def test_same_major_code_in_two_faculties_is_kept_apart(self):
+        f = flt(major="m-coe-coc")
+        self.assertFalse(academic.matches(self.coe_fte1, f, MAJORS))
+
+    def test_year_filter(self):
+        self.assertTrue(academic.matches(self.se3, flt(year="3"), MAJORS))
+        self.assertFalse(academic.matches(self.se3, flt(year="1"), MAJORS))
+
+    def test_bad_year_is_ignored(self):
+        self.assertIsNone(flt(year="9")["year"])
+        self.assertIsNone(flt(year="x")["year"])
+
+
+class LabelTests(unittest.TestCase):
+    def test_full_label(self):
+        self.assertEqual(academic.label({"major_id": "m-se", "year_level": 3}, MAJORS), "CoC · SE · ปี 3")
+
+    def test_empty_label(self):
+        self.assertEqual(academic.label({"major_id": None, "year_level": None}, MAJORS), "")
+
+
+class UpdateTests(unittest.TestCase):
+    def parse(self, **form):
+        return academic.parse_update(MultiDict(form), MAJORS)
+
+    def test_valid_update(self):
+        self.assertEqual(self.parse(major_id="m-se", year_level="2"),
+                         ({"major_id": "m-se", "year_level": 2}, None))
+
+    def test_blank_clears_both(self):
+        self.assertEqual(self.parse(major_id="", year_level=""),
+                         ({"major_id": None, "year_level": None}, None))
+
+    def test_unknown_major_rejected(self):
+        self.assertIsNone(self.parse(major_id="nope")[0])
+
+    def test_year_out_of_range_rejected(self):
+        self.assertIsNone(self.parse(year_level="0")[0])
+        self.assertIsNone(self.parse(year_level="9")[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

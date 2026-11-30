@@ -1,0 +1,81 @@
+"""Faculty / major / year level of students (Phase 4, 2026-11-30).
+
+A student's faculty comes from their major (users.major_id -> majors.faculty_id).
+The admin pages share one filter: ?faculty=<id>&major=<id>&year=<1-8>.
+Lists are small (one campus), so rows are filtered in Python after one read.
+"""
+from app import supabase_admin
+
+YEARS = range(1, 9)
+
+
+def catalog():
+    """(faculties, majors_by_id). Each faculty dict gets a 'majors' list, sorted by code."""
+    faculties = (supabase_admin.table("faculties").select("id, code, name")
+                 .order("code").execute().data or [])
+    majors = (supabase_admin.table("majors").select("id, faculty_id, code, name")
+              .order("code").execute().data or [])
+    by_faculty = {f["id"]: f for f in faculties}
+    for f in faculties:
+        f["majors"] = []
+    majors_by_id = {}
+    for m in majors:
+        m["faculty"] = by_faculty.get(m["faculty_id"])
+        majors_by_id[m["id"]] = m
+        if m["faculty"]:
+            m["faculty"]["majors"].append(m)
+    return faculties, majors_by_id
+
+
+def parse_filter(args):
+    """The filter from a request's query string; unknown values are dropped."""
+    year = args.get("year", "")
+    return {
+        "faculty": args.get("faculty", "").strip(),
+        "major": args.get("major", "").strip(),
+        "year": int(year) if year.isdigit() and int(year) in YEARS else None,
+    }
+
+
+def is_active(flt):
+    return bool(flt["faculty"] or flt["major"] or flt["year"])
+
+
+def matches(user, flt, majors_by_id):
+    """True if a user row (with major_id, year_level) passes the filter."""
+    if not user:
+        return False
+    major = majors_by_id.get(user.get("major_id"))
+    if flt["major"] and (not major or major["id"] != flt["major"]):
+        return False
+    if flt["faculty"] and (not major or major["faculty_id"] != flt["faculty"]):
+        return False
+    if flt["year"] and user.get("year_level") != flt["year"]:
+        return False
+    return True
+
+
+def label(user, majors_by_id):
+    """'CoC · SE · ปี 3' for display, or '' when nothing is set."""
+    if not user:
+        return ""
+    major = majors_by_id.get(user.get("major_id"))
+    parts = []
+    if major:
+        if major.get("faculty"):
+            parts.append(major["faculty"]["code"])
+        parts.append(major["code"])
+    if user.get("year_level"):
+        parts.append(f"ปี {user['year_level']}")
+    return " · ".join(parts)
+
+
+def parse_update(form, majors_by_id):
+    """(fields, error) for an admin edit: major_id and year_level, either may be blank."""
+    major_id = form.get("major_id", "").strip() or None
+    year = form.get("year_level", "").strip()
+    if major_id and major_id not in majors_by_id:
+        return None, "ไม่พบสาขานี้"
+    if year and not (year.isdigit() and int(year) in YEARS):
+        return None, "ชั้นปีต้องเป็น 1–8"
+    return {"major_id": major_id, "year_level": int(year) if year else None}, None

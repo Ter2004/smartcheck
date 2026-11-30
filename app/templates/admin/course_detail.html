@@ -184,12 +184,13 @@
 
 <!-- Add Students Modal -->
 <div class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4" id="addModal">
-    <div class="bg-white rounded-2xl shadow-xl w-full max-w-xl max-h-[90vh] flex flex-col">
+    {# Sizes inline: these width/height classes are not in the compiled stylesheet. #}
+    <div class="bg-white rounded-2xl shadow-xl w-full flex flex-col" style="max-width:32rem;max-height:90vh">
         <div class="px-6 py-5 border-b border-slate-100">
             <h3 class="text-base font-semibold text-slate-900">เพิ่มนักศึกษาเข้าวิชา {{ course.code }}</h3>
         </div>
         <form method="POST" action="{{ url_for('admin.course_enroll', course_id=course.id) }}"
-              class="px-6 py-5 flex flex-col gap-3 min-h-0" id="addStudentsForm">
+              class="px-6 py-5 flex flex-col gap-3" style="min-height:0" id="addStudentsForm">
             {% set pick_cls = "w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" %}
             <div class="grid grid-cols-2 gap-2">
                 <div>
@@ -209,7 +210,7 @@
                     </select>
                 </div>
             </div>
-            {# Year chips: none pressed = every year; press one or more to narrow. #}
+            {# Year chips: one at a time; press the pressed one again for every year. #}
             <div class="flex flex-wrap gap-2" role="group" aria-label="ชั้นปี" id="pickYears">
                 {% for y in range(1, 5) %}
                 <button type="button" data-year="{{ y }}" aria-pressed="false"
@@ -218,11 +219,13 @@
             </div>
             <style>
             .year-chip[aria-pressed="true"] { background:#4f46e5; border-color:#4f46e5; color:#fff; }
+            #pickList { max-height:16rem; overflow-y:auto; }
+            #pickSubmit:disabled { background:#cbd5e1; cursor:not-allowed; }
             </style>
             <input type="search" id="studentSearch" placeholder="ค้นหาชื่อหรือรหัสนักศึกษา..." aria-label="ค้นหาชื่อหรือรหัสนักศึกษา"
                    class="{{ pick_cls }}">
 
-            <div class="border border-slate-200 rounded-lg flex flex-col min-h-0">
+            <div class="border border-slate-200 rounded-lg flex flex-col" style="min-height:0">
                 <label class="flex items-center gap-3 px-3 py-2.5 border-b border-slate-100 bg-slate-50 rounded-t-lg cursor-pointer">
                     <input type="checkbox" id="pickAll" class="w-4 h-4 accent-indigo-600">
                     <span class="text-sm font-medium text-slate-700">เลือกทุกคนที่แสดง</span>
@@ -365,7 +368,9 @@ document.querySelectorAll('[id$="Modal"]').forEach(o =>
 
     [fac, major].forEach(el => el.addEventListener('change', applyFilter));
     chips.forEach(c => c.addEventListener('click', () => {
-        c.setAttribute('aria-pressed', c.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
+        const turnOn = c.getAttribute('aria-pressed') !== 'true';
+        chips.forEach(o => o.setAttribute('aria-pressed', 'false'));   // one year at a time
+        c.setAttribute('aria-pressed', turnOn ? 'true' : 'false');
         applyFilter();
     }));
     search.addEventListener('input', applyFilter);

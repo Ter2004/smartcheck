@@ -74,10 +74,12 @@
 </div>
 
 <!-- Enrolled students card -->
+{% set filter_action = url_for('admin.course_detail', course_id=course.id) %}
+{% include "admin/_academic_filter.html" %}
 <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
     <div class="px-5 py-4 border-b border-slate-100">
         <h2 class="text-sm font-semibold text-slate-800">นักศึกษาที่ลงทะเบียน
-            <span class="ml-1.5 text-xs font-normal text-slate-400">({{ enrolled|length }} คน)</span>
+            <span class="ml-1.5 text-xs font-normal text-slate-400">({% if enrolled|length != enrolled_total %}แสดง {{ enrolled|length }} จาก {% endif %}{{ enrolled_total }} คน)</span>
         </h2>
     </div>
     <table class="w-full">
@@ -85,6 +87,7 @@
             <tr class="bg-slate-50">
                 <th class="text-left text-xs font-medium text-slate-500 px-5 py-2.5">รหัสนักศึกษา</th>
                 <th class="text-left text-xs font-medium text-slate-500 px-4 py-2.5">ชื่อ-นามสกุล</th>
+                <th class="text-left text-xs font-medium text-slate-500 px-4 py-2.5 hidden sm:table-cell">คณะ · สาขา · ปี</th>
                 <th class="text-left text-xs font-medium text-slate-500 px-4 py-2.5 hidden sm:table-cell">อีเมล</th>
                 <th class="px-4 py-2.5"></th>
             </tr>
@@ -97,6 +100,9 @@
                 </td>
                 <td class="px-4 py-3.5">
                     <span class="text-sm font-medium text-slate-800">{{ e.users.full_name }}</span>
+                </td>
+                <td class="px-4 py-3.5 hidden sm:table-cell">
+                    <span class="text-xs {% if e.academic %}text-slate-600{% else %}text-slate-300{% endif %}">{{ e.academic or '—' }}</span>
                 </td>
                 <td class="px-4 py-3.5 hidden sm:table-cell">
                     <span class="text-xs text-slate-400">{{ e.users.email }}</span>
@@ -113,7 +119,7 @@
             </tr>
         {% else %}
             <tr>
-                <td colspan="4" class="px-5 py-12 text-center text-sm text-slate-400">ยังไม่มีนักศึกษา</td>
+                <td colspan="5" class="px-5 py-12 text-center text-sm text-slate-400">{% if flt.faculty or flt.major or flt.year %}ไม่มีนักศึกษาที่ตรงกับตัวกรอง{% else %}ยังไม่มีนักศึกษา{% endif %}</td>
             </tr>
         {% endfor %}
         </tbody>
@@ -184,15 +190,17 @@
         </div>
         <form method="POST" action="{{ url_for('admin.course_enroll', course_id=course.id) }}" class="px-6 py-5 space-y-4">
             <p class="text-xs text-slate-400">เลือกได้หลายคน (กด Ctrl/Cmd ค้างไว้)</p>
-            <input type="text" id="studentSearch" placeholder="ค้นหาชื่อหรือรหัสนักศึกษา..."
+            <input type="text" id="studentSearch" placeholder="ค้นหาชื่อ รหัส คณะ สาขา หรือ 'ปี 3'..."
                    class="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 mb-2"
                    oninput="filterStudents(this.value)">
             <select name="student_ids" multiple
                     class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 h-48" required>
                 {% for s in available %}
-                <option value="{{ s.id }}" data-label="{{ s.full_name|lower }} {{ s.student_id or '' }} {{ s.email }}">{{ s.full_name }} ({{ s.student_id or s.email }})</option>
+                <option value="{{ s.id }}" data-label="{{ s.full_name|lower }} {{ s.student_id or '' }} {{ s.email }} {{ s.academic|lower }}">{{ s.full_name }} ({{ s.student_id or s.email }}){% if s.academic %} · {{ s.academic }}{% endif %}</option>
                 {% endfor %}
             </select>
+            <button type="button" onclick="selectShownStudents()"
+                    class="text-xs font-medium text-indigo-600 hover:text-indigo-800">เลือกทุกคนที่แสดงอยู่</button>
             <div class="flex gap-2.5">
                 <button type="button" onclick="hideModal('addModal')"
                         class="flex-1 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-600 text-sm font-medium rounded-xl transition-colors">
@@ -273,6 +281,11 @@ function filterStudents(q) {
     document.querySelectorAll('#addModal select option').forEach(o => {
         o.hidden = !o.dataset.label.includes(q);
     });
+}
+
+// Add a whole major / year at once: search "se ปี 3", then select everyone shown.
+function selectShownStudents() {
+    document.querySelectorAll('#addModal select option').forEach(o => { o.selected = !o.hidden; });
 }
 
 function previewCSV(input) {

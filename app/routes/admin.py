@@ -581,15 +581,18 @@ def course_detail(course_id):
     # นักศึกษาที่ enroll แล้ว
     enrolled_read = _reads.submit(lambda: (
         supabase_admin.table("course_enrollments")
-        .select("id, student_id, users(full_name, email, student_id)")
+        .select("id, student_id, users(full_name, email, student_id, major_id, year_level)")
         .eq("course_id", course_id)
         .execute()
         .data or []
     ))
+    from app.services import academic
+    flt = academic.parse_filter(request.args)
+    catalog_read = _reads.submit(academic.catalog)
     # นักศึกษาทั้งหมด (ที่ยังไม่ได้ enroll คัดด้านล่าง)
     students_read = _reads.submit(lambda: (
         supabase_admin.table("users")
-        .select("id, full_name, email, student_id")
+        .select("id, full_name, email, student_id, major_id, year_level")
         .eq("role", "student")
         .order("full_name")
         .execute()
@@ -620,7 +623,7 @@ def course_detail(course_id):
     )
     course = course.data if course else None
     if not course:
-        for read in (enrolled_read, students_read, schedules_read, beacons_read):
+        for read in (enrolled_read, students_read, schedules_read, beacons_read, catalog_read):
             read.cancel()
         flash("ไม่พบวิชานี้", "danger")
         return redirect(url_for("admin.courses"))
@@ -630,11 +633,19 @@ def course_detail(course_id):
     available = [s for s in students_read.result() if s["id"] not in enrolled_ids]
     schedules = schedules_read.result()
     beacons = beacons_read.result()
+    faculties, majors_by_id = catalog_read.result()
+    enrolled_total = len(enrolled)
+    if academic.is_active(flt):
+        enrolled = [e for e in enrolled if academic.matches(e.get("users"), flt, majors_by_id)]
+    for e in enrolled:
+        e["academic"] = academic.label(e.get("users"), majors_by_id)
+    for s in available:
+        s["academic"] = academic.label(s, majors_by_id)
 
     return render_template("admin/course_detail.html",
-                           course=course, enrolled=enrolled,
+                           course=course, enrolled=enrolled, enrolled_total=enrolled_total,
                            available=available, schedules=schedules,
-                           beacons=beacons)
+                           beacons=beacons, faculties=faculties, flt=flt)
 
 
 @admin_bp.route("/courses/<course_id>/enroll", methods=["POST"])
@@ -852,13 +863,22 @@ def term():
 @login_required
 @role_required("admin")
 def biometrics():
+    from app.services import academic
+    flt = academic.parse_filter(request.args)
+    catalog_read = _reads.submit(academic.catalog)
     res = (
         supabase_admin.table("student_biometrics")
-        .select("*, users(full_name, email, student_id)")
+        .select("*, users(full_name, email, student_id, major_id, year_level)")
         .order("updated_at", desc=True)
         .execute()
     )
     records = res.data or []
+    faculties, majors_by_id = catalog_read.result()
+    # Filter before the photo URLs and enrollment reads, so they cover only shown rows.
+    if academic.is_active(flt):
+        records = [r for r in records if academic.matches(r.get("users"), flt, majors_by_id)]
+    for r in records:
+        r["academic"] = academic.label(r.get("users"), majors_by_id)
     user_ids = [r["user_id"] for r in records if r.get("user_id")]
 
     # Latest consent_logs entry per student (PDPA status column), read beside the v2 rows.
@@ -905,7 +925,8 @@ def biometrics():
     except Exception:
         consent_map = {}  # Non-fatal — table may not exist yet in older envs
 
-    return render_template("admin/biometrics.html", records=records, consent_map=consent_map)
+    return render_template("admin/biometrics.html", records=records, consent_map=consent_map,
+                           faculties=faculties, flt=flt)
 
 
 def _signed_photo_urls(paths):

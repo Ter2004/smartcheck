@@ -110,6 +110,7 @@
                             </span>
                             {% endif %}
                             <span class="font-medium">{{ u.full_name }}</span>
+                            {% if u.is_active is defined and not u.is_active %}<span class="sc-badge plain">ปลดออก</span>{% endif %}
                         </div>
                     </td>
                     <td class="c-status">

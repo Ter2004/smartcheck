@@ -12,7 +12,9 @@ ALTER TABLE public.audit_logs ADD CONSTRAINT audit_logs_event_type_check CHECK (
     -- written by the code (grep event_type= in app/)
     'face_duplicate_blocked', 'consent_withdrawn_data_deleted',
     'consent_withdrawn_data_deleted_by_admin', 'reset_enrollment_attempts',
-    'beacon_secret_rotated', 'term_set', 'line_unlinked'
+    'beacon_secret_rotated', 'term_set', 'line_unlinked',
+    -- 2026-12-01: admin retire / restore / permanent-delete of a user
+    'user_retired', 'user_restored', 'user_deleted'
 ));
 
 -- ── Verification (the last row must read END) ─────────────────────────────

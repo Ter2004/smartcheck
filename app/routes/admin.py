@@ -145,6 +145,76 @@ def user_academic_update(user_id):
     return redirect(back)
 
 
+def _users_back():
+    """Where a user action returns to: the users page, keeping the role tab if given."""
+    back = request.form.get("next") or url_for("admin.users")
+    return back if back.startswith("/admin/users") else url_for("admin.users")
+
+
+@admin_bp.route("/users/<user_id>/active", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect_form
+def user_set_active(user_id):
+    """Retire a student or teacher (is_active=false) or restore them. Retiring blocks
+    login and drops them from the next account re-check, but keeps every record."""
+    back = _users_back()
+    if user_id == session["user_id"]:
+        flash("เปลี่ยนสถานะบัญชีตัวเองไม่ได้", "danger")
+        return redirect(back)
+    active = request.form.get("active") == "1"
+    res = (supabase_admin.table("users").select("role, full_name")
+           .eq("id", user_id).maybe_single().execute())
+    target = res.data if res else None
+    if not target:
+        flash("ไม่พบผู้ใช้", "danger")
+        return redirect(back)
+    if target["role"] == "admin":
+        flash("ปลดผู้ดูแลระบบออกไม่ได้", "danger")
+        return redirect(back)
+    try:
+        supabase_admin.table("users").update({"is_active": active}).eq("id", user_id).execute()
+        log_audit_event(supabase_admin, actor_id=session["user_id"], actor_role="admin",
+                        event_type="user_restored" if active else "user_retired", target_id=user_id)
+        flash((f"คืนสถานะ {target['full_name']} แล้ว" if active
+               else f"ปลด {target['full_name']} ออกแล้ว — เข้าระบบไม่ได้ แต่ประวัติยังอยู่ครบ"), "success")
+    except Exception as e:
+        flash(f"บันทึกไม่สำเร็จ: {_friendly_error(e)}", "danger")
+    return redirect(back)
+
+
+@admin_bp.route("/users/<user_id>/delete", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect_form
+def user_delete(user_id):
+    """Permanently delete a STUDENT and everything tied to them (attendance, course
+    enrolments, face data, consent) through ON DELETE CASCADE. Cannot be undone."""
+    back = _users_back()
+    if user_id == session["user_id"]:
+        flash("ลบบัญชีตัวเองไม่ได้", "danger")
+        return redirect(back)
+    res = (supabase_admin.table("users").select("role, full_name, student_id")
+           .eq("id", user_id).maybe_single().execute())
+    target = res.data if res else None
+    if not target:
+        flash("ไม่พบผู้ใช้", "danger")
+        return redirect(back)
+    if target["role"] != "student":
+        flash("ลบถาวรได้เฉพาะนักศึกษา (อาจารย์/ผู้ดูแลให้ใช้ปลดออกแทน)", "danger")
+        return redirect(back)
+    try:
+        # Log before the row is gone, so the record keeps who was removed.
+        log_audit_event(supabase_admin, actor_id=session["user_id"], actor_role="admin",
+                        event_type="user_deleted", target_id=user_id,
+                        metadata={"student_id": target.get("student_id"), "full_name": target["full_name"]})
+        supabase_admin.table("users").delete().eq("id", user_id).eq("role", "student").execute()
+        flash(f"ลบ {target['full_name']} และข้อมูลทั้งหมดถาวรแล้ว", "success")
+    except Exception as e:
+        flash(f"ลบไม่สำเร็จ: {_friendly_error(e)}", "danger")
+    return redirect(back)
+
+
 # ─── Faculties and majors ─────────────────────────────────────
 
 @admin_bp.route("/academic")

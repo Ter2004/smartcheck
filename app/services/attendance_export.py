@@ -88,7 +88,7 @@ def collect_codes(db, course_id, term, today):
                           .in_("session_id", session_ids).order("id")):
             marks[(a["session_id"], a["student_id"])] = a
     enrolled = read_all(lambda: db.table("course_enrollments")
-                        .select("student_id, users(full_name, student_id)")
+                        .select("student_id, users(full_name, student_id, is_active)")
                         .eq("course_id", course_id).order("id"))
     students = []
     for e in enrolled:
@@ -97,7 +97,8 @@ def collect_codes(db, course_id, term, today):
                          marks.get((by_date[d]["id"], e["student_id"])) if d in by_date else None)
                for d in dates]
         students.append({"id": e["student_id"], "student_id": user.get("student_id") or "",
-                         "name": user.get("full_name") or "", "codes": row})
+                         "name": user.get("full_name") or "", "codes": row,
+                         "active": user.get("is_active", True)})
     students.sort(key=lambda s: (s["student_id"], s["name"]))
     return dates, by_date, students
 

@@ -77,7 +77,10 @@
                             {% else %}bg-indigo-100 text-indigo-700{% endif %}">
                             {{ u.full_name[0]|upper if u.full_name else '?' }}
                         </div>
-                        <span class="text-sm font-medium text-slate-800">{{ u.full_name }}</span>
+                        <span class="text-sm font-medium {{ 'text-slate-400' if not u.is_active else 'text-slate-800' }}">{{ u.full_name }}</span>
+                        {% if not u.is_active %}
+                        <span class="inline-flex items-center text-xs font-medium bg-slate-100 text-slate-500 border border-slate-200 px-2 py-0.5 rounded-full">ปลดออกแล้ว</span>
+                        {% endif %}
                     </div>
                 </td>
                 <td class="px-4 py-3.5 hidden sm:table-cell">
@@ -143,6 +146,34 @@
                     </span>
                     {% endif %}
                     {% endif %}
+                    {% if u.role != 'admin' and u.id != session['user_id'] %}
+                    <div class="mt-2 flex flex-wrap items-center gap-3">
+                        {% if u.is_active %}
+                        <form method="POST" action="{{ url_for('admin.user_set_active', user_id=u.id) }}"
+                              data-confirm="ปลด {{ u.full_name }} ออกจากระบบ? จะเข้าสู่ระบบไม่ได้ แต่ประวัติทั้งหมดยังอยู่ และคืนสถานะได้ภายหลัง">
+                            <input type="hidden" name="next" value="{{ request.full_path }}">
+                            <input type="hidden" name="active" value="0">
+                            <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
+                            <button type="submit" class="text-xs font-medium text-slate-500 hover:text-slate-800">ปลดออก</button>
+                        </form>
+                        {% else %}
+                        <form method="POST" action="{{ url_for('admin.user_set_active', user_id=u.id) }}">
+                            <input type="hidden" name="next" value="{{ request.full_path }}">
+                            <input type="hidden" name="active" value="1">
+                            <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
+                            <button type="submit" class="text-xs font-medium text-indigo-600 hover:text-indigo-800">คืนสถานะ</button>
+                        </form>
+                        {% endif %}
+                        {% if u.role == 'student' %}
+                        <form method="POST" action="{{ url_for('admin.user_delete', user_id=u.id) }}"
+                              data-confirm="ลบ {{ u.full_name }} ถาวร? จะลบประวัติการเข้าเรียน การลงทะเบียนวิชา ข้อมูลใบหน้า และความยินยอมทั้งหมด กู้คืนไม่ได้ — ถ้าแค่ต้องการให้เข้าระบบไม่ได้ ให้ใช้ ปลดออก แทน">
+                            <input type="hidden" name="next" value="{{ request.full_path }}">
+                            <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
+                            <button type="submit" class="text-xs font-medium text-rose-600 hover:text-rose-800">ลบถาวร</button>
+                        </form>
+                        {% endif %}
+                    </div>
+                    {% endif %}
                 </td>
                 <td class="px-4 py-3.5 hidden lg:table-cell">
                     <span class="text-xs text-slate-500">{{ u.created_at | thai_date }}</span>
@@ -190,5 +221,10 @@ function filterUsers(q) {
     });
     document.getElementById('userCount').textContent = visible + ' คน';
 }
+
+// Retire and permanent-delete forms confirm first; the message (with the name) is
+// in data-confirm, never inlined into an onsubmit handler.
+document.querySelectorAll('form[data-confirm]').forEach(f =>
+    f.addEventListener('submit', e => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
 </script>
 {% endblock %}

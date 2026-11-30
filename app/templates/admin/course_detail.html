@@ -76,7 +76,7 @@
 <!-- Enrolled students card -->
 {% set filter_action = url_for('admin.course_detail', course_id=course.id) %}
 {% include "admin/_academic_filter.html" %}
-<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" data-filter-results>
     <div class="px-5 py-4 border-b border-slate-100">
         <h2 class="text-sm font-semibold text-slate-800">นักศึกษาที่ลงทะเบียน
             <span class="ml-1.5 text-xs font-normal text-slate-400">({% if enrolled|length != enrolled_total %}แสดง {{ enrolled|length }} จาก {% endif %}{{ enrolled_total }} คน)</span>
@@ -184,31 +184,76 @@
 
 <!-- Add Students Modal -->
 <div class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4" id="addModal">
-    <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-xl max-h-[90vh] flex flex-col">
         <div class="px-6 py-5 border-b border-slate-100">
             <h3 class="text-base font-semibold text-slate-900">เพิ่มนักศึกษาเข้าวิชา {{ course.code }}</h3>
         </div>
-        <form method="POST" action="{{ url_for('admin.course_enroll', course_id=course.id) }}" class="px-6 py-5 space-y-4">
-            <p class="text-xs text-slate-400">เลือกได้หลายคน (กด Ctrl/Cmd ค้างไว้)</p>
-            <input type="text" id="studentSearch" placeholder="ค้นหาชื่อ รหัส คณะ สาขา หรือ 'ปี 3'..."
-                   class="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 mb-2"
-                   oninput="filterStudents(this.value)">
-            <select name="student_ids" multiple
-                    class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 h-48" required>
-                {% for s in available %}
-                <option value="{{ s.id }}" data-label="{{ s.full_name|lower }} {{ s.student_id or '' }} {{ s.email }} {{ s.academic|lower }}">{{ s.full_name }} ({{ s.student_id or s.email }}){% if s.academic %} · {{ s.academic }}{% endif %}</option>
+        <form method="POST" action="{{ url_for('admin.course_enroll', course_id=course.id) }}"
+              class="px-6 py-5 flex flex-col gap-3 min-h-0" id="addStudentsForm">
+            {% set pick_cls = "w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" %}
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label for="pickFaculty" class="block text-xs font-medium text-slate-600 mb-1">คณะ</label>
+                    <select id="pickFaculty" class="{{ pick_cls }}">
+                        <option value="">ทุกคณะ</option>
+                        {% for f in faculties %}<option value="{{ f.id }}">{{ f.code }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="pickMajor" class="block text-xs font-medium text-slate-600 mb-1">สาขา</label>
+                    <select id="pickMajor" class="{{ pick_cls }}">
+                        <option value="">ทุกสาขา</option>
+                        {% for f in faculties %}{% for m in f.majors %}
+                        <option value="{{ m.id }}" data-faculty="{{ f.id }}">{{ m.code }}</option>
+                        {% endfor %}{% endfor %}
+                    </select>
+                </div>
+            </div>
+            {# Year chips: none pressed = every year; press one or more to narrow. #}
+            <div class="flex flex-wrap gap-2" role="group" aria-label="ชั้นปี" id="pickYears">
+                {% for y in range(1, 5) %}
+                <button type="button" data-year="{{ y }}" aria-pressed="false"
+                        class="year-chip text-sm px-3.5 py-1.5 rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50">ชั้นปีที่ {{ y }}</button>
                 {% endfor %}
-            </select>
-            <button type="button" onclick="selectShownStudents()"
-                    class="text-xs font-medium text-indigo-600 hover:text-indigo-800">เลือกทุกคนที่แสดงอยู่</button>
+            </div>
+            <style>
+            .year-chip[aria-pressed="true"] { background:#4f46e5; border-color:#4f46e5; color:#fff; }
+            </style>
+            <input type="search" id="studentSearch" placeholder="ค้นหาชื่อหรือรหัสนักศึกษา..." aria-label="ค้นหาชื่อหรือรหัสนักศึกษา"
+                   class="{{ pick_cls }}">
+
+            <div class="border border-slate-200 rounded-lg flex flex-col min-h-0">
+                <label class="flex items-center gap-3 px-3 py-2.5 border-b border-slate-100 bg-slate-50 rounded-t-lg cursor-pointer">
+                    <input type="checkbox" id="pickAll" class="w-4 h-4 accent-indigo-600">
+                    <span class="text-sm font-medium text-slate-700">เลือกทุกคนที่แสดง</span>
+                    <span class="ml-auto text-xs text-slate-400" id="pickShown"></span>
+                </label>
+                <div class="overflow-y-auto max-h-64 divide-y divide-slate-50" id="pickList">
+                    {% for s in available %}
+                    <label class="flex items-center gap-3 px-3 py-2 hover:bg-slate-50 cursor-pointer"
+                           data-faculty="{{ s.faculty_id }}" data-major="{{ s.major_id or '' }}" data-year="{{ s.year_level or '' }}"
+                           data-label="{{ s.full_name|lower }} {{ s.student_id or '' }} {{ s.email|lower }}">
+                        <input type="checkbox" name="student_ids" value="{{ s.id }}" class="w-4 h-4 accent-indigo-600 flex-shrink-0">
+                        <span class="min-w-0 flex-1">
+                            <span class="block text-sm text-slate-800 truncate">{{ s.full_name }}</span>
+                            <span class="block text-xs text-slate-400">{{ s.student_id or s.email }}{% if s.academic %} · {{ s.academic }}{% endif %}</span>
+                        </span>
+                    </label>
+                    {% else %}
+                    <p class="px-3 py-6 text-center text-sm text-slate-400">นักศึกษาทุกคนอยู่ในวิชานี้แล้ว</p>
+                    {% endfor %}
+                    <p class="px-3 py-6 text-center text-sm text-slate-400" id="pickEmpty" hidden>ไม่มีนักศึกษาที่ตรงกับตัวเลือก</p>
+                </div>
+            </div>
+
             <div class="flex gap-2.5">
                 <button type="button" onclick="hideModal('addModal')"
                         class="flex-1 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-600 text-sm font-medium rounded-xl transition-colors">
                     ยกเลิก
                 </button>
-                <button type="submit"
-                        class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-xl transition-colors">
-                    เพิ่ม
+                <button type="submit" id="pickSubmit" disabled
+                        class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-medium rounded-xl transition-colors">
+                    เลือกนักศึกษาก่อน
                 </button>
             </div>
         </form>
@@ -276,17 +321,61 @@ function hideModal(id) {
 document.querySelectorAll('[id$="Modal"]').forEach(o =>
     o.addEventListener('click', e => { if (e.target === o) hideModal(o.id) }));
 
-function filterStudents(q) {
-    q = q.toLowerCase();
-    document.querySelectorAll('#addModal select option').forEach(o => {
-        o.hidden = !o.dataset.label.includes(q);
-    });
-}
+// Add-students box: faculty / major / year dropdowns + name search narrow the list;
+// "select all shown" adds a whole major or year at once. Hidden rows keep their ticks.
+(function () {
+    const fac = document.getElementById('pickFaculty'), major = document.getElementById('pickMajor');
+    const chips = [...document.querySelectorAll('#pickYears [data-year]')];
+    const search = document.getElementById('studentSearch');
+    const all = document.getElementById('pickAll'), submit = document.getElementById('pickSubmit');
+    const rows = [...document.querySelectorAll('#pickList label[data-label]')];
+    if (!fac) return;
+    // style.display, not the hidden attribute: the rows' "flex" class would override it.
+    const shownRows = () => rows.filter(r => r.style.display !== 'none');
 
-// Add a whole major / year at once: search "se ปี 3", then select everyone shown.
-function selectShownStudents() {
-    document.querySelectorAll('#addModal select option').forEach(o => { o.selected = !o.hidden; });
-}
+    function refreshCount() {
+        const shown = shownRows();
+        const ticked = rows.filter(r => r.querySelector('input').checked).length;
+        const shownTicked = shown.filter(r => r.querySelector('input').checked).length;
+        all.checked = shown.length > 0 && shownTicked === shown.length;
+        all.indeterminate = shownTicked > 0 && shownTicked < shown.length;
+        all.disabled = shown.length === 0;
+        document.getElementById('pickShown').textContent = `แสดง ${shown.length} จาก ${rows.length} คน`;
+        submit.disabled = ticked === 0;
+        submit.textContent = ticked ? `เพิ่ม ${ticked} คน` : 'เลือกนักศึกษาก่อน';
+    }
+
+    function applyFilter() {
+        major.querySelectorAll('option[data-faculty]').forEach(o => {
+            o.hidden = !!fac.value && o.dataset.faculty !== fac.value;
+        });
+        if (major.selectedOptions[0]?.hidden) major.value = '';
+        const q = search.value.trim().toLowerCase();
+        const years = chips.filter(c => c.getAttribute('aria-pressed') === 'true').map(c => c.dataset.year);
+        rows.forEach(r => {
+            const hide = (fac.value && r.dataset.faculty !== fac.value)
+                || (major.value && r.dataset.major !== major.value)
+                || (years.length && !years.includes(r.dataset.year))
+                || (q && !r.dataset.label.includes(q));
+            r.style.display = hide ? 'none' : '';
+        });
+        document.getElementById('pickEmpty').hidden = rows.length === 0 || shownRows().length > 0;
+        refreshCount();
+    }
+
+    [fac, major].forEach(el => el.addEventListener('change', applyFilter));
+    chips.forEach(c => c.addEventListener('click', () => {
+        c.setAttribute('aria-pressed', c.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
+        applyFilter();
+    }));
+    search.addEventListener('input', applyFilter);
+    all.addEventListener('change', () => {
+        shownRows().forEach(r => { r.querySelector('input').checked = all.checked; });
+        refreshCount();
+    });
+    document.getElementById('pickList').addEventListener('change', refreshCount);
+    applyFilter();
+})();
 
 function previewCSV(input) {
     const preview = document.getElementById('csvPreview');

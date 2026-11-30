@@ -805,6 +805,8 @@ def course_detail(course_id):
         e["academic"] = academic.label(e.get("users"), majors_by_id)
     for s in available:
         s["academic"] = academic.label(s, majors_by_id)
+        major = majors_by_id.get(s.get("major_id"))
+        s["faculty_id"] = major["faculty_id"] if major else ""   # for the add-students dropdowns
 
     return render_template("admin/course_detail.html",
                            course=course, enrolled=enrolled, enrolled_total=enrolled_total,

@@ -477,8 +477,7 @@ def beacons():
     line_col = ", line_hwid" if current_app.config.get("LINE_BEACON_ENABLED") else ""
     beacons_data = (
         supabase_admin.table("beacons")
-        .select("id, uuid, major, minor, room_name, "
-                "ble_room_code, is_active, ble_secret" + line_col)
+        .select("id, room_name, ble_room_code, is_active, ble_secret" + line_col)
         .order("room_name").execute().data or []
     )
     # Rows are embedded as JSON for the edit modal: never send the key itself.
@@ -528,22 +527,41 @@ def _line_hwid_field():
     return {"line_hwid": value}
 
 
+def _board_fields(beacon_id=None):
+    """Room name and board code from the form (2026-12-01: the only fields the boards use).
+
+    The board code is the firmware's ROOM_ID: 1-8 printable ASCII characters, and no
+    other board may use it, so a phone hearing it knows which board's key to check.
+    """
+    room = (request.form.get("room_name") or "").strip()
+    code = (request.form.get("ble_room_code") or "").strip()
+    if not room:
+        raise ValueError("กรุณากรอกชื่อห้อง")
+    if not (1 <= len(code) <= 8 and all(33 <= ord(c) <= 126 for c in code)):
+        raise ValueError("รหัสบอร์ดต้องเป็นตัวอังกฤษ ตัวเลข หรือ - ไม่เกิน 8 ตัว และไม่มีช่องว่าง")
+    taken = (supabase_admin.table("beacons").select("id").eq("ble_room_code", code).execute().data or [])
+    if any(row.get("id") != beacon_id for row in taken):
+        raise ValueError(f"รหัสบอร์ด {code} มีบอร์ดอื่นใช้อยู่แล้ว")
+    return {"room_name": room, "ble_room_code": code}
+
+
 @admin_bp.route("/beacons/add", methods=["POST"])
 @login_required
 @role_required("admin")
 @csrf_protect_form
 def beacon_add():
+    import uuid
     try:
         supabase_admin.table("beacons").insert({
-            "uuid": request.form["uuid"].strip(),
-            "major": int(request.form["major"]),
-            "minor": int(request.form["minor"]),
-            "room_name": request.form["room_name"].strip(),
-            "ble_room_code": (request.form.get("ble_room_code") or "").strip() or None,
+            # uuid/major/minor belong to the old iBeacon check: still NOT NULL, no longer read.
+            "uuid": str(uuid.uuid4()).upper(), "major": 1, "minor": 1,
+            **_board_fields(),
             "is_active": True,
             **_line_hwid_field(),
         }).execute()
-        flash("เพิ่ม Beacon สำเร็จ", "success")
+        flash("เพิ่มบอร์ดแล้ว — กด \"สร้าง secret\" แล้วใส่รหัสลับในบอร์ดก่อนใช้งาน", "success")
+    except ValueError as e:
+        flash(f"เพิ่มไม่สำเร็จ: {e}", "danger")
     except Exception as e:
         flash(f"เพิ่มไม่สำเร็จ: {_friendly_error(e)}", "danger")
     return redirect(url_for("admin.beacons"))
@@ -556,15 +574,13 @@ def beacon_add():
 def beacon_edit(beacon_id):
     try:
         supabase_admin.table("beacons").update({
-            "uuid": request.form["uuid"].strip(),
-            "major": int(request.form["major"]),
-            "minor": int(request.form["minor"]),
-            "room_name": request.form["room_name"].strip(),
-            "ble_room_code": (request.form.get("ble_room_code") or "").strip() or None,
+            **_board_fields(beacon_id),
             "is_active": request.form.get("is_active") == "on",
             **_line_hwid_field(),
         }).eq("id", beacon_id).execute()
-        flash("แก้ไข Beacon สำเร็จ", "success")
+        flash("แก้ไขบอร์ดแล้ว", "success")
+    except ValueError as e:
+        flash(f"แก้ไขไม่สำเร็จ: {e}", "danger")
     except Exception as e:
         flash(f"แก้ไขไม่สำเร็จ: {_friendly_error(e)}", "danger")
     return redirect(url_for("admin.beacons"))

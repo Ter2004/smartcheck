@@ -100,5 +100,87 @@ class BeaconSecretTests(unittest.TestCase):
         self.assertTrue(re.search(r"ble_secret ~ '\^\[0-9a-f\]\{64\}\$'", sql))
 
 
+class Boards:
+    """beacons table that filters by eq() and records writes (board form tests)."""
+
+    def __init__(self, rows):
+        self.rows, self.inserts, self.updates = rows, [], []
+
+    def table(self, _name):
+        db, filters, write = self, [], {}
+
+        class Q:
+            def select(self, *_):
+                return self
+
+            def order(self, *_, **__):
+                return self
+
+            def eq(self, k, v):
+                filters.append((k, v))
+                return self
+
+            def insert(self, row):
+                write["insert"] = row
+                return self
+
+            def update(self, row):
+                write["update"] = row
+                return self
+
+            def execute(self):
+                if "insert" in write:
+                    db.inserts.append(write["insert"])
+                elif "update" in write:
+                    db.updates.append((write["update"], filters))
+                return SimpleNamespace(data=[r for r in db.rows if all(r.get(k) == v for k, v in filters)])
+        return Q()
+
+
+class BoardFormTests(unittest.TestCase):
+    """2026-12-01: the form asks only for what the boards use (room name, board code)."""
+
+    def setUp(self):
+        templates = Path(admin.__file__).resolve().parents[1] / "templates"
+        self.web = Flask(__name__, template_folder=str(templates))
+        self.web.config.update(SECRET_KEY="test", RATELIMIT_ENABLED=False)
+        app.limiter.init_app(self.web)
+        for bp, prefix in [(auth.auth_bp, None), (admin.admin_bp, "/admin"),
+                           (teacher.teacher_bp, "/teacher"), (student.student_bp, "/student")]:
+            self.web.register_blueprint(bp, url_prefix=prefix)
+        self.db = Boards([dict(BEACON, room_name="6601", ble_room_code="6601A")])
+        patcher = patch.object(admin, "supabase_admin", self.db)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = self.web.test_client()
+        with self.client.session_transaction() as session:
+            session.update(user_id="admin-1", user_role="admin", csrf_token="csrf")
+
+    def post(self, path, **form):
+        return self.client.post(path, data={"csrf_token": "csrf", **form})
+
+    def test_page_has_no_old_ibeacon_fields(self):
+        page = self.client.get("/admin/beacons").get_data(as_text=True)
+        for gone in ('name="uuid"', 'name="major"', 'name="minor"', "Major / Minor"):
+            self.assertNotIn(gone, page)
+        self.assertIn('<option value="6601">', page)   # room names to pick from
+
+    def test_add_fills_the_old_columns_itself(self):
+        self.post("/admin/beacons/add", room_name="6601", ble_room_code="6601B")
+        row = self.db.inserts[0]
+        self.assertEqual((row["room_name"], row["ble_room_code"], row["major"], row["minor"]), ("6601", "6601B", 1, 1))
+        self.assertEqual(len(row["uuid"]), 36)
+
+    def test_a_board_code_is_used_once_and_fits_the_board(self):
+        for code in ("6601A", "TOO-LONG-1", "66 01"):
+            self.post("/admin/beacons/add", room_name="6601", ble_room_code=code)
+        self.assertEqual(self.db.inserts, [])
+
+    def test_edit_keeps_its_own_code_and_leaves_the_old_columns(self):
+        self.post("/admin/beacons/b1/edit", room_name="6601", ble_room_code="6601A", is_active="on")
+        change, _ = self.db.updates[0]
+        self.assertEqual(change, {"room_name": "6601", "ble_room_code": "6601A", "is_active": True})
+
+
 if __name__ == "__main__":
     unittest.main()

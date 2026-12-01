@@ -200,6 +200,69 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertNotIn("proximity_receipt", response.json)
 
+    def test_another_board_of_the_same_room_is_accepted_with_its_own_key(self):
+        # 2026-12-01: room 6601 has boards 6601A and 6601B; the class is on 6601A.
+        key_b = "ab" * 32
+        code_b = broadcast_beacon.payload(key_b, "6601B", 77).hex()
+        with patch("app.services.room_boards.sibling",
+                   return_value={"id": "b2", "ble_secret": key_b}) as sibling:
+            response = self.prove(room="6601B", broadcast_payload=code_b)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(sibling.call_args.args[2], "6601B")
+        self.assertEqual(broadcast_beacon.fresh.call_args.args[1:], ("b2", 77))   # board B's own clock
+
+    def test_a_board_of_the_same_room_cannot_sign_for_another(self):
+        code = broadcast_beacon.payload(KEY, "6601B", 77).hex()   # signed with board A's key
+        with patch("app.services.room_boards.sibling", return_value={"id": "b2", "ble_secret": "ab" * 32}):
+            self.assertEqual(self.prove(room="6601B", broadcast_payload=code).status_code, 400)
+
+
+class RoomBoardsTests(unittest.TestCase):
+    """Boards whose room name is the same are one room (2026-12-01)."""
+    BOARDS = [{"id": "a", "room_name": "6601", "ble_room_code": "6601A", "is_active": True},
+              {"id": "b", "room_name": "6601", "ble_room_code": "6601B", "is_active": True},
+              {"id": "c", "room_name": "6601", "ble_room_code": "6601C", "is_active": False},
+              {"id": "d", "room_name": "6602", "ble_room_code": "6602A", "is_active": True}]
+
+    def db(self):
+        rows = self.BOARDS
+
+        class Q:
+            def __init__(self):
+                self.tests = []
+
+            def select(self, *_):
+                return self
+
+            def eq(self, k, v):
+                self.tests.append(lambda r: r.get(k) == v)
+                return self
+
+            def in_(self, k, vs):
+                self.tests.append(lambda r: r.get(k) in vs)
+                return self
+
+            def limit(self, _):
+                return self
+
+            def execute(self):
+                return SimpleNamespace(data=[r for r in rows if all(t(r) for t in self.tests)])
+        return SimpleNamespace(table=lambda _name: Q())
+
+    def test_the_phone_listens_for_every_active_board_of_the_room(self):
+        from app.services import room_boards
+        a = self.BOARDS[0]
+        by_room = room_boards.codes_by_room(self.db(), [a])
+        self.assertEqual(room_boards.room_codes(a, by_room), "6601A,6601B")
+        self.assertEqual(room_boards.room_codes(self.BOARDS[1], by_room), "6601B,6601A")   # own board first
+
+    def test_only_an_active_board_of_the_same_room_counts(self):
+        from app.services import room_boards
+        a = self.BOARDS[0]
+        self.assertEqual(room_boards.sibling(self.db(), a, "6601B")["id"], "b")
+        self.assertIsNone(room_boards.sibling(self.db(), a, "6601C"))   # switched off
+        self.assertIsNone(room_boards.sibling(self.db(), a, "6602A"))   # the room next door
+
 
 if __name__ == "__main__":
     unittest.main()

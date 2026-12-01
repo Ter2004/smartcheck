@@ -25,7 +25,6 @@ import androidx.core.location.LocationManagerCompat;
 import com.capacitorjs.plugins.pushnotifications.MessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 import java.nio.charset.StandardCharsets;
-import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -68,26 +67,26 @@ public class ClassPushService extends MessagingService {
         show(message, data, title, body);
     }
 
-    /** Listen for the room board's advertisement ("SC", version 1, room code) for up to SCAN_MS. */
+    /**
+     * Listen for any board of the room ("SC", version 1, room code) for up to SCAN_MS.
+     * room: one code, or every board of the room comma-separated ("6601A,6601B").
+     */
     @SuppressLint("MissingPermission")   // checked in canScan()
     private Presence scanForRoom(String room) {
-        if (room == null || room.isEmpty() || room.length() > ROOM_BYTES || !canScan()) return Presence.UNKNOWN;
+        if (room == null || room.isEmpty() || !canScan()) return Presence.UNKNOWN;
+        java.util.List<ScanFilter> filters = new java.util.ArrayList<>();
+        for (String code : room.split(",")) {
+            code = code.trim();
+            if (code.isEmpty() || code.length() > ROOM_BYTES) continue;
+            filters.add(boardFilter(code));
+        }
+        if (filters.isEmpty()) return Presence.UNKNOWN;
         BluetoothManager manager = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
         BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
         if (adapter == null || !adapter.isEnabled()) return Presence.UNKNOWN;
         BluetoothLeScanner scanner = adapter.getBluetoothLeScanner();
         if (scanner == null) return Presence.UNKNOWN;
 
-        // Filtered scan: Android stops unfiltered scans while the screen is off.
-        byte[] prefix = new byte[3 + ROOM_BYTES];
-        byte[] mask = new byte[prefix.length];
-        prefix[0] = 'S';
-        prefix[1] = 'C';
-        prefix[2] = 1;
-        byte[] roomBytes = room.getBytes(StandardCharsets.US_ASCII);
-        System.arraycopy(roomBytes, 0, prefix, 3, roomBytes.length);   // rest stays 0x00 padding
-        java.util.Arrays.fill(mask, (byte) 0xFF);
-        ScanFilter filter = new ScanFilter.Builder().setManufacturerData(COMPANY_ID, prefix, mask).build();
         ScanSettings settings = new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
 
         CountDownLatch found = new CountDownLatch(1);
@@ -106,7 +105,7 @@ public class ClassPushService extends MessagingService {
             }
         };
         try {
-            scanner.startScan(Collections.singletonList(filter), settings, callback);
+            scanner.startScan(filters, settings, callback);
             boolean heard = found.await(SCAN_MS, TimeUnit.MILLISECONDS) && !failed[0];
             if (failed[0]) return Presence.UNKNOWN;
             return heard ? Presence.IN_RANGE : Presence.OUT_OF_RANGE;
@@ -123,6 +122,19 @@ public class ClassPushService extends MessagingService {
                 // Bluetooth went off: the scan is already gone
             }
         }
+    }
+
+    /** Filtered scan for one board: Android stops unfiltered scans while the screen is off. */
+    private static ScanFilter boardFilter(String code) {
+        byte[] prefix = new byte[3 + ROOM_BYTES];
+        byte[] mask = new byte[prefix.length];
+        prefix[0] = 'S';
+        prefix[1] = 'C';
+        prefix[2] = 1;
+        byte[] roomBytes = code.getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(roomBytes, 0, prefix, 3, roomBytes.length);   // rest stays 0x00 padding
+        java.util.Arrays.fill(mask, (byte) 0xFF);
+        return new ScanFilter.Builder().setManufacturerData(COMPANY_ID, prefix, mask).build();
     }
 
     /** The same permissions the check-in page asks for (bluetooth-le, androidNeverForLocation: false). */

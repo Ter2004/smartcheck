@@ -94,6 +94,11 @@
     </div>
 </div>
 
+<!-- Room names already in use: boards with the same room name are one room. -->
+<datalist id="roomNames">
+    {% for name in beacons | map(attribute='room_name') | unique | sort %}<option value="{{ name }}">{% endfor %}
+</datalist>
+
 <!-- Add Modal -->
 <div class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4" id="addModal">
     <div class="bg-white rounded-2xl shadow-xl w-full max-w-md">
@@ -102,10 +107,11 @@
         </div>
         <form method="POST" action="{{ url_for('admin.beacon_add') }}" class="px-6 py-5 space-y-4">
             <div>
-                <label class="block text-xs font-medium text-slate-600 mb-1.5">ชื่อห้อง</label>
-                <input type="text" name="room_name"
+                <label for="add_room_name" class="block text-xs font-medium text-slate-600 mb-1.5">ชื่อห้อง</label>
+                <input type="text" name="room_name" id="add_room_name" list="roomNames" aria-describedby="roomHelp"
                        class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                       placeholder="เช่น IT-405" required>
+                       placeholder="เช่น 6601" required>
+                <p id="roomHelp" class="text-xs text-slate-500 mt-1.5">ห้องใหญ่ใช้หลายบอร์ดได้: เลือกชื่อห้องเดิมจากรายการ แล้วตั้ง BLE Room Code ใหม่ เช่น 6601B — นักศึกษาเช็คชื่อกับบอร์ดตัวไหนของห้องก็ได้</p>
             </div>
             <div>
                 <label class="block text-xs font-medium text-slate-600 mb-1.5">UUID</label>
@@ -127,9 +133,9 @@
             </div>
             <div>
                 <label class="block text-xs font-medium text-slate-600 mb-1.5">BLE Room Code (ไม่บังคับ)</label>
-                <input type="text" name="ble_room_code"
+                <input type="text" name="ble_room_code" maxlength="8" pattern="[\x21-\x7E]{1,8}"
                        class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                       placeholder="เช่น TEST-101 — ต้องตรงกับค่าที่ ESP32 อ่านได้">
+                       placeholder="เช่น 6601A — ตรงกับ ROOM_ID ในบอร์ด, อังกฤษ/ตัวเลข ไม่เกิน 8 ตัว">
             </div>
             {% if config.LINE_BEACON_ENABLED %}
             <div>
@@ -162,7 +168,7 @@
         <form method="POST" id="editForm" class="px-6 py-5 space-y-4">
             <div>
                 <label class="block text-xs font-medium text-slate-600 mb-1.5">ชื่อห้อง</label>
-                <input type="text" name="room_name" id="edit_room_name"
+                <input type="text" name="room_name" id="edit_room_name" list="roomNames"
                        class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
             </div>
             <div>
@@ -184,9 +190,9 @@
             </div>
             <div>
                 <label class="block text-xs font-medium text-slate-600 mb-1.5">BLE Room Code (ไม่บังคับ)</label>
-                <input type="text" name="ble_room_code" id="edit_ble_room_code"
+                <input type="text" name="ble_room_code" id="edit_ble_room_code" maxlength="8" pattern="[\x21-\x7E]{1,8}"
                        class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                       placeholder="เช่น TEST-101 — ต้องตรงกับค่าที่ ESP32 อ่านได้">
+                       placeholder="เช่น 6601A — ตรงกับ ROOM_ID ในบอร์ด, อังกฤษ/ตัวเลข ไม่เกิน 8 ตัว">
             </div>
             {% if config.LINE_BEACON_ENABLED %}
             <div>

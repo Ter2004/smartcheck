@@ -133,7 +133,7 @@
 (function () {
     const pill = document.getElementById('roomRange');
     if (!pill || !BroadcastRoomScanner.available()) return;   // browser: no scan, no pill
-    const room = pill.dataset.room;
+    const rooms = BroadcastRoomScanner.rooms(pill.dataset.room);   // every board of the room
     const until = pill.dataset.until ? Date.parse(pill.dataset.until) : null;
     const label = pill.querySelector('[data-range-label]');
     const IN_RANGE_MS = 10000;    // the board sends every 0.1 s; the saving mode still hears it every few s
@@ -182,7 +182,7 @@
                 scanner = new BroadcastRoomScanner();
                 const status = await scanner.watch(fast ? FAST_MS : 30 * 60 * 1000, {
                     scanMode: fast ? BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY : BroadcastRoomScanner.SCAN_MODE_BALANCED,
-                    onRoom: found => { if (found.room === room) { lastHeard = Date.now(); blocker = null; render(); } },
+                    onRoom: found => { if (rooms.includes(found.room)) { lastHeard = Date.now(); blocker = null; render(); } },
                 });
                 if (mine !== run) return;
                 if (status !== 'done') {   // something to fix first: say so (tap fixes it), try again in 5 s

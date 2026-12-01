@@ -72,10 +72,14 @@ def _recipient_tokens(sess):
 
 
 def _room_code(sess):
+    """Every board code of the class's room, comma-separated (its own board first)."""
     if not sess.get("beacon_id"):
         return ""
-    res = _db().table("beacons").select("ble_room_code").eq("id", sess["beacon_id"]).maybe_single().execute()
-    return (((res.data if res else None) or {}).get("ble_room_code") or "").strip()
+    from app.services import room_boards
+    db = _db()
+    res = db.table("beacons").select("room_name, ble_room_code").eq("id", sess["beacon_id"]).maybe_single().execute()
+    beacon = (res.data if res else None) or {}
+    return room_boards.room_codes(beacon, room_boards.codes_by_room(db, [beacon]))
 
 
 def message(sess, kind, room, texts, ttl_s):

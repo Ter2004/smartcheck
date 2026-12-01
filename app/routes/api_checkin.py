@@ -480,7 +480,7 @@ def _eligible(data):
             supabase_admin.table("sessions")
             # opened_at/present_minutes after migration 20261103. The room key comes
             # with the session, so _ble_secret needs no query of its own (~125 ms).
-            .select("*, beacons(ble_room_code, ble_secret)")
+            .select("*, beacons(room_name, ble_room_code, ble_secret)")
             .eq("id", session_id)
             .maybe_single()
             .execute()
@@ -516,7 +516,15 @@ def _eligible(data):
             return None, (jsonify({"ok": False, "error_code": "room_code_invalid",
                             "error": "กรุณากดหาอุปกรณ์ในห้องเรียนก่อนเช็คชื่อ",
                             "retry_room_code": True}), 400)
+        # Another board of the same room (6601B for a class on 6601A): its own key.
+        other = None
         if submitted_room != configured_room:
+            from app.services import room_boards
+            other = room_boards.sibling(supabase_admin, beacon, submitted_room)
+            if other:
+                g.board_id = other["id"]
+                g.ble_secrets = {**(getattr(g, "ble_secrets", None) or {}), other["id"]: other.get("ble_secret")}
+        if submitted_room != configured_room and not other:
             _log.warning(f"[BLE_ROOM] mismatch student={student_id} session={session_id}")
             reject("ble_room_mismatch")
             return None, (jsonify({"ok": False, "error_code": "room_code_invalid",
@@ -708,13 +716,14 @@ def _ble_unconfigured():
 def _verify_broadcast(sess, data):
     """The app read the room board's signed rolling code (firmware/smartcheck_broadcast)."""
     from app.services import broadcast_beacon
-    secret = _ble_secret(sess.get("beacon_id"))
+    board_id = getattr(g, "board_id", None) or sess.get("beacon_id")   # the board heard
+    secret = _ble_secret(board_id)
     if not secret:
         return _ble_unconfigured()
     counter = broadcast_beacon.verify(secret, data.get("room_code"), data.get("broadcast_payload"))
     if counter is None:
         reason = "broadcast_invalid"
-    elif not broadcast_beacon.fresh(supabase_admin, sess.get("beacon_id"), counter):
+    elif not broadcast_beacon.fresh(supabase_admin, board_id, counter):
         reason = "broadcast_stale"
     else:
         event("broadcast", "pass")

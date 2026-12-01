@@ -75,12 +75,22 @@ class BroadcastRoomScanner {
         } catch { /* storage unavailable: the check-in page scans as before */ }
     }
 
-    /** The code pre-scanned for this room in the last RECENT_MAX_MS, used once; or null. */
-    static takeRecent(room) {
+    /** The board codes of one room: "6601A,6601B" (or an array) -> ['6601A', '6601B']. */
+    static rooms(expected) {
+        const list = Array.isArray(expected) ? expected : String(expected || '').split(',');
+        return list.map(r => String(r).trim()).filter(Boolean);
+    }
+
+    /** The newest code pre-scanned from any board of this room in the last RECENT_MAX_MS, used once; or null. */
+    static takeRecent(expected) {
         try {
             const all = JSON.parse(sessionStorage.getItem(BroadcastRoomScanner.RECENT_KEY) || '{}');
-            const hit = all[room];
-            delete all[room];
+            let room = null;
+            for (const r of BroadcastRoomScanner.rooms(expected)) {
+                if (all[r] && (!room || all[r].at > all[room].at)) room = r;
+            }
+            const hit = room ? all[room] : null;
+            if (room) delete all[room];
             sessionStorage.setItem(BroadcastRoomScanner.RECENT_KEY, JSON.stringify(all));
             const age = hit ? Date.now() - hit.at : Infinity;
             return age >= 0 && age <= BroadcastRoomScanner.RECENT_MAX_MS
@@ -167,7 +177,7 @@ class BroadcastRoomScanner {
             }
         } catch { /* unknown: try scanning anyway */ }
 
-        const wanted = typeof expectedRoom === 'string' ? expectedRoom.trim() : '';
+        const wanted = BroadcastRoomScanner.rooms(expectedRoom);   // any board of the room
         let listener = null, timer = null, settle;
         const done = new Promise(resolve => { settle = resolve; });
         this._settle = settle;
@@ -190,7 +200,7 @@ class BroadcastRoomScanner {
                 const hex = result && result.manufacturerData && result.manufacturerData[BroadcastRoomScanner.COMPANY_ID];
                 const found = BroadcastRoomScanner.parsePayload(hex);
                 if (!found) return;
-                if (wanted && found.room !== wanted) { this.otherRoom = otherRoom = found.room; return; }   // the room next door
+                if (wanted.length && !wanted.includes(found.room)) { this.otherRoom = otherRoom = found.room; return; }   // the room next door
                 if (this.heardAt === null) this.heardAt = performance.now();
                 settle({ok: true, room: found.room, payload: found.payload});
             });

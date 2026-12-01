@@ -166,6 +166,7 @@ def dashboard():
         sessions, attendance = [], []
         now_th = _dt_mod.datetime.now(_dt_mod.timezone(_dt_mod.timedelta(hours=7)))
     board = today_board(sessions, attendance, now_th, current_app.config)
+    _add_room_boards(board, sessions)
     return render_template("student/dashboard.html", enrolled=enrolled,
                            needs_reenroll=not enrolled and _has_legacy_enrollment(user_id),
                            board=board, hero=board_hero(board), today_label=thai_day_label(now_th),
@@ -273,6 +274,19 @@ def _today_board_reads(user_id, client):
     attendance = [{"session_id": a["session_id"], "status": a.get("status"), "check_in_at": a.get("check_in_at")}
                   for a in attendance_read.result() if a["session_id"] in today_ids]
     return sessions, attendance, now_th
+
+
+def _add_room_boards(board, sessions):
+    """The class's board becomes every board of its room ("6601A,6601B"), for the scan."""
+    from app.services import room_boards
+    try:
+        by_room = room_boards.codes_by_room(supabase_admin, [s.get("beacons") for s in sessions])
+    except Exception as e:   # one board still works
+        _audit.warning("[DASHBOARD] room boards read failed: %s", type(e).__name__)
+        return
+    beacons = {s["id"]: s.get("beacons") for s in sessions}
+    for row in board:
+        row["board"] = room_boards.room_codes(beacons.get(row["id"]), by_room) or row["board"]
 
 
 def today_board(sessions, attendance, now_th, config):
@@ -494,6 +508,15 @@ def checkin():
         res = checked_read.result()
         if res and res.data:
             already_checked = True
+
+    if session_data and session_data.get("beacons"):
+        from app.services import room_boards
+        beacon = session_data["beacons"]
+        try:
+            beacon["room_codes"] = room_boards.room_codes(
+                beacon, room_boards.codes_by_room(supabase_admin, [beacon]))
+        except Exception as e:   # the class's own board still works
+            _audit.warning("[CHECKIN] room boards read failed: %s", type(e).__name__)
 
     if selected_id:
         # The check-in page shows no week table: skip its three reads.

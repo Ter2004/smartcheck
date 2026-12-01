@@ -593,12 +593,15 @@ def sessions():
     return redirect(url_for("admin.courses"))
 
 
-def split_course_sessions(rows, now=None):
+def split_course_sessions(rows, schedules=(), now=None):
     """(coming, past) for the course page. coming = open now or not started yet,
     soonest first; past = the rest, newest first. Each row gains "end" (closed at, or
-    the planned end of a make-up class) and "makeup" (made here, not by a schedule)."""
-    from datetime import datetime, timezone
+    its planned end) and "off_schedule": its weekday and start time match none of the
+    course's schedules (a make-up class, or one whose schedule was deleted since)."""
+    from datetime import datetime, timezone, timedelta
     now = now or datetime.now(timezone.utc)
+    thai = timezone(timedelta(hours=7))
+    slots = {(s.get("day_of_week"), str(s.get("start_time") or "")[:5]) for s in schedules}
 
     def moment(value):
         try:
@@ -609,8 +612,9 @@ def split_course_sessions(rows, now=None):
     coming, past = [], []
     for row in rows:
         row["end"] = row.get("end_time") or row.get("planned_end")
-        row["makeup"] = bool(row.get("planned_end"))
         start = moment(row.get("start_time"))
+        local = start.astimezone(thai) if start else None
+        row["off_schedule"] = not local or (local.weekday(), local.strftime("%H:%M")) not in slots
         upcoming = start is not None and start > now and not row.get("end_time")
         (coming if row.get("is_open") or upcoming else past).append(row)
     coming.sort(key=lambda r: r.get("start_time") or "")
@@ -991,7 +995,7 @@ def course_detail(course_id):
         major = majors_by_id.get(s.get("major_id"))
         s["faculty_id"] = major["faculty_id"] if major else ""   # for the add-students dropdowns
 
-    sessions_coming, sessions_past = split_course_sessions(sessions_read.result())
+    sessions_coming, sessions_past = split_course_sessions(sessions_read.result(), schedules)
     return render_template("admin/course_detail.html",
                            course=course, enrolled=enrolled, enrolled_total=enrolled_total,
                            available=available, schedules=schedules,

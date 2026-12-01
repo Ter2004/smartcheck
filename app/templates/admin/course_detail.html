@@ -74,7 +74,7 @@
         <span class="cd-tags">
             {% if s.is_open %}<span class="sc-badge live" data-state="boarding">เปิดอยู่</span>
             {% elif not past %}<span class="sc-badge">รอเปิด</span>{% endif %}
-            {% if s.makeup %}<span class="sc-badge plain">ชดเชย</span>{% endif %}
+            {% if s.off_schedule %}<span class="sc-badge plain" title="คาบชดเชย หรือคาบที่ตารางเรียนถูกลบไปแล้ว">นอกตาราง</span>{% endif %}
         </span>
     </td>
     <td class="px-4 py-3 text-right">

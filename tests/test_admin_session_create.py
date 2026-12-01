@@ -78,14 +78,22 @@ class CourseSessionsSplitTests(unittest.TestCase):
              'planned_end': '2026-12-04T08:00:00+00:00', 'is_open': False},
             {'id': 'last', 'start_time': '2026-11-30T02:00:00+00:00', 'end_time': '2026-11-30T05:00:00+00:00', 'is_open': False},
         ]
-        coming, past = admin.split_course_sessions(rows, self.NOW)
+        # Monday 09:00 Thai time is the course's schedule (24 Nov, 30 Nov... are Mondays; 1 Dec is Tuesday).
+        schedules = [{'day_of_week': 0, 'start_time': '09:00:00'}]
+        coming, past = admin.split_course_sessions(rows, schedules, self.NOW)
         self.assertEqual([r['id'] for r in coming], ['now', 'makeup'])
         self.assertEqual([r['id'] for r in past], ['last', 'old'])
         makeup = coming[1]
-        self.assertTrue(makeup['makeup'])
+        self.assertTrue(makeup['off_schedule'])
         self.assertEqual(makeup['end'], '2026-12-04T08:00:00+00:00')   # planned end until it closes
-        self.assertFalse(past[0]['makeup'])
+        self.assertFalse(past[0]['off_schedule'], 'Monday 09:00 matches the schedule')
         self.assertEqual(past[0]['end'], '2026-11-30T05:00:00+00:00')
+        self.assertTrue(coming[0]['off_schedule'], 'Tuesday: no schedule (deleted, or a make-up)')
+
+    def test_every_class_is_off_schedule_when_the_course_has_none(self):
+        rows = [{'id': 'a', 'start_time': '2026-11-30T02:00:00+00:00', 'end_time': 'x', 'is_open': False}]
+        _, past = admin.split_course_sessions(rows, [], self.NOW)
+        self.assertTrue(past[0]['off_schedule'])
 
 
 class OneOffCloseTests(unittest.TestCase):

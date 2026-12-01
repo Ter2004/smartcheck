@@ -141,6 +141,34 @@ class ExpiryTests(unittest.TestCase):
         with self.assertLogs(scheduler._log, level='WARNING'):
             self.close([row], [schedule(course='other')])
 
+    def test_created_class_keeps_its_end_after_its_schedule_is_deleted(self):
+        """2026-12-01: an admin deleted the schedule of an open class; with no end of its
+        own it stayed open for good. The scheduler now writes planned_end when it creates."""
+        sch = dict(schedule(), courses={'id': 'c', 'code': 'T', 'name': 'n', 'teacher_id': 't', 'is_active': True})
+        db = MemoryDB([], [sch])
+        db.rows['beacons'] = [{'id': 'b', 'is_active': True}]
+        inserted = []
+        real_table = db.table
+
+        def table(name):
+            query = real_table(name)
+            query.insert = lambda row: inserted.append(dict(row, id='new', is_open=True))  \
+                or db.rows['sessions'].append(inserted[-1]) or SimpleNamespace(execute=lambda: SimpleNamespace(data=[]))
+            return query
+        db.table = table
+        with patch.object(scheduler, '_get_supabase', return_value=db), \
+                patch.object(scheduler, 'class_push'), \
+                patch.object(scheduler, 'datetime', wraps=datetime) as clock:
+            clock.now.return_value = datetime.fromisoformat('2026-09-21T05:10:00+00:00')   # Monday 12:10 Thai
+            scheduler.auto_manage_sessions()
+        self.assertEqual(len(inserted), 1)
+        self.assertEqual(inserted[0]['planned_end'], '2026-09-21T06:00:00+00:00')
+        # The schedule row is deleted while the class is open: it still closes at its end.
+        row = db.rows['sessions'][0]
+        self.close([row], [], '2026-09-21T06:00:00+00:00')
+        self.assertFalse(row['is_open'])
+        self.assertEqual(row['end_time'], '2026-09-21T06:00:00+00:00')
+
     def test_each_page_uses_a_fresh_query(self):
         class OneShot(Query):
             def range(self, start, end):

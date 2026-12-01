@@ -164,6 +164,10 @@ def auto_manage_sessions():
                         "beacon_id":  beacon_id_to_use,
                         "title":      title,
                         "start_time": sched_start_dt.isoformat(),
+                        # The class keeps its own end: if the schedule row is deleted
+                        # or changed later, it still closes on time (2026-12-01: a
+                        # deleted schedule left its open class open for good).
+                        "planned_end": sched_end_dt.isoformat(),
                         **fields,
                     }).execute().data or []
                     _log.info(f"[SCHEDULER] Auto-created: {title}")

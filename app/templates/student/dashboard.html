@@ -39,9 +39,12 @@
 </div>
 {% endif %}
 
+{# What the page shows, for the poll below: it notices a class added, opened or closed. #}
+<div id="boardPoll" hidden data-states='{{ (board_states or {}) | tojson }}' data-starts='{{ (board_starts or []) | tojson }}' data-url="{{ url_for('student.today_states') }}"></div>
+
 {% if hero %}
 {% set a = hero.attendance %}
-<article class="sc-card sc-hero{{ ' is-open' if hero.state == 'boarding' }}" aria-label="คาบ {{ hero.code }}">
+<article class="sc-card sc-hero{{ ' is-open' if hero.state == 'boarding' }}" data-sid="{{ hero.id }}" aria-label="คาบ {{ hero.code }}">
     <div class="sc-top">
         {% if hero.state == 'boarding' %}
         <span class="sc-eyebrow">ตอนนี้</span>
@@ -76,7 +79,7 @@
     {% endif %}
 </article>
 {% else %}
-<article class="sc-card sc-hero" aria-label="วันนี้">
+<article class="sc-card sc-hero" data-sid="none" aria-label="วันนี้">
     <div class="sc-top"><span class="sc-eyebrow muted">วันนี้</span><span class="sc-badge">ไม่มีคาบ</span></div>
     <p class="sc-title">ว่างทั้งวัน</p>
     <p class="sc-note">ดูตารางทั้งสัปดาห์ได้ที่แท็บ "เช็คชื่อ"</p>
@@ -86,12 +89,12 @@
 {% set rest = board | rejectattr('id', 'equalto', hero.id if hero else none) | list %}
 <div id="todayBoardWrap"{% if not rest %} hidden{% endif %}>
 {% if board %}
-<h2 class="sc-section" id="todayBoard" data-states='{{ (board_states or {}) | tojson }}' data-starts='{{ (board_starts or []) | tojson }}' data-url="{{ url_for('student.today_states') }}">คาบอื่นวันนี้ <span>{{ rest | length }} คาบ</span></h2>
+<h2 class="sc-section" id="todayBoard">คาบอื่นวันนี้ <span>{{ rest | length }} คาบ</span></h2>
 <div class="sc-stack">
 {% for row in rest %}
 {% set a = row.attendance %}
 {% set clickable = row.state == 'boarding' and enrolled %}
-<{{ 'a' if clickable else 'div' }} class="sc-card"{% if clickable %} href="{{ url_for('student.checkin', session_id=row.id) }}"{% endif %}>
+<{{ 'a' if clickable else 'div' }} class="sc-card" data-sid="{{ row.id }}"{% if clickable %} href="{{ url_for('student.checkin', session_id=row.id) }}"{% endif %}>
     <div class="sc-top">
         <span class="sc-eyebrow">{{ row.code }}</span>
         {% if row.state == 'boarded' %}{{ att_badge(a, 'สาย') }}
@@ -242,19 +245,38 @@
     tick();
 })();
 </script>
+<style>
+/* A class that appeared or changed since the last look fades in (2026-12-01). */
+@keyframes scFadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.sc-fade-in { animation: scFadeIn .5s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .sc-fade-in { animation: none; } }
+</style>
 <script>
-// The class opening (or closing) shows up without a reload by hand: while any class
-// is still to open or open, ask the server every 15 s (and when the app comes back
-// to the front) and reload once a state has changed. Stops when nothing can change.
-// A state is "state[:status][:open]" (student.board_state_key), so a teacher changing
-// a recorded status while the class is open shows up too.
+// New, opened or closed classes show up without a reload by hand: ask the server
+// (and when the app comes back to the front) and reload once a state has changed;
+// the cards that changed then fade in. Every 5 s near a class start or while one is
+// open, 15 s while one is still to open, else 30 s, so a class the admin adds today
+// appears too (2026-12-01: an empty day never asked). A state is
+// "state[:status][:open]" (student.board_state_key), so a teacher changing a recorded
+// status while the class is open shows up too.
 (function () {
-    const el = document.getElementById('todayBoard');
+    const el = document.getElementById('boardPoll');
     if (!el) return;
     const shown = JSON.parse(el.dataset.states || '{}');
     const isOpen = s => s.startsWith('boarding') || s.endsWith(':open');
     const live = Object.values(shown).some(s => s.startsWith('waiting') || isOpen(s));
-    if (!live) return;
+    const PREV = 'scBoardPrev';
+    try {   // after our own reload: fade in what is new or changed
+        const prev = JSON.parse(sessionStorage.getItem(PREV) || 'null');
+        sessionStorage.removeItem(PREV);
+        if (prev) {
+            document.querySelectorAll('[data-sid]').forEach(card => {
+                const sid = card.dataset.sid;
+                const changed = sid === 'none' ? Object.keys(prev).length > 0 : prev[sid] !== shown[sid];
+                if (changed) card.classList.add('sc-fade-in');
+            });
+        }
+    } catch (_) { /* storage blocked: no fade, the page is still right */ }
     let busy = false;
     async function check() {
         if (busy || document.visibilityState !== 'visible') return;
@@ -266,7 +288,10 @@
             const now = data.states || {};
             const changed = Object.keys(now).length !== Object.keys(shown).length
                 || Object.keys(now).some(id => now[id] !== shown[id]);
-            if (changed) location.reload();
+            if (changed) {
+                try { sessionStorage.setItem(PREV, JSON.stringify(shown)); } catch (_) {}
+                location.reload();
+            }
         } catch (_) { /* offline for a moment: the next tick tries again */ }
         finally { busy = false; }
     }
@@ -275,8 +300,9 @@
     const starts = JSON.parse(el.dataset.starts || '[]').map(Date.parse).filter(Boolean);
     const near = () => Object.values(shown).some(isOpen)
         || starts.some(t => Math.abs(Date.now() - t) < 20 * 60 * 1000);
-    const loop = () => { check(); setTimeout(loop, near() ? 5000 : 15000); };
-    setTimeout(loop, near() ? 5000 : 15000);
+    const wait = () => near() ? 5000 : live ? 15000 : 30000;
+    const loop = () => { check(); setTimeout(loop, wait()); };
+    setTimeout(loop, wait());
     document.addEventListener('visibilitychange', check);
 })();
 </script>

@@ -44,6 +44,14 @@ class ScheduledStateTests(unittest.TestCase):
     def test_a_class_open_from_before_this_mode_is_not_closed(self):
         self.assertEqual(self.state({"is_open": True}, 3), ({"is_open": True, "end_time": None}, False))
 
+    def test_a_class_the_teacher_closed_early_stays_closed(self):
+        closed = {"is_open": False, "opened_at": at(-10).isoformat(), "end_time": at(30).isoformat()}
+        for minutes in (31, 60, 180, 200):   # before and after the scheduled end
+            with self.subTest(minutes=minutes):
+                self.assertEqual(self.state(closed, minutes),
+                                 ({"is_open": False, "end_time": at(30).isoformat()}, False))
+        self.assertEqual(self.state(closed, 60, SESSION_OPEN_MODE="schedule")[0]["is_open"], False)
+
     def test_schedule_mode_keeps_the_old_rule(self):
         for minutes, is_open in [(-1, False), (0, True), (179, True), (180, False)]:
             with self.subTest(minutes=minutes):
@@ -213,6 +221,29 @@ class TeacherOpenRouteTests(unittest.TestCase):
     def test_schedule_mode_has_no_button(self):
         self.web.config["SESSION_OPEN_MODE"] = "schedule"
         self.assertEqual(self.press().status_code, 404)
+
+
+class TeacherCloseRouteTests(TeacherOpenRouteTests):
+    """The teacher ends the class early (2026-12-01)."""
+
+    def press_close(self, now=at(40), **form):
+        with patch.object(teacher, "_now", return_value=now):
+            return self.client.post("/teacher/session/s1/close", data={"csrf_token": "c", **form})
+
+    def test_closes_now_and_goes_to_the_final_result(self):
+        self.row["is_open"] = True
+        response = self.press_close()
+        self.assertTrue(response.location.endswith("/teacher/session/s1"))
+        self.assertEqual(self.query.update.call_args.args[0], {"is_open": False, "end_time": at(40).isoformat()})
+        self.query.eq.assert_any_call("is_open", True)   # only an open class is closed
+
+    def test_another_teachers_class_is_not_closed(self):
+        self.row["courses"]["teacher_id"] = "someone-else"
+        self.press_close()
+        self.query.update.assert_not_called()
+
+    def test_close_needs_the_csrf_token(self):
+        self.assertEqual(self.client.post("/teacher/session/s1/close").status_code, 403)
 
 
 if __name__ == "__main__":

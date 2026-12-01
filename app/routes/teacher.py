@@ -426,6 +426,32 @@ def session_open(session_id):
     return redirect(url_for("teacher.session_view", session_id=session_id))
 
 
+@teacher_bp.route("/session/<session_id>/close", methods=["POST"])
+@login_required
+@role_required("teacher")
+@csrf_protect_form
+def session_close(session_id):
+    """The teacher ends the class early; students who have not checked in become absent.
+    A closed class is not opened again (the teacher can still change statuses one by one)."""
+    teacher_id = session["user_id"]
+    sess = _owned_session(session_id, teacher_id)
+    if not sess:
+        flash("ไม่พบคาบนี้หรือไม่มีสิทธิ์", "danger")
+        return redirect(url_for("teacher.dashboard"))
+    now = _now()
+    closed = (supabase_admin.table("sessions")
+              .update({"is_open": False, "end_time": now.isoformat()})
+              .eq("id", session_id).eq("is_open", True)
+              .execute().data or [])
+    if not closed:   # not open: never opened, or closed meanwhile
+        flash("คาบนี้ไม่ได้เปิดอยู่", "warning")
+        return redirect(url_for("teacher.session_view", session_id=session_id))
+    log_audit_event(supabase_admin, teacher_id, "teacher", "session_override",
+                    session_id=session_id, new_value="closed")
+    flash(f"ปิดคาบ {sess['courses']['code']} แล้ว — คนที่ยังไม่เช็คชื่อนับเป็นขาด", "success")
+    return redirect(url_for("teacher.session_view", session_id=session_id))
+
+
 def _owned_session(session_id, teacher_id):
     """The session row if this teacher owns its course, else None."""
     res = (supabase_admin.table("sessions")

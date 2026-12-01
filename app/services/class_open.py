@@ -39,6 +39,9 @@ def scheduled_state(sess, start, end, now, config):
     opened_at and present_minutes.
     """
     end_iso = end.astimezone(timezone.utc).isoformat()
+    if sess.get("end_time") and not sess.get("is_open"):
+        # Closed already: at the end, or early by the teacher. Never re-open it.
+        return {"is_open": False, "end_time": sess["end_time"]}, False
     if now >= end:
         return {"is_open": False, "end_time": end_iso}, False
     if not teacher_mode(config):

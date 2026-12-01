@@ -177,6 +177,9 @@ main tbody tr:hover { background: var(--sc-bg); }
 .btn-quiet { min-height: 48px; border-radius: var(--sc-radius); background: var(--sc-surface); border: 1px solid var(--sc-line-strong);
     color: var(--sc-text); font-weight: 600; font-size: 16px; }
 .btn-quiet:hover { background: var(--sc-hover); }
+/* Ending a class early: red words, neutral border, so it never outshouts "ดูผลแบบสด". */
+.btn-quiet.danger { color: var(--sc-err); }
+.btn-quiet.danger:hover { background: var(--sc-err-bg); border-color: var(--sc-err-line); }
 
 .seg span { border-radius: 8px; border: 1px solid var(--sc-line-strong); color: var(--sc-text); font-weight: 600; min-height: 44px; }
 .seg input:checked + span { background: var(--sc-primary); border-color: var(--sc-primary); color: #fff; }

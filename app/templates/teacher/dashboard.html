@@ -48,6 +48,15 @@
             </form>
             {% endif %}
             <a href="{{ url_for('teacher.session_view', session_id=s.id) }}" class="{{ 'btn-board' if s.is_open else 'btn-quiet' }}">{{ 'ดูผลแบบสด' if s.is_open else 'ดูผลการเช็คชื่อ' }}</a>
+            {% if s.is_open %}
+            <form method="post" action="{{ url_for('teacher.session_close', session_id=s.id) }}" class="mt-2"
+                  data-confirm="ปิดคาบ {{ s.courses.code }} ตอนนี้?"
+                  data-confirm-body="นักศึกษาที่ยังไม่เช็คชื่อจะนับเป็นขาด และเปิดคาบนี้อีกไม่ได้&#10;ถ้าปิดแล้วมีคนมาเรียน แก้สถานะทีละคนได้ในหน้าผลเช็คชื่อ"
+                  data-confirm-ok="ปิดคาบ" data-confirm-tone="danger">
+                <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
+                <button type="submit" class="btn-quiet danger">ปิดคาบ</button>
+            </form>
+            {% endif %}
         </article>
         {% endfor %}
     </div>

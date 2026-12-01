@@ -43,6 +43,15 @@
             <a href="{{ url_for('teacher.session_code_screen', session_id=sess.id) }}" id="liveCodeBtn" class="sc-btn-sm"
                title="สำหรับนักศึกษาที่หาสัญญาณห้องไม่ได้ เช่น iPhone">แสดงรหัสเช็คชื่อ (สำรอง)</a>
             {% endif %}
+            {% if is_open %}
+            <form method="post" action="{{ url_for('teacher.session_close', session_id=sess.id) }}" id="liveCloseForm"
+                  data-confirm="ปิดคาบ {{ sess.courses.code }} ตอนนี้?"
+                  data-confirm-body="นักศึกษาที่ยังไม่เช็คชื่อจะนับเป็นขาด และเปิดคาบนี้อีกไม่ได้&#10;ถ้าปิดแล้วมีคนมาเรียน แก้สถานะทีละคนได้ในตารางด้านล่าง"
+                  data-confirm-ok="ปิดคาบ" data-confirm-tone="danger">
+                <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
+                <button type="submit" class="sc-act danger">ปิดคาบ</button>
+            </form>
+            {% endif %}
             {% if not is_open %}
             <a data-no-progress href="{{ url_for('teacher.export_course', course_id=sess.course_id) }}" class="sc-btn-sm">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg>
@@ -311,6 +320,7 @@ async function submitBulk() {
         set('liveBandLabel', 'ปิดแล้ว');
         set('liveBandMeta', 'ผลสุดท้าย');
         document.getElementById('liveCodeBtn')?.remove();
+        document.getElementById('liveCloseForm')?.remove();
         set('liveRestLabel', 'ขาด');
         document.getElementById('liveRestBadge').classList.add('err');
         set('liveUpdated', 'คาบปิดแล้ว ตัวเลขด้านบนคือผลสุดท้าย');

@@ -405,7 +405,7 @@ def import_csv():
 
     success_count = 0
     error_rows = []
-    created_users = []  # เก็บ {full_name, email, role, temp_password} เพื่อแสดงหลัง import
+    created_users = []  # {full_name, login, role, temp_password}, shown once after the import
 
     stream = io.StringIO(file.stream.read().decode("utf-8-sig"))
     reader = csv.DictReader(stream)
@@ -414,29 +414,33 @@ def import_csv():
     # A student row without student_id gets a new nine-digit ID (YY FF MM NNN, 2026-12-01).
     taken = {u["student_id"] for u in (supabase_admin.table("users").select("student_id")
              .not_.is_("student_id", "null").execute().data or [])}
+    # A teacher row gets a teacher code: major number + English initials (2026-12-02).
+    taken_codes = {u.get("teacher_code") for u in (supabase_admin.table("users").select("teacher_code")
+                   .not_.is_("teacher_code", "null").execute().data or [])} - {None}
     year_be = academic.academic_year()
 
     for i, row in enumerate(reader, start=2):
-        email = (row.get("email") or "").strip()
         full_name = (row.get("full_name") or "").strip()
         role = (row.get("role") or "student").strip().lower()
         student_id = (row.get("student_id") or "").strip() or None
+        teacher_code = None
+        name_en = " ".join((row.get("name_en") or "").split()) or None
+        where = f"แถว {i} ({full_name})" if full_name else f"แถว {i}"
 
-        if not email or not full_name:
-            error_rows.append(f"แถว {i}: email หรือ full_name ว่าง")
+        if not full_name:
+            error_rows.append(f"แถว {i}: full_name ว่าง")
             continue
 
         if role not in ("student", "teacher"):
             role = "student"
 
-        # Optional faculty / major / year_level columns (students only); checked
-        # before the account is created so a bad row creates nothing.
-        academic_fields = {}
+        # Optional faculty / major / year_level columns; checked before the account
+        # is created so a bad row creates nothing.
+        academic_fields, error = academic.csv_fields(row, faculties)
+        if error:
+            error_rows.append(f"{where}: {error}")
+            continue
         if role == "student":
-            academic_fields, error = academic.csv_fields(row, faculties)
-            if error:
-                error_rows.append(f"แถว {i} ({email}): {error}")
-                continue
             if not student_id:
                 entry_be, error = academic.entry_year(row, year_be)
                 if not error and not academic_fields.get("major_id"):
@@ -445,12 +449,28 @@ def import_csv():
                     student_id, error = academic.new_student_id(
                         entry_be, majors_by_id.get(academic_fields["major_id"]), taken)
                 if error:
-                    error_rows.append(f"แถว {i} ({email}): {error}")
+                    error_rows.append(f"{where}: {error}")
                     continue
                 academic_fields.pop("year_level", None)   # the year comes from the ID
             else:
                 taken.add(student_id)
+        else:
+            student_id = None
+            academic_fields.pop("year_level", None)
+            error = None if academic_fields.get("major_id") else \
+                "อาจารย์ต้องมี faculty และ major เพื่อออกรหัสอาจารย์"
+            if not error:
+                teacher_code, error = academic.new_teacher_code(
+                    name_en, majors_by_id.get(academic_fields["major_id"]), taken_codes)
+            if error:
+                error_rows.append(f"{where}: {error}")
+                continue
 
+        # Login is by student ID or teacher code. Supabase Auth still needs an
+        # email, so the account gets a placeholder nobody sees (2026-12-02); an
+        # email column in an old file is still used.
+        login = student_id or teacher_code
+        email = (row.get("email") or "").strip() or f"{login.lower()}@smartcheck.local"
         temp_password = secrets.token_urlsafe(12)
 
         try:
@@ -467,6 +487,8 @@ def import_csv():
                 "full_name":            full_name,
                 "role":                 role,
                 "student_id":           student_id,
+                "teacher_code":         teacher_code,
+                "name_en":              name_en,
                 "must_change_password": True,   # A6: force change on first login
                 **academic_fields,
             }).execute()
@@ -479,14 +501,13 @@ def import_csv():
             success_count += 1
             created_users.append({
                 "full_name":     full_name,
-                "email":         email,
-                "student_id":    student_id or "—",
+                "login":         login,
                 "role":          role,
                 "temp_password": temp_password,
             })
 
         except Exception as e:
-            error_rows.append(f"แถว {i} ({email}): {_friendly_error(e)}")
+            error_rows.append(f"{where}: {_friendly_error(e)}")
 
     # ถ้ามีการสร้าง user สำเร็จ → แสดงหน้า password summary
     if created_users:

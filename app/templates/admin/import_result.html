@@ -28,8 +28,7 @@
             <thead>
                 <tr class="bg-slate-50 border-b border-slate-200">
                     <th class="text-left text-xs font-medium text-slate-500 px-5 py-3">ชื่อ-นามสกุล</th>
-                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3">Email</th>
-                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3 hidden sm:table-cell">รหัสนักศึกษา</th>
+                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3">รหัสเข้าระบบ</th>
                     <th class="text-left text-xs font-medium text-slate-500 px-4 py-3 hidden sm:table-cell">Role</th>
                     <th class="text-left text-xs font-medium text-slate-500 px-4 py-3">รหัสผ่านชั่วคราว</th>
                     <th class="px-4 py-3"></th>
@@ -42,10 +41,7 @@
                     <span class="text-sm font-medium text-slate-800">{{ u.full_name }}</span>
                 </td>
                 <td class="px-4 py-3.5">
-                    <span class="text-xs text-slate-500">{{ u.email }}</span>
-                </td>
-                <td class="px-4 py-3.5 hidden sm:table-cell">
-                    <span class="font-mono text-xs text-slate-500">{{ u.student_id }}</span>
+                    <span class="font-mono text-sm text-slate-700">{{ u.login }}</span>
                 </td>
                 <td class="px-4 py-3.5 hidden sm:table-cell">
                     {% if u.role == 'teacher' %}
@@ -109,11 +105,11 @@ function copyText(text, btn) {
 }
 
 function downloadCSV() {
-    const rows = [['ชื่อ-นามสกุล','email','รหัสนักศึกษา','role','รหัสผ่านชั่วคราว']];
+    const rows = [['ชื่อ-นามสกุล','รหัสเข้าระบบ','role','รหัสผ่านชั่วคราว']];
     {% for u in created_users %}
-    rows.push(['{{ u.full_name }}','{{ u.email }}','{{ u.student_id }}','{{ u.role }}','{{ u.temp_password }}']);
+    rows.push({{ [u.full_name, u.login, u.role, u.temp_password] | tojson }});
     {% endfor %}
-    const csv = rows.map(r => r.map(v => `"${v}"`).join(',')).join('\n');
+    const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);

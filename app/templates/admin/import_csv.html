@@ -34,12 +34,16 @@
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
             <h2 class="text-sm font-semibold text-slate-800 mb-3">รูปแบบไฟล์</h2>
             <div class="bg-slate-900 rounded-lg px-4 py-3 overflow-x-auto font-mono text-xs text-emerald-400 mb-3">
-                full_name,email,role,student_id,faculty,major,entry_year
+                full_name,role,student_id,faculty,major,entry_year,name_en
             </div>
             <ul class="space-y-1.5 text-xs text-slate-500">
                 <li class="flex items-start gap-2">
                     <span class="w-1.5 h-1.5 bg-indigo-400 rounded-full flex-shrink-0 mt-1.5"></span>
-                    <span><strong class="text-slate-700">role</strong>: student หรือ teacher</span>
+                    <span><strong class="text-slate-700">role</strong>: student หรือ teacher · ไม่ต้องมีอีเมล ทุกคนเข้าระบบด้วยรหัส</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="w-1.5 h-1.5 bg-indigo-400 rounded-full flex-shrink-0 mt-1.5"></span>
+                    <span><strong class="text-slate-700">name_en</strong> (อาจารย์): ชื่อและนามสกุลภาษาอังกฤษ ระบบออกรหัสอาจารย์ = เลขสาขา + อักษรแรกของชื่อและนามสกุล เช่น Somchai Jaidee สาขา 05 → 05SJ ต้องมี faculty และ major</span>
                 </li>
                 <li class="flex items-start gap-2">
                     <span class="w-1.5 h-1.5 bg-indigo-400 rounded-full flex-shrink-0 mt-1.5"></span>
@@ -62,10 +66,10 @@
 
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
             <h2 class="text-sm font-semibold text-slate-800 mb-3">ตัวอย่าง</h2>
-            <pre class="bg-slate-50 rounded-lg px-4 py-3 font-mono text-xs text-slate-600 overflow-x-auto">full_name,email,role,student_id,faculty,major,entry_year
-สมชาย ใจดี,somchai@example.com,student,,CoC,DE,2566
-สมหญิง รักเรียน,somying@example.com,student,,FIS,LC-CN,
-ดร.สมพร สอนดี,somporn@example.com,teacher,,,,</pre>
+            <pre class="bg-slate-50 rounded-lg px-4 py-3 font-mono text-xs text-slate-600 overflow-x-auto">full_name,role,student_id,faculty,major,entry_year,name_en
+สมชาย ใจดี,student,,CoC,DE,2566,
+สมหญิง รักเรียน,student,,FIS,LC-CN,,
+ดร.สมพร สอนดี,teacher,,CoC,DE,,Somporn Sondee</pre>
         </div>
     </div>
 </div>

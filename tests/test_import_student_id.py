@@ -61,5 +61,30 @@ class ImportIdTests(unittest.TestCase):
         self.assertIn("faculty และ major", errors[0])
 
 
+    def test_no_email_column_uses_a_hidden_address_from_the_id(self):
+        """Accounts are keyed by student ID / teacher code only (2026-12-02)."""
+        users, errors = self.run_import(
+            "full_name,role,student_id,faculty,major,entry_year,name_en\n"
+            "A,student,,CoC,DE,2566,\n"
+            "Dr B,teacher,,CoC,DE,,Somchai  Jaidee\n"
+            "Dr C,teacher,,CoC,DE,,Sunee Jitdee\n")
+        self.assertEqual(errors, [])
+        self.assertEqual(users[0]["email"], "660105001@smartcheck.local")
+        self.assertEqual([u["teacher_code"] for u in users[1:]], ["05SJ", "05SJ2"])
+        self.assertEqual(users[1]["email"], "05sj@smartcheck.local")
+        self.assertEqual(users[1]["name_en"], "Somchai Jaidee")
+        self.assertIsNone(users[1]["student_id"])
+        self.assertEqual(users[1]["major_id"], "m-de")
+
+    def test_teacher_needs_major_and_english_name(self):
+        users, errors = self.run_import(
+            "full_name,role,faculty,major,name_en\n"
+            "Dr B,teacher,,,Somchai Jaidee\n"
+            "Dr C,teacher,CoC,DE,\n")
+        self.assertEqual(users, [])
+        self.assertIn("faculty และ major", errors[0])
+        self.assertIn("ภาษาอังกฤษ", errors[1])
+
+
 if __name__ == "__main__":
     unittest.main()

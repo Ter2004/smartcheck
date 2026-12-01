@@ -1101,6 +1101,7 @@ class CheckinFlow {
         const help = document.getElementById('doneHelp');
         if (help) help.style.display = this._failures >= 2 ? 'block' : 'none';
         const recorded = state === 'success' || state === 'info';
+        if (recorded && typeof BroadcastRoomScanner !== 'undefined') BroadcastRoomScanner.forget();   // checked in: keep no board code
 
         const band = document.getElementById('checkinBand');
         const label = document.getElementById('checkinStageTitle');

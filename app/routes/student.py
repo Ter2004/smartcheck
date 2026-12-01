@@ -169,7 +169,7 @@ def dashboard():
     return render_template("student/dashboard.html", enrolled=enrolled,
                            needs_reenroll=not enrolled and _has_legacy_enrollment(user_id),
                            board=board, hero=board_hero(board), today_label=thai_day_label(now_th),
-                           board_states={row["id"]: row["state"] for row in board},
+                           board_states={row["id"]: board_state_key(row) for row in board},
                            board_starts=[row["start_time"] for row in board if row["state"] == "waiting"])
 
 
@@ -207,7 +207,7 @@ def today_states():
         _audit.warning("[DASHBOARD] today states read failed: %s", type(e).__name__)
         return jsonify(ok=False), 503
     board = today_board(sessions, attendance, now_th, current_app.config)
-    return jsonify(ok=True, states={row["id"]: row["state"] for row in board},
+    return jsonify(ok=True, states={row["id"]: board_state_key(row) for row in board},
                    checked={row["id"]: {"status": row["attendance"].get("status"),
                                         "check_in_at": row["attendance"].get("check_in_at")}
                             for row in board if row.get("attendance")})
@@ -235,7 +235,7 @@ def _today_board_reads(user_id, client):
     start, end = day.isoformat(), (day + _dt_mod.timedelta(days=1)).isoformat()
     sessions_read = _page_reads.submit(lambda: (
         client.table("sessions")
-        .select("*, courses!inner(code, name, course_enrollments!inner(student_id)), beacons(room_name)")
+        .select("*, courses!inner(code, name, course_enrollments!inner(student_id)), beacons(room_name, ble_room_code)")
         .eq("courses.course_enrollments.student_id", user_id)   # only the student's courses
         .gte("start_time", start).lt("start_time", end)
         .order("start_time").execute().data or []))
@@ -268,6 +268,8 @@ def today_board(sessions, attendance, now_th, config):
         row = {"id": s["id"], "code": (s.get("courses") or {}).get("code", ""),
                "name": (s.get("courses") or {}).get("name", ""),
                "room": (s.get("beacons") or {}).get("room_name", ""),
+               "board": (s.get("beacons") or {}).get("ble_room_code") or "",
+               "open": bool(s.get("is_open")),
                "start_time": s.get("start_time"), "on_time_until": None, "attendance": seen.get(s["id"])}
         if row["attendance"]:
             row["state"] = "boarded"
@@ -282,6 +284,17 @@ def today_board(sessions, attendance, now_th, config):
             row["state"] = "waiting"
         board.append(row)
     return board
+
+
+def board_state_key(row):
+    """What the home page shows for a class, as one string it compares on each poll:
+    state, the recorded status (a teacher may change it, e.g. to absent), and ":open"
+    while the class is open, so the page keeps polling after the student checked in."""
+    attendance = row.get("attendance") or {}
+    key = row["state"]
+    if attendance:
+        key += ":" + (attendance.get("status") or "")
+    return key + (":open" if row.get("open") else "")
 
 
 def board_hero(board):

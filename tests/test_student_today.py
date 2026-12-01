@@ -38,8 +38,19 @@ class TodayStatesTests(unittest.TestCase):
         res = self.get({"return_value": ([sess("a", end_time="x"), sess("b"), sess("c", is_open=True)],
                                          [recorded], NOW)})
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.json["states"], {"a": "boarded", "b": "waiting", "c": "boarding"})
+        self.assertEqual(res.json["states"], {"a": "boarded:late", "b": "waiting", "c": "boarding:open"})
         self.assertEqual(res.json["checked"], {"a": {"status": "late", "check_in_at": recorded["check_in_at"]}})
+
+    def test_teacher_change_while_open_changes_the_state(self):
+        """Checked in, class still open: the page keeps polling (":open") and a teacher
+        changing the status to absent changes the state it compares, so it reloads."""
+        before = {"session_id": "a", "status": "present", "check_in_at": "2026-11-06T03:01:00+00:00"}
+        after = {**before, "status": "absent"}
+        open_class = [sess("a", is_open=True)]
+        first = self.get({"return_value": (open_class, [before], NOW)}).json["states"]["a"]
+        second = self.get({"return_value": (open_class, [after], NOW)}).json["states"]["a"]
+        self.assertEqual(first, "boarded:present:open")
+        self.assertEqual(second, "boarded:absent:open")
 
     def test_read_failure_is_a_503_not_a_crash(self):
         res = self.get({"side_effect": RuntimeError("db down")})

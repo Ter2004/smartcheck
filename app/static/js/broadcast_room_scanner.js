@@ -24,6 +24,7 @@ class BroadcastRoomScanner {
     static PAYLOAD_HEX_LEN = 46;           // 23 bytes
     static TIMEOUT_MS = 8000;      // in a room the board is found in 0.1–0.5 s (Redmi, 2026-11-02)
     static SCAN_MODE_LOW_LATENCY = 2;      // Android ScanSettings.SCAN_MODE_LOW_LATENCY
+    static SCAN_MODE_BALANCED = 1;         // Android ScanSettings.SCAN_MODE_BALANCED: less battery, hears less often
     // Android-side filter: only SmartCheck boards ("SC", version 1, any room) reach this page.
     // Without it every advertisement of every phone, earbud and watch nearby crossed the app
     // bridge one at a time (allowDuplicates), for this page to throw away. The page still
@@ -89,28 +90,37 @@ class BroadcastRoomScanner {
         }
     }
 
-    /** Scan while a page is open and remember every board heard; ends on cancel() or timeout. */
-    async watch(timeoutMs) {
+    /** Drop every remembered board code (after a check-in is recorded). */
+    static forget() {
+        try { sessionStorage.removeItem(BroadcastRoomScanner.RECENT_KEY); } catch { /* storage unavailable */ }
+    }
+
+    /** Scan while a page is open and remember every board heard; ends on cancel() or timeout.
+     *  onRoom(found) runs for every board heard. Returns 'done', 'off' (Bluetooth off) or 'error'. */
+    async watch(timeoutMs, {onRoom = null, scanMode = BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY} = {}) {
         const ble = BroadcastRoomScanner.plugin();
-        if (!ble) return;
+        if (!ble) return 'error';
         let listener = null, timer = null, settle;
         const done = new Promise(resolve => { settle = resolve; });
         this._settle = settle;
         try {
             await ble.initialize({androidNeverForLocation: false});
             const enabled = await ble.isEnabled().catch(() => null);
-            if (enabled && enabled.value === false) return;
+            if (enabled && enabled.value === false) return 'off';
             listener = await ble.addListener('onScanResult', result => {
                 const hex = result && result.manufacturerData && result.manufacturerData[BroadcastRoomScanner.COMPANY_ID];
                 const found = BroadcastRoomScanner.parsePayload(hex);
-                if (found) BroadcastRoomScanner.remember(found);
+                if (!found) return;
+                BroadcastRoomScanner.remember(found);
+                if (onRoom) onRoom(found);
             });
             timer = setTimeout(() => settle(null), timeoutMs);
-            await ble.requestLEScan({allowDuplicates: true, scanMode: BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY,
+            await ble.requestLEScan({allowDuplicates: true, scanMode,
                 manufacturerData: BroadcastRoomScanner.FILTER});
             await done;
+            return 'done';
         } catch {
-            /* no permission or scan error: the check-in page scans and reports it */
+            return 'error';   // no permission or scan error: the check-in page scans and reports it
         } finally {
             clearTimeout(timer);
             try { await ble.stopLEScan(); } catch { /* already stopped */ }

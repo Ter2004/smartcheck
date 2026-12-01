@@ -11,7 +11,13 @@
 <div class="max-w-md mx-auto">
 <header class="pass-head">
     <small>{{ today_label }}</small>
-    <h1>สวัสดี {{ session.get('user_name', '').split()[0] }}</h1>
+    <div class="pass-head-row">
+        <h1>สวัสดี {{ session.get('user_name', '').split()[0] }}</h1>
+        {% if hero and hero.state == 'boarding' and enrolled and hero.board %}
+        <span class="sc-badge range" id="roomRange" role="status" hidden data-state="idle"
+              data-room="{{ hero.board }}" data-until="{{ hero.on_time_until or '' }}"><span data-range-label>กำลังหาห้อง…</span></span>
+        {% endif %}
+    </div>
 </header>
 
 {% set ic_clock %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{% endset %}
@@ -116,16 +122,70 @@
 {% endblock %}
 
 {% block scripts %}
-{% if hero and hero.state == 'boarding' and enrolled %}
+{% if hero and hero.state == 'boarding' and enrolled and hero.board %}
 <script src="{{ url_for('static', filename='js/broadcast_room_scanner.js') }}"></script>
 <script>
-// Pre-scan: a class is open, so listen for the room board while the student is
-// on this page; the check-in page then starts with a fresh code instead of a scan.
+// Room range pill + pre-scan: while this class is open and the student has not checked
+// in, listen for its room board (the check-in page then starts with a fresh code
+// instead of a scan). The pill only informs; the server still checks the code.
+// First 2 min fast, as before; then the battery-saving scan mode. Stops in the background.
 (function () {
-    if (!BroadcastRoomScanner.available()) return;
-    const scanner = new BroadcastRoomScanner();
-    scanner.watch(120000);
-    addEventListener('pagehide', () => scanner.cancel());
+    const pill = document.getElementById('roomRange');
+    if (!pill || !BroadcastRoomScanner.available()) return;   // browser: no scan, no pill
+    const room = pill.dataset.room;
+    const until = pill.dataset.until ? Date.parse(pill.dataset.until) : null;
+    const label = pill.querySelector('[data-range-label]');
+    const IN_RANGE_MS = 10000;    // the board sends every 0.1 s; the saving mode still hears it every few s
+    const FAST_MS = 120000;
+    let lastHeard = 0, note = '', run = 0, scanner = null;
+    const shownAt = Date.now();
+    pill.hidden = false;
+
+    function render() {
+        const now = Date.now();
+        let state = 'idle', text;
+        if (note) text = note;
+        else if (lastHeard && now - lastHeard <= IN_RANGE_MS) { state = 'boarding'; text = 'อยู่ในห้องแล้ว'; }
+        else if (!lastHeard && now - shownAt < 3000) text = 'กำลังหาห้อง…';
+        else {
+            state = 'closing';
+            const left = until ? Math.round((until - now) / 1000) : null;
+            // Minutes while there is time, seconds only in the last minute (as the class card).
+            text = left === null ? 'นอกห้อง'
+                 : left <= 0 ? 'นอกห้อง · สายแล้ว'
+                 : 'นอกห้อง · สายใน ' + (left > 60 ? Math.ceil(left / 60) + ' นาที' : left + ' วิ');
+        }
+        pill.dataset.state = state;
+        if (label.textContent !== text) label.textContent = text;
+    }
+
+    function start() {
+        const mine = ++run;
+        (async () => {
+            let fast = true;
+            while (mine === run) {
+                scanner = new BroadcastRoomScanner();
+                const status = await scanner.watch(fast ? FAST_MS : 30 * 60 * 1000, {
+                    scanMode: fast ? BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY : BroadcastRoomScanner.SCAN_MODE_BALANCED,
+                    onRoom: found => { if (found.room === room) { lastHeard = Date.now(); note = ''; render(); } },
+                });
+                if (mine !== run) return;
+                if (status !== 'done') {   // Bluetooth off or no permission: say so, try again in 5 s
+                    note = status === 'off' ? 'บลูทูธปิดอยู่' : 'สแกนไม่ได้';
+                    render();
+                    await new Promise(r => setTimeout(r, 5000));
+                    note = '';
+                } else fast = false;
+            }
+        })();
+    }
+    function stop() { run++; if (scanner) scanner.cancel(); }
+
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' ? start() : stop());
+    addEventListener('pagehide', stop);
+    setInterval(render, 1000);
+    render();
+    start();
 })();
 </script>
 {% endif %}
@@ -160,11 +220,14 @@
 // The class opening (or closing) shows up without a reload by hand: while any class
 // is still to open or open, ask the server every 15 s (and when the app comes back
 // to the front) and reload once a state has changed. Stops when nothing can change.
+// A state is "state[:status][:open]" (student.board_state_key), so a teacher changing
+// a recorded status while the class is open shows up too.
 (function () {
     const el = document.getElementById('todayBoard');
     if (!el) return;
     const shown = JSON.parse(el.dataset.states || '{}');
-    const live = Object.values(shown).some(s => s === 'waiting' || s === 'boarding');
+    const isOpen = s => s.startsWith('boarding') || s.endsWith(':open');
+    const live = Object.values(shown).some(s => s.startsWith('waiting') || isOpen(s));
     if (!live) return;
     let busy = false;
     async function check() {
@@ -184,7 +247,7 @@
     // Every 5 s while a class is open or about to start (20 min either side of its
     // start time), else every 15 s. Limit: 20/min on the server.
     const starts = JSON.parse(el.dataset.starts || '[]').map(Date.parse).filter(Boolean);
-    const near = () => Object.values(shown).includes('boarding')
+    const near = () => Object.values(shown).some(isOpen)
         || starts.some(t => Math.abs(Date.now() - t) < 20 * 60 * 1000);
     const loop = () => { check(); setTimeout(loop, near() ? 5000 : 15000); };
     setTimeout(loop, near() ? 5000 : 15000);

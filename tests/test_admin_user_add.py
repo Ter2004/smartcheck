@@ -37,10 +37,10 @@ class UserAddTests(unittest.TestCase):
 
     def test_fourth_year_student_gets_an_id_from_2566(self):
         users, render, _, db = self.add(
-            {"role": "student", "full_name": " สมชาย  ใจดี ", "major_id": "m-de", "year_level": "4"},
+            {"role": "student", "full_name": " Somchai  Jaidee ", "major_id": "m-de", "year_level": "4"},
             taken={"660105001"})
         self.assertEqual(users[0]["student_id"], "660105002")
-        self.assertEqual(users[0]["full_name"], "สมชาย ใจดี")
+        self.assertEqual(users[0]["full_name"], "Somchai Jaidee")
         self.assertEqual(users[0]["email"], "660105002@smartcheck.local")
         self.assertTrue(users[0]["must_change_password"])
         shown = render.call_args.kwargs["created_users"][0]
@@ -48,33 +48,34 @@ class UserAddTests(unittest.TestCase):
         self.assertEqual(db.auth.admin.create_user.call_args[0][0]["password"], "123456")
 
     def test_first_year_student_starts_with_69(self):
-        users, *_ = self.add({"role": "student", "full_name": "A", "major_id": "m-de", "year_level": "1"})
+        users, *_ = self.add({"role": "student", "full_name": "Ab Cd", "major_id": "m-de", "year_level": "1"})
         self.assertEqual(users[0]["student_id"], "690105001")
 
     def test_teacher_gets_a_code(self):
         users, render, *_ = self.add(
-            {"role": "teacher", "full_name": "อ.สมพร สอนดี", "faculty_id": "f-coc", "name_en": "Somporn Sondee"},
+            {"role": "teacher", "full_name": "Dr. Somporn Sondee", "faculty_id": "f-coc"},
             taken={"01SS"})
         self.assertEqual(users[0]["teacher_code"], "01SS2")
-        self.assertEqual(users[0]["name_en"], "Somporn Sondee")
+        self.assertEqual(users[0]["name_en"], "Dr. Somporn Sondee")
         self.assertNotIn("student_id", users[0])
         self.assertNotIn("major_id", users[0])
         self.assertEqual(render.call_args.kwargs["created_users"][0]["login"], "01SS2")
 
     def test_teacher_major_must_be_in_the_faculty(self):
-        users, *_ = self.add({"role": "teacher", "full_name": "A", "faculty_id": "f-other",
-                              "major_id": "m-de", "name_en": "Ab Cd"})
+        users, *_ = self.add({"role": "teacher", "full_name": "Ab Cd", "faculty_id": "f-other",
+                              "major_id": "m-de"})
         self.assertEqual(users, [])
-        users, *_ = self.add({"role": "teacher", "full_name": "A", "faculty_id": "f-coc",
-                              "major_id": "m-de", "name_en": "Ab Cd"})
+        users, *_ = self.add({"role": "teacher", "full_name": "Ab Cd", "faculty_id": "f-coc",
+                              "major_id": "m-de"})
         self.assertEqual((users[0]["teacher_code"], users[0]["major_id"]), ("01AC", "m-de"))
 
     def test_missing_fields_create_nothing(self):
         for form in ({"role": "student", "full_name": "", "major_id": "m-de", "year_level": "1"},
                      {"role": "student", "full_name": "A", "major_id": "", "year_level": "1"},
                      {"role": "student", "full_name": "A", "major_id": "m-de", "year_level": "9"},
-                     {"role": "teacher", "full_name": "A", "faculty_id": "f-coc", "name_en": "Somporn"},
-                     {"role": "teacher", "full_name": "A", "major_id": "m-de", "name_en": "Somporn Sondee"},
+                     {"role": "teacher", "full_name": "Somporn", "faculty_id": "f-coc"},
+                     {"role": "teacher", "full_name": "Somporn Sondee", "major_id": "m-de"},
+                     {"role": "student", "full_name": "สมชาย ใจดี", "major_id": "m-de", "year_level": "1"},
                      {"role": "admin", "full_name": "A", "major_id": "m-de"}):
             with self.subTest(form=form):
                 users, render, flash, db = self.add(form)

@@ -292,9 +292,30 @@ def parse_update(form, majors_by_id):
 TEACHER_CODE = re.compile(r"^\d{2}[A-Z]{2}\d{0,2}$")
 
 
+# Names are typed in English only (2026-12-02): no switching the keyboard to Thai.
+ENGLISH_NAME = re.compile(r"[A-Za-z][A-Za-z .'-]*")
+# Titles before a name that are not part of the teacher-code initials.
+_TITLES = {"dr", "mr", "mrs", "ms", "miss", "prof", "asst", "assoc", "aj", "ajarn", "ajahn"}
+
+
+def clean_name(value):
+    """(name, error): an English name with spaces tidied, at most 100 characters."""
+    name = " ".join((value or "").split())
+    if not name:
+        return None, "กรุณาใส่ชื่อ-นามสกุล"
+    if len(name) > 100:
+        return None, "ชื่อยาวเกิน 100 ตัว"
+    if not ENGLISH_NAME.fullmatch(name):
+        return None, "ชื่อต้องเป็นภาษาอังกฤษ เช่น Somchai Jaidee"
+    return name, None
+
+
 def teacher_initials(name_en):
-    """(initials, error) from an English name: first letters of the first and last word."""
-    words = (name_en or "").split()
+    """(initials, error) from an English name: first letters of the first and last word.
+
+    Titles (Dr., Asst. Prof., Aj.) are skipped: "Dr. Somchai Jaidee" -> SJ.
+    """
+    words = [w for w in (name_en or "").split() if w.lower().strip(".") not in _TITLES]
     if len(words) < 2:
         return None, "กรุณาใส่ชื่อและนามสกุลภาษาอังกฤษ เช่น Somchai Jaidee"
     initials = (words[0][0] + words[-1][0]).upper()

@@ -35,12 +35,10 @@
                 <label><input type="radio" name="role" value="teacher"> อาจารย์</label>
             </fieldset>
             <div class="sc-field">
-                <label for="addName">ชื่อ-นามสกุล</label>
-                <input id="addName" name="full_name" required maxlength="100" class="sc-input" placeholder="เช่น สมชาย ใจดี">
-            </div>
-            <div class="sc-field" data-for="teacher" hidden>
-                <label for="addNameEn">ชื่อ-นามสกุลภาษาอังกฤษ</label>
-                <input id="addNameEn" name="name_en" maxlength="100" class="sc-input" placeholder="เช่น Somchai Jaidee" autocapitalize="words" spellcheck="false">
+                <label for="addName">ชื่อ-นามสกุล (ภาษาอังกฤษ)</label>
+                <input id="addName" name="full_name" required maxlength="100" class="sc-input" placeholder="e.g. Somchai Jaidee"
+                       pattern="[A-Za-z][A-Za-z .'\-]*" title="ภาษาอังกฤษเท่านั้น เช่น Somchai Jaidee"
+                       lang="en" autocapitalize="words" autocomplete="off" spellcheck="false">
             </div>
             <div class="sc-field" data-for="teacher" hidden>
                 <label for="addFaculty">คณะ</label>
@@ -305,7 +303,6 @@
         const r = role();
         form.querySelectorAll('[data-for]').forEach(el => { el.hidden = el.dataset.for !== r; });
         const teacher = r === 'teacher';
-        form.elements.name_en.required = teacher;
         form.elements.faculty_id.required = teacher;
         form.elements.major_id.required = !teacher;
         document.getElementById('addMajorLabel').textContent = teacher ? 'สาขา (ไม่บังคับ)' : 'สาขา';
@@ -328,7 +325,9 @@
             preview.append('รหัสนักศึกษาจะขึ้นต้นด้วย ', b, ' (เข้าปี 25' + yy + ')');
         } else {
             if (!facOpt || !facOpt.dataset.fac) return;
-            const words = form.elements.name_en.value.trim().split(/\s+/);
+            const titles = ['dr', 'mr', 'mrs', 'ms', 'miss', 'prof', 'asst', 'assoc', 'aj', 'ajarn', 'ajahn'];
+            const words = form.elements.full_name.value.trim().split(/\s+/)
+                .filter(w => w && !titles.includes(w.toLowerCase().replace(/\./g, '')));
             const ini = words.length > 1 ? (words[0][0] + words[words.length - 1][0]).toUpperCase() : '??';
             b.textContent = facOpt.dataset.fac + ini;
             preview.append('รหัสอาจารย์จะเป็น ', b, ' (ถ้าซ้ำจะต่อเลขท้าย)');

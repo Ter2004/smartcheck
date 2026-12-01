@@ -164,7 +164,7 @@ def user_add():
     back = _users_back()
     form = request.form
     role = form.get("role")
-    full_name = " ".join((form.get("full_name") or "").split())
+    full_name, name_error = academic.clean_name(form.get("full_name"))
     faculties, majors_by_id = academic.catalog()
     major = majors_by_id.get(form.get("major_id") or "")
     faculty = next((f for f in faculties if f["id"] == form.get("faculty_id")), None)
@@ -172,8 +172,8 @@ def user_add():
     error = None
     if role not in ("student", "teacher"):
         error = "เลือกนักศึกษาหรืออาจารย์"
-    elif not full_name or len(full_name) > 100:
-        error = "กรุณาใส่ชื่อ-นามสกุล (ไม่เกิน 100 ตัว)"
+    elif name_error:
+        error = name_error
     elif role == "student" and not major:
         error = "กรุณาเลือกสาขา"
     elif role == "teacher" and not faculty:
@@ -190,9 +190,9 @@ def user_add():
                 fields["student_id"], error = academic.new_student_id(entry_be, major, _taken("student_id"))
         login = fields.get("student_id")
     else:
-        name_en = " ".join((form.get("name_en") or "").split())
-        fields["teacher_code"], error = academic.new_teacher_code(name_en, faculty, _taken("teacher_code"))
-        fields["name_en"] = name_en
+        # The code's initials come from the (English) name.
+        fields["teacher_code"], error = academic.new_teacher_code(full_name, faculty, _taken("teacher_code"))
+        fields["name_en"] = full_name
         login = fields.get("teacher_code")
     if error:
         flash(f"เพิ่มผู้ใช้ไม่สำเร็จ: {error}", "danger")
@@ -570,16 +570,19 @@ def import_csv():
     year_be = academic.academic_year()
 
     for i, row in enumerate(reader, start=2):
-        full_name = (row.get("full_name") or "").strip()
+        full_name, name_error = academic.clean_name(row.get("full_name"))
+        raw_name = " ".join((row.get("full_name") or "").split())
         role = (row.get("role") or "student").strip().lower()
         student_id = (row.get("student_id") or "").strip() or None
         teacher_code = None
-        name_en = " ".join((row.get("name_en") or "").split()) or None
-        where = f"แถว {i} ({full_name})" if full_name else f"แถว {i}"
+        where = f"แถว {i} ({raw_name})" if raw_name else f"แถว {i}"
 
-        if not full_name:
-            error_rows.append(f"แถว {i}: full_name ว่าง")
+        if name_error:
+            error_rows.append(f"{where}: {name_error}")
             continue
+        # The teacher code's initials come from the English name; an older file's
+        # name_en column is still read.
+        name_en = " ".join((row.get("name_en") or "").split()) or full_name
 
         if role not in ("student", "teacher"):
             role = "student"

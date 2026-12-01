@@ -38,5 +38,15 @@ class TeacherCodeTests(unittest.TestCase):
         self.assertIsNone(academic.teacher_faculty({"student_id": "660105001"}, faculties))
 
 
+    def test_titles_are_skipped(self):
+        for name in ("Dr. Somchai Jaidee", "Asst. Prof. Dr. Somchai Jaidee", "Aj Somchai Jaidee"):
+            self.assertEqual(academic.new_teacher_code(name, COC, set())[0], "01SJ", name)
+
+    def test_names_are_english_only(self):
+        self.assertEqual(academic.clean_name("  Somchai   O'Neil-Jaidee "), ("Somchai O'Neil-Jaidee", None))
+        for bad in ("", "สมชาย ใจดี", "Somchai ใจดี", "1Somchai", "x" * 101):
+            self.assertIsNone(academic.clean_name(bad)[0], bad)
+
+
 if __name__ == "__main__":
     unittest.main()

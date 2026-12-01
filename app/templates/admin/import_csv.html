@@ -34,7 +34,7 @@
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
             <h2 class="text-sm font-semibold text-slate-800 mb-3">รูปแบบไฟล์</h2>
             <div class="bg-slate-900 rounded-lg px-4 py-3 overflow-x-auto font-mono text-xs text-emerald-400 mb-3">
-                full_name,role,student_id,faculty,major,entry_year,name_en
+                full_name,role,student_id,faculty,major,entry_year
             </div>
             <ul class="space-y-1.5 text-xs text-slate-500">
                 <li class="flex items-start gap-2">
@@ -43,7 +43,7 @@
                 </li>
                 <li class="flex items-start gap-2">
                     <span class="w-1.5 h-1.5 bg-indigo-400 rounded-full flex-shrink-0 mt-1.5"></span>
-                    <span><strong class="text-slate-700">name_en</strong> (อาจารย์): ชื่อและนามสกุลภาษาอังกฤษ ระบบออกรหัสอาจารย์ = เลขคณะ + อักษรแรกของชื่อและนามสกุล เช่น Somchai Jaidee คณะ CoC (01) → 01SJ ต้องมี faculty ส่วน major ไม่บังคับ</span>
+                    <span><strong class="text-slate-700">full_name</strong>: ภาษาอังกฤษเท่านั้น · อาจารย์ได้รหัส = เลขคณะ + อักษรแรกของชื่อและนามสกุล เช่น Somchai Jaidee คณะ CoC (01) → 01SJ ต้องมี faculty ส่วน major ไม่บังคับ</span>
                 </li>
                 <li class="flex items-start gap-2">
                     <span class="w-1.5 h-1.5 bg-indigo-400 rounded-full flex-shrink-0 mt-1.5"></span>
@@ -66,10 +66,10 @@
 
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
             <h2 class="text-sm font-semibold text-slate-800 mb-3">ตัวอย่าง</h2>
-            <pre class="bg-slate-50 rounded-lg px-4 py-3 font-mono text-xs text-slate-600 overflow-x-auto">full_name,role,student_id,faculty,major,entry_year,name_en
-สมชาย ใจดี,student,,CoC,DE,2566,
-สมหญิง รักเรียน,student,,FIS,LC-CN,,
-ดร.สมพร สอนดี,teacher,,CoC,,,Somporn Sondee</pre>
+            <pre class="bg-slate-50 rounded-lg px-4 py-3 font-mono text-xs text-slate-600 overflow-x-auto">full_name,role,student_id,faculty,major,entry_year
+Somchai Jaidee,student,,CoC,DE,2566
+Somying Rakrian,student,,FIS,LC-CN,
+Dr. Somporn Sondee,teacher,,CoC,,</pre>
         </div>
     </div>
 </div>

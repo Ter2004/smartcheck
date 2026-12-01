@@ -18,7 +18,7 @@ class Database:
 
     def table(self, name):
         query = Mock()
-        for method in ["select", "eq", "order", "gte", "lte", "limit"]:
+        for method in ["select", "eq", "order", "gte", "lte", "limit", "range"]:
             getattr(query, method).return_value = query
 
         def in_(column, values):
@@ -59,9 +59,11 @@ class TeacherHistoryTests(unittest.TestCase):
         self.assertEqual(self.rendered()["course_filter"], "")
 
     def test_own_course_filter_still_applies(self):
+        # All own sessions are sent; the filter decides which rows show first.
         self.client.get("/teacher/history?course_id=own-course")
         self.assertEqual(self.db.session_filters, [["own-course"]])
         self.assertEqual(self.rendered()["course_filter"], "own-course")
+        self.assertTrue(self.rendered()["sessions"][0]["shown"])
 
     def test_no_filter_lists_all_own_courses(self):
         self.client.get("/teacher/history")

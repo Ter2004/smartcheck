@@ -48,40 +48,43 @@ def history():
         flash("ไม่มีสิทธิ์ดูประวัติของวิชานี้", "warning")
         course_filter = ""
 
-    query = (
+    # Every session of the teacher's courses is sent once; the course and date filters only
+    # show or hide rows in the browser. "shown" is the first paint for the filter in the URL.
+    sessions_data = attendance_export.read_all(lambda: (
         supabase_admin.table("sessions")
         .select("*, courses(code, name, section)")
-        .in_("course_id", [course_filter] if course_filter else course_ids)
+        .in_("course_id", course_ids)
         .order("start_time", desc=True)
-    )
-    if date_from:
-        query = query.gte("start_time", date_from + "T00:00:00+07:00")   # Bangkok dates
-    if date_to:
-        query = query.lte("start_time", date_to + "T23:59:59+07:00")
+    ))
 
-    sessions_data = query.limit(200).execute().data or []
-
-    # นับจำนวนเข้าเรียนต่อ session
-    if sessions_data:
-        session_ids = [s["id"] for s in sessions_data]
-        att_counts_raw = (
-            supabase_admin.table("attendance")
-            .select("session_id, status")
-            .in_("session_id", session_ids)
+    # Attendance count per session, in chunks of ids (a long in.() list overflows the URL).
+    att_map = {}
+    session_ids = [s["id"] for s in sessions_data]
+    for i in range(0, len(session_ids), 100):
+        chunk = session_ids[i:i + 100]
+        for a in attendance_export.read_all(lambda: (
+            supabase_admin.table("attendance").select("session_id")
+            .in_("session_id", chunk)
             .in_("status", ["present", "late", "manual"])
-            .execute()
-            .data or []
-        )
-        att_map = {}
-        for a in att_counts_raw:
+        )):
             att_map[a["session_id"]] = att_map.get(a["session_id"], 0) + 1
-        for s in sessions_data:
-            s["present_count"] = att_map.get(s["id"], 0)
+
+    bkk = timezone(timedelta(hours=7))
+    for s in sessions_data:
+        s["present_count"] = att_map.get(s["id"], 0)
+        try:
+            s["day"] = datetime.fromisoformat(s.get("start_time")).astimezone(bkk).date().isoformat()
+        except (TypeError, ValueError):
+            s["day"] = ""
+        s["shown"] = ((not course_filter or s["course_id"] == course_filter)
+                      and (not date_from or s["day"] >= date_from)
+                      and (not date_to or s["day"] <= date_to))
 
     return render_template(
         "teacher/history.html",
         courses=courses,
         sessions=sessions_data,
+        shown_count=sum(1 for s in sessions_data if s["shown"]),
         course_filter=course_filter,
         date_from=date_from,
         date_to=date_to,

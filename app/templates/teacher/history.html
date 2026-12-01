@@ -7,18 +7,17 @@
         <h1>ประวัติคาบเรียน</h1>
         <p>คาบเรียนและผลเช็คชื่อที่ผ่านมา</p>
     </div>
-    {% if course_filter %}
-    <div class="actions">
-        <a data-no-progress href="{{ url_for('teacher.export_course', course_id=course_filter) }}" class="sc-btn-sm">
+    <div class="actions" id="histExport" {% if not course_filter %}hidden{% endif %}
+         data-href="{{ url_for('teacher.export_course', course_id='__ID__') }}">
+        <a data-no-progress href="{{ url_for('teacher.export_course', course_id=course_filter) if course_filter else '#' }}" class="sc-btn-sm">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg>
             ส่งออก Excel ทั้งเทอม
         </a>
     </div>
-    {% endif %}
 </div>
 
 <!-- Filters -->
-<form method="GET" action="{{ url_for('teacher.history') }}" class="sc-panel sc-filters mb-6">
+<form method="GET" action="{{ url_for('teacher.history') }}" class="sc-panel sc-filters mb-6" id="histFilter">
     <div class="sc-field">
         <label for="course_id">วิชา</label>
         <select name="course_id" id="course_id" class="sc-input">
@@ -39,11 +38,9 @@
         <input type="date" name="date_to" id="date_to" value="{{ date_to }}" class="sc-input">
     </div>
     <div class="flex gap-2">
-        <button type="submit" class="sc-btn-sm primary" style="min-height:48px">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            กรอง
-        </button>
-        <a href="{{ url_for('teacher.history') }}" class="sc-btn-sm" style="min-height:48px">ล้าง</a>
+        <noscript><button type="submit" class="sc-btn-sm primary" style="min-height:48px">กรอง</button></noscript>
+        <button type="button" id="histClear" class="sc-btn-sm" style="min-height:48px"
+                {% if not (course_filter or date_from or date_to) %}hidden{% endif %}>ล้าง</button>
     </div>
 </form>
 
@@ -61,9 +58,9 @@
                     <th></th>
                 </tr>
             </thead>
-            <tbody>
+            <tbody id="histBody">
             {% for s in sessions %}
-            <tr>
+            <tr data-course="{{ s.course_id }}" data-day="{{ s.day }}" {% if not s.shown %}hidden{% endif %}>
                 <td class="whitespace-nowrap">{{ s.start_time | thai_date }}</td>
                 <td class="hidden sm:table-cell mono whitespace-nowrap">{{ s.start_time | thai_time('%H:%M') }}{% if s.end_time %} – {{ s.end_time | thai_time('%H:%M') }}{% endif %}</td>
                 <td>
@@ -79,18 +76,61 @@
                 <td class="whitespace-nowrap"><span class="font-semibold">{{ s.present_count }}</span> <span class="text-xs" style="color:var(--sc-text-3)">คน</span></td>
                 <td class="text-right"><a href="{{ url_for('teacher.session_view', session_id=s.id) }}" class="sc-link">ดูผล →</a></td>
             </tr>
-            {% else %}
-            <tr>
+            {% endfor %}
+            <tr id="histEmpty" {% if shown_count %}hidden{% endif %}>
                 <td colspan="6" class="sc-table-empty">
                     ไม่พบคาบเรียนตามเงื่อนไข
-                    {% if course_filter or date_from or date_to %}
-                    <br><a href="{{ url_for('teacher.history') }}" class="sc-link">ล้างตัวกรอง</a>
-                    {% endif %}
+                    <br><button type="button" class="sc-link" data-hist-clear>ล้างตัวกรอง</button>
                 </td>
             </tr>
-            {% endfor %}
             </tbody>
         </table>
     </div>
 </div>
+<style>
+#histFilter [hidden], #histExport[hidden], #histBody tr[hidden] { display: none !important; }
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Course and dates filter the rows already in the page: no request, no reload. The filter
+// goes into the URL (replaceState) so a refresh or a shared link opens the same view.
+document.addEventListener('DOMContentLoaded', () => {
+    const form = document.getElementById('histFilter');
+    const course = form.querySelector('#course_id');
+    const from = form.querySelector('#date_from');
+    const to = form.querySelector('#date_to');
+    const clear = document.getElementById('histClear');
+    const rows = [...document.querySelectorAll('#histBody tr[data-day]')];
+    const empty = document.getElementById('histEmpty');
+    const exp = document.getElementById('histExport');
+
+    function apply() {
+        const c = course.value, f = from.value, t = to.value;
+        let n = 0;
+        rows.forEach(r => {
+            const d = r.dataset.day;
+            const show = (!c || r.dataset.course === c) && (!f || d >= f) && (!t || d <= t);
+            r.hidden = !show;
+            if (show) n++;
+        });
+        empty.hidden = n > 0;
+        clear.hidden = !(c || f || t);
+        exp.hidden = !c;
+        if (c) exp.querySelector('a').href = exp.dataset.href.replace('__ID__', c);
+        const p = new URLSearchParams();
+        if (c) p.set('course_id', c);
+        if (f) p.set('date_from', f);
+        if (t) p.set('date_to', t);
+        history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : ''));
+    }
+    function reset() { course.value = ''; from.value = ''; to.value = ''; apply(); }
+
+    [course, from, to].forEach(el => el.addEventListener('change', apply));
+    form.addEventListener('submit', e => { e.preventDefault(); apply(); });
+    clear.addEventListener('click', reset);
+    document.querySelectorAll('[data-hist-clear]').forEach(b => b.addEventListener('click', reset));
+});
+</script>
 {% endblock %}

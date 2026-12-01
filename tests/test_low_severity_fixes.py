@@ -122,15 +122,31 @@ class LowSeverityTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 500)
                 self.assertNotIn("secret internal detail", response.get_data(as_text=True))
 
-    # 5. Date filters: Bangkok dates, malformed input ignored
+    # 5. Date filters: Bangkok dates, malformed input ignored. The page filters its rows in
+    # the browser; the server marks which rows the URL's filter shows first.
     def test_history_dates_are_validated_and_use_bangkok_time(self):
         self.login("teacher")
-        db = self.use(teacher, Database(courses=[], sessions=[]))
+        course = {"id": "c1", "code": "DE101", "name": "x", "section": "1"}
+        sessions = [
+            {"id": "early", "course_id": "c1", "start_time": "2026-08-31T16:30:00+00:00"},  # 31 Aug 23:30 BKK
+            {"id": "first", "course_id": "c1", "start_time": "2026-08-31T17:30:00+00:00"},  # 1 Sep 00:30 BKK
+            {"id": "last", "course_id": "c1", "start_time": "2026-09-30T16:30:00+00:00"},   # 30 Sep 23:30 BKK
+            {"id": "late", "course_id": "c1", "start_time": "2026-09-30T17:30:00+00:00"},   # 1 Oct 00:30 BKK
+        ]
+        self.use(teacher, Database(courses=[course], sessions=sessions, attendance=[]))
+        render = patch.object(teacher, "render_template", Mock(return_value="page"))
+        render.start()
+        self.addCleanup(render.stop)
         self.assertEqual(self.client.get("/teacher/history?date_from=x'&date_to=2026-13-40").status_code, 200)
-        self.assertFalse([c for c in db.calls if c[1] in ("gte", "lte")])
+        page = teacher.render_template.call_args.kwargs
+        self.assertEqual((page["date_from"], page["date_to"]), ("", ""))
+        self.assertEqual(page["shown_count"], 4)
         self.client.get("/teacher/history?date_from=2026-09-01&date_to=2026-09-30")
-        filters = {c[1]: c[2][1] for c in db.calls if c[1] in ("gte", "lte")}
-        self.assertEqual(filters, {"gte": "2026-09-01T00:00:00+07:00", "lte": "2026-09-30T23:59:59+07:00"})
+        page = teacher.render_template.call_args.kwargs
+        self.assertEqual({s["id"]: s["shown"] for s in page["sessions"]},
+                         {"early": False, "first": True, "last": True, "late": False})
+        self.assertEqual([s["day"] for s in page["sessions"]],
+                         ["2026-08-31", "2026-09-01", "2026-09-30", "2026-10-01"])
 
     # 4. The unused Supabase access token is not kept in the session
     def test_login_does_not_store_the_supabase_access_token(self):

@@ -602,16 +602,33 @@ def _line_hwid_field():
     return {"line_hwid": value}
 
 
+# Thai vowel and tone marks that sit above or below the letter before them. A room
+# name starting with one was typed with the Thai keyboard still on (2026-12-01:
+# "ุ6602" looked like 6602 but was another room).
+_THAI_MARKS = set("\u0e31\u0e34\u0e35\u0e36\u0e37\u0e38\u0e39\u0e3a"
+                  "\u0e47\u0e48\u0e49\u0e4a\u0e4b\u0e4c\u0e4d\u0e4e")
+
+
+def clean_room_name(value):
+    """The room name with spaces tidied; ValueError when empty, too long or mistyped."""
+    room = " ".join((value or "").split())
+    if not room:
+        raise ValueError("กรุณากรอกชื่อห้อง")
+    if len(room) > 40:
+        raise ValueError("ชื่อห้องยาวเกิน 40 ตัว")
+    if room[0] in _THAI_MARKS:
+        raise ValueError("ชื่อห้องขึ้นต้นด้วยสระหรือวรรณยุกต์ (เช่น ุ) น่าจะพิมพ์ตอนแป้นยังเป็นภาษาไทย กรุณาพิมพ์ใหม่")
+    return room
+
+
 def _board_fields(beacon_id=None):
     """Room name and board code from the form (2026-12-01: the only fields the boards use).
 
     The board code is the firmware's ROOM_ID: 1-8 printable ASCII characters, and no
     other board may use it, so a phone hearing it knows which board's key to check.
     """
-    room = (request.form.get("room_name") or "").strip()
+    room = clean_room_name(request.form.get("room_name"))
     code = (request.form.get("ble_room_code") or "").strip()
-    if not room:
-        raise ValueError("กรุณากรอกชื่อห้อง")
     if not (1 <= len(code) <= 8 and all(33 <= ord(c) <= 126 for c in code)):
         raise ValueError("รหัสบอร์ดต้องเป็นตัวอังกฤษ ตัวเลข หรือ - ไม่เกิน 8 ตัว และไม่มีช่องว่าง")
     taken = (supabase_admin.table("beacons").select("id").eq("ble_room_code", code).execute().data or [])
@@ -658,6 +675,42 @@ def beacon_edit(beacon_id):
         flash(f"แก้ไขไม่สำเร็จ: {e}", "danger")
     except Exception as e:
         flash(f"แก้ไขไม่สำเร็จ: {_friendly_error(e)}", "danger")
+    return redirect(url_for("admin.beacons"))
+
+
+@admin_bp.route("/beacons/rooms/rename", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect_form
+def room_rename():
+    """Rename a room: every board with the old room name gets the new one (2026-12-01).
+
+    Classes point at a board, not at the name, so they follow. A new name that
+    another room already has moves these boards into that room.
+    """
+    old = request.form.get("old_name") or ""
+    try:
+        new = clean_room_name(request.form.get("new_name"))
+        if new == old:
+            return redirect(url_for("admin.beacons"))
+        rows = (supabase_admin.table("beacons").select("id").eq("room_name", new).execute().data or [])
+        moved = (supabase_admin.table("beacons").update({"room_name": new})
+                 .eq("room_name", old).execute().data or [])
+    except ValueError as e:
+        flash(f"แก้ชื่อห้องไม่สำเร็จ: {e}", "danger")
+        return redirect(url_for("admin.beacons"))
+    except Exception as e:
+        flash(f"แก้ชื่อห้องไม่สำเร็จ: {_friendly_error(e)}", "danger")
+        return redirect(url_for("admin.beacons"))
+    if not moved:
+        flash("ไม่พบห้องนี้", "danger")
+        return redirect(url_for("admin.beacons"))
+    # audit_logs.event_type has a fixed list; this is not a security event.
+    _log.info("[ADMIN] room renamed %r -> %r (%d boards) by=%s", old, new, len(moved), session["user_id"])
+    if rows:
+        flash(f"ย้ายบอร์ด {len(moved)} ตัวไปรวมกับห้อง {new} แล้ว", "success")
+    else:
+        flash(f"เปลี่ยนชื่อห้องเป็น {new} แล้ว", "success")
     return redirect(url_for("admin.beacons"))
 
 

@@ -165,6 +165,21 @@ class BoardFormTests(unittest.TestCase):
             self.assertNotIn(gone, page)
         self.assertIn('<option value="6601">', page)   # room names to pick from
 
+    def test_rename_room_moves_every_board_of_the_room(self):
+        self.post("/admin/beacons/rooms/rename", old_name="6601", new_name="  6601   ใหม่ ")
+        (row, filters), = self.db.updates
+        self.assertEqual(row, {"room_name": "6601 ใหม่"})
+        self.assertEqual(filters, [("room_name", "6601")])
+        self.assertIn("แก้ชื่อห้อง", self.client.get("/admin/beacons").get_data(as_text=True))
+
+    def test_room_name_typed_with_the_thai_keyboard_on_is_refused(self):
+        """2026-12-01: 'ุ6602' (a Thai vowel mark first) looked like 6602."""
+        self.post("/admin/beacons/rooms/rename", old_name="6601", new_name="ุ6602")
+        self.post("/admin/beacons/add", room_name="ุ6602", ble_room_code="6602B")
+        self.assertEqual(self.db.updates, [])
+        self.assertEqual(self.db.inserts, [])
+        self.assertEqual(admin.clean_room_name(" ห้อง  6601 "), "ห้อง 6601")
+
     def test_add_fills_the_old_columns_itself(self):
         self.post("/admin/beacons/add", room_name="6601", ble_room_code="6601B")
         row = self.db.inserts[0]

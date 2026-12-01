@@ -107,11 +107,105 @@ def users():
     for u in users_data:
         u["academic"] = academic.label(u, majors_by_id)
         u["faculty_id"] = (majors_by_id.get(u.get("major_id")) or {}).get("faculty_id") or ""
+        if u.get("role") == "teacher" and not u["faculty_id"]:
+            faculty = academic.teacher_faculty(u, faculties)
+            if faculty:
+                u["faculty_id"], u["academic"] = faculty["id"], faculty["code"]
         u["shown"] = ((not role_filter or u.get("role") == role_filter)
                       and (not filtering or academic.matches(u, flt, majors_by_id)))
     return render_template("admin/users.html", users=users_data, role_filter=role_filter,
-                           faculties=faculties, flt=flt,
+                           faculties=faculties, flt=flt, year_be=academic.academic_year(),
                            shown_count=sum(1 for u in users_data if u["shown"]))
+
+
+def create_account(full_name, role, login, email=None, **fields):
+    """Make the Supabase Auth account and the users row; returns the password given.
+
+    Login is by student ID or teacher code. Supabase Auth still needs an email, so
+    the account gets a placeholder nobody sees (2026-12-02). Raises on failure.
+    """
+    email = email or f"{login.lower()}@smartcheck.local"
+    password = initial_password()
+    auth_res = supabase_admin.auth.admin.create_user({
+        "email": email, "password": password, "email_confirm": True,
+    })
+    uid = str(auth_res.user.id)
+    supabase_admin.table("users").insert({
+        "id":                   uid,
+        "email":                email,
+        "full_name":            full_name,
+        "role":                 role,
+        "must_change_password": True,   # A6: force change on first login
+        **fields,
+    }).execute()
+    if role == "student":
+        supabase_admin.table("student_biometrics").insert({"user_id": uid}).execute()
+    return password
+
+
+def _taken(column):
+    """Every student ID or teacher code in use (one campus: a small read)."""
+    return {u.get(column) for u in (supabase_admin.table("users").select(column)
+            .not_.is_(column, "null").execute().data or [])} - {None}
+
+
+@admin_bp.route("/users/add", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect_form
+def user_add():
+    """Add one student or teacher (2026-12-02).
+
+    Student: name, major and year level; the ID is the next free YY FF MM NNN, where
+    YY is this academic year minus the year level plus one (year 4 in 2569 -> 66).
+    Teacher: name, English name and major; the code is major number + initials.
+    """
+    from app.services import academic
+    back = _users_back()
+    form = request.form
+    role = form.get("role")
+    full_name = " ".join((form.get("full_name") or "").split())
+    faculties, majors_by_id = academic.catalog()
+    major = majors_by_id.get(form.get("major_id") or "")
+    faculty = next((f for f in faculties if f["id"] == form.get("faculty_id")), None)
+    fields = {"major_id": major["id"]} if major else {}
+    error = None
+    if role not in ("student", "teacher"):
+        error = "เลือกนักศึกษาหรืออาจารย์"
+    elif not full_name or len(full_name) > 100:
+        error = "กรุณาใส่ชื่อ-นามสกุล (ไม่เกิน 100 ตัว)"
+    elif role == "student" and not major:
+        error = "กรุณาเลือกสาขา"
+    elif role == "teacher" and not faculty:
+        error = "กรุณาเลือกคณะ"
+    elif role == "teacher" and major and major["faculty_id"] != faculty["id"]:
+        error = "สาขาที่เลือกไม่อยู่ในคณะนี้"
+    elif role == "student":
+        year = form.get("year_level") or ""
+        if not (year.isdigit() and int(year) in academic.YEARS):
+            error = "ชั้นปีต้องเป็น 1–8"
+        else:
+            entry_be, error = academic.entry_year({"year_level": year}, academic.academic_year())
+            if not error:
+                fields["student_id"], error = academic.new_student_id(entry_be, major, _taken("student_id"))
+        login = fields.get("student_id")
+    else:
+        name_en = " ".join((form.get("name_en") or "").split())
+        fields["teacher_code"], error = academic.new_teacher_code(name_en, faculty, _taken("teacher_code"))
+        fields["name_en"] = name_en
+        login = fields.get("teacher_code")
+    if error:
+        flash(f"เพิ่มผู้ใช้ไม่สำเร็จ: {error}", "danger")
+        return redirect(back)
+    try:
+        password = create_account(full_name, role, login, **fields)
+    except Exception as e:
+        flash(f"เพิ่มผู้ใช้ไม่สำเร็จ: {_friendly_error(e)}", "danger")
+        return redirect(back)
+    _log.info("[ADMIN] user added role=%s login=%s by=%s", role, login, session["user_id"])
+    return render_template("admin/import_result.html", added=True, error_rows=[], created_users=[{
+        "full_name": full_name, "login": login, "role": role, "temp_password": password,
+    }])
 
 
 @admin_bp.route("/users/<user_id>/academic", methods=["POST"])
@@ -470,7 +564,7 @@ def import_csv():
     # A student row without student_id gets a new nine-digit ID (YY FF MM NNN, 2026-12-01).
     taken = {u["student_id"] for u in (supabase_admin.table("users").select("student_id")
              .not_.is_("student_id", "null").execute().data or [])}
-    # A teacher row gets a teacher code: major number + English initials (2026-12-02).
+    # A teacher row gets a teacher code: faculty number + English initials (2026-12-02).
     taken_codes = {u.get("teacher_code") for u in (supabase_admin.table("users").select("teacher_code")
                    .not_.is_("teacher_code", "null").execute().data or [])} - {None}
     year_be = academic.academic_year()
@@ -491,8 +585,12 @@ def import_csv():
             role = "student"
 
         # Optional faculty / major / year_level columns; checked before the account
-        # is created so a bad row creates nothing.
-        academic_fields, error = academic.csv_fields(row, faculties)
+        # is created so a bad row creates nothing. A teacher may give a faculty alone.
+        teacher_faculty = academic.find_faculty(faculties, row.get("faculty")) if role == "teacher" else None
+        if role == "teacher" and not (row.get("major") or "").strip():
+            academic_fields, error = {}, None
+        else:
+            academic_fields, error = academic.csv_fields(row, faculties)
         if error:
             error_rows.append(f"{where}: {error}")
             continue
@@ -513,11 +611,9 @@ def import_csv():
         else:
             student_id = None
             academic_fields.pop("year_level", None)
-            error = None if academic_fields.get("major_id") else \
-                "อาจารย์ต้องมี faculty และ major เพื่อออกรหัสอาจารย์"
+            error = None if teacher_faculty else "อาจารย์ต้องมี faculty เพื่อออกรหัสอาจารย์"
             if not error:
-                teacher_code, error = academic.new_teacher_code(
-                    name_en, majors_by_id.get(academic_fields["major_id"]), taken_codes)
+                teacher_code, error = academic.new_teacher_code(name_en, teacher_faculty, taken_codes)
             if error:
                 error_rows.append(f"{where}: {error}")
                 continue
@@ -526,34 +622,12 @@ def import_csv():
         # email, so the account gets a placeholder nobody sees (2026-12-02); an
         # email column in an old file is still used.
         login = student_id or teacher_code
-        email = (row.get("email") or "").strip() or f"{login.lower()}@smartcheck.local"
-        temp_password = initial_password()
-
         try:
-            auth_res = supabase_admin.auth.admin.create_user({
-                "email": email,
-                "password": temp_password,
-                "email_confirm": True,
-            })
-            uid = str(auth_res.user.id)
-
-            supabase_admin.table("users").insert({
-                "id":                   uid,
-                "email":                email,
-                "full_name":            full_name,
-                "role":                 role,
-                "student_id":           student_id,
-                "teacher_code":         teacher_code,
-                "name_en":              name_en,
-                "must_change_password": True,   # A6: force change on first login
-                **academic_fields,
-            }).execute()
-
-            if role == "student":
-                supabase_admin.table("student_biometrics").insert({
-                    "user_id": uid,
-                }).execute()
-
+            # An email column in an old file is still used as the hidden address.
+            temp_password = create_account(
+                full_name, role, login, email=(row.get("email") or "").strip() or None,
+                student_id=student_id, teacher_code=teacher_code, name_en=name_en,
+                **academic_fields)
             success_count += 1
             created_users.append({
                 "full_name":     full_name,

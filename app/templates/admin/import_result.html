@@ -1,11 +1,14 @@
 {% extends "base.html" %}
-{% block title %}{{ 'รีเซ็ตรหัสผ่าน' if reset else 'ผลการนำเข้า' }} — SmartCheck{% endblock %}
+{% block title %}{{ 'รีเซ็ตรหัสผ่าน' if reset else ('เพิ่มผู้ใช้' if added else 'ผลการนำเข้า') }} — SmartCheck{% endblock %}
 
 {% block content %}
 <div class="mb-8">
     {% if reset %}
     <h1 class="text-xl font-semibold text-slate-900">รีเซ็ตรหัสผ่านแล้ว</h1>
     <p class="text-sm text-slate-500 mt-0.5">ให้รหัสผ่านชั่วคราวนี้กับเจ้าของบัญชี เข้าระบบครั้งถัดไปต้องตั้งรหัสผ่านใหม่</p>
+    {% elif added %}
+    <h1 class="text-xl font-semibold text-slate-900">เพิ่ม{{ 'อาจารย์' if created_users[0].role == 'teacher' else 'นักศึกษา' }}แล้ว</h1>
+    <p class="text-sm text-slate-500 mt-0.5">ให้รหัสเข้าระบบและรหัสผ่านนี้กับเจ้าของบัญชี เข้าระบบครั้งแรกต้องตั้งรหัสผ่านใหม่</p>
     {% else %}
     <h1 class="text-xl font-semibold text-slate-900">ผลการนำเข้าข้อมูล</h1>
     <p class="text-sm text-slate-500 mt-0.5">นำเข้าสำเร็จ {{ created_users|length }} คน — บันทึกรหัสผ่านเหล่านี้ก่อนออกจากหน้า</p>
@@ -89,7 +92,7 @@
        class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-colors">
         ดูรายชื่อผู้ใช้ →
     </a>
-    {% if not reset %}
+    {% if not reset and not added %}
     <a href="{{ url_for('admin.import_csv') }}"
        class="inline-flex items-center gap-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-sm font-medium px-4 py-2.5 rounded-xl transition-colors">
         นำเข้าเพิ่มเติม

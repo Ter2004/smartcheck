@@ -119,7 +119,8 @@ def matches(user, flt, majors_by_id):
     major = majors_by_id.get(user.get("major_id"))
     if flt["major"] and (not major or major["id"] != flt["major"]):
         return False
-    if flt["faculty"] and (not major or major["faculty_id"] != flt["faculty"]):
+    faculty_id = major["faculty_id"] if major else user.get("faculty_id")
+    if flt["faculty"] and faculty_id != flt["faculty"]:
         return False
     if flt["year"] and user.get("year_level") != flt["year"]:
         return False
@@ -157,6 +158,20 @@ def profile(user):
             if fac:
                 info["faculty"] = f"{fac['name']} ({fac['code']})"
     return info
+
+
+def find_faculty(faculties, faculty_code):
+    """The faculty dict for a code, matched without case; None if unknown."""
+    fc = (faculty_code or "").strip().lower()
+    return next((f for f in faculties if f["code"].lower() == fc), None)
+
+
+def teacher_faculty(user, faculties):
+    """A teacher's faculty: from the major if set, else from the code's number (01SJ -> 01)."""
+    code = (user or {}).get("teacher_code") or ""
+    if not TEACHER_CODE.match(code):
+        return None
+    return next((f for f in faculties if f.get("number") == int(code[:2])), None)
 
 
 def find_major(faculties, faculty_code, major_code):
@@ -271,8 +286,9 @@ def parse_update(form, majors_by_id):
     return {"major_id": major_id, "year_level": int(year) if year else None}, None
 
 
-# Teacher codes (2026-12-02): major number + initials of the English first and last
-# name, e.g. 05SJ = major 05, Somchai Jaidee. A clash gets a number: 05SJ2, 05SJ3...
+# Teacher codes (2026-12-02): faculty number + initials of the English first and last
+# name, e.g. 01SJ = faculty 01 (CoC), Somchai Jaidee. A clash gets a number: 01SJ2...
+# A teacher belongs to a faculty; a major is optional.
 TEACHER_CODE = re.compile(r"^\d{2}[A-Z]{2}\d{0,2}$")
 
 
@@ -287,17 +303,17 @@ def teacher_initials(name_en):
     return initials, None
 
 
-def new_teacher_code(name_en, major, taken):
-    """(code, error): the first free code for this name and major.
+def new_teacher_code(name_en, faculty, taken):
+    """(code, error): the first free code for this name and faculty.
 
     taken is the set of codes already used; the new code is added to it.
     """
-    if not major or not major.get("number"):
-        return None, "ยังไม่มีเลขสาขา (ตั้งที่หน้าคณะและสาขา)"
+    if not faculty or not faculty.get("number"):
+        return None, "ยังไม่มีเลขคณะ (ตั้งที่หน้าคณะและสาขา)"
     initials, error = teacher_initials(name_en)
     if error:
         return None, error
-    base = f"{major['number']:02d}{initials}"
+    base = f"{faculty['number']:02d}{initials}"
     for n in range(1, 100):
         code = base if n == 1 else f"{base}{n}"
         if code not in taken:

@@ -1,6 +1,6 @@
 """One-off (2026-12-02): give the test teachers t1-t6 made-up names and teacher codes.
 
-All six go to CoC / DE (major 05), so codes are 05 + initials of the English name.
+All six go to CoC / DE; codes are the faculty number (CoC 01) + initials of the English name.
 Login keeps the same password; only the teacher code is new.
 
     python scripts/name_test_teachers.py            # show the plan only
@@ -40,7 +40,7 @@ def main(apply):
         if alias not in NAMES or t.get("teacher_code"):
             continue
         name_th, name_en = NAMES[alias]
-        code, error = academic.new_teacher_code(name_en, major, taken)
+        code, error = academic.new_teacher_code(name_en, major["faculty"], taken)
         if error:
             print(f"  skip {alias}: {error}")
             continue

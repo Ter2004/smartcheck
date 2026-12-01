@@ -8,12 +8,72 @@
         <h1 class="text-xl font-semibold text-slate-900">ผู้ใช้</h1>
         <p class="text-sm text-slate-500 mt-0.5">นักศึกษา อาจารย์ และผู้ดูแล</p>
     </div>
-    <a href="{{ url_for('admin.import_csv') }}"
-       class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-colors">
-        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-        นำเข้า CSV
-    </a>
+    <div class="flex flex-wrap items-center gap-2">
+        <a href="{{ url_for('admin.import_csv') }}" class="sc-btn-sm">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            นำเข้า CSV
+        </a>
+        <button type="button" id="addUserOpen"
+                class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-colors">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            เพิ่มผู้ใช้
+        </button>
+    </div>
 </div>
+
+<!-- Add one student or teacher (2026-12-02). The ID or code is made on the server;
+     the line under the form previews its start. -->
+<dialog id="addUser" class="sc-confirm u-add" aria-labelledby="addUserTitle">
+    <form method="POST" action="{{ url_for('admin.user_add') }}" id="addUserForm">
+        <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
+        <input type="hidden" name="next" value="{{ request.full_path }}">
+        <div class="u-add-body">
+            <h2 id="addUserTitle" class="sc-confirm-title" style="margin-top:0">เพิ่มผู้ใช้</h2>
+            <fieldset class="u-add-roles">
+                <legend class="sc-label">เป็น</legend>
+                <label><input type="radio" name="role" value="student" checked> นักศึกษา</label>
+                <label><input type="radio" name="role" value="teacher"> อาจารย์</label>
+            </fieldset>
+            <div class="sc-field">
+                <label for="addName">ชื่อ-นามสกุล</label>
+                <input id="addName" name="full_name" required maxlength="100" class="sc-input" placeholder="เช่น สมชาย ใจดี">
+            </div>
+            <div class="sc-field" data-for="teacher" hidden>
+                <label for="addNameEn">ชื่อ-นามสกุลภาษาอังกฤษ</label>
+                <input id="addNameEn" name="name_en" maxlength="100" class="sc-input" placeholder="เช่น Somchai Jaidee" autocapitalize="words" spellcheck="false">
+            </div>
+            <div class="sc-field" data-for="teacher" hidden>
+                <label for="addFaculty">คณะ</label>
+                <select id="addFaculty" name="faculty_id" class="sc-input">
+                    <option value="">— เลือกคณะ —</option>
+                    {% for f in faculties %}<option value="{{ f.id }}" data-fac="{{ '%02d' % f.number if f.number else '' }}">{{ f.code }} — {{ f.name }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="u-add-row">
+                <div class="sc-field">
+                    <label for="addMajor" id="addMajorLabel">สาขา</label>
+                    <select id="addMajor" name="major_id" class="sc-input">
+                        <option value="">— เลือกสาขา —</option>
+                        {% for f in faculties %}<optgroup label="{{ f.code }}" data-faculty="{{ f.id }}">
+                        {% for m in f.majors %}<option value="{{ m.id }}" data-fac="{{ '%02d' % f.number if f.number else '' }}" data-maj="{{ '%02d' % m.number if m.number else '' }}">{{ m.code }} — {{ m.name }}</option>{% endfor %}
+                        </optgroup>{% endfor %}
+                    </select>
+                </div>
+                <div class="sc-field" data-for="student">
+                    <label for="addYear">ชั้นปี</label>
+                    <select id="addYear" name="year_level" class="sc-input">
+                        {% for y in range(1, 9) %}<option value="{{ y }}">ปี {{ y }}</option>{% endfor %}
+                    </select>
+                </div>
+            </div>
+            <p class="u-add-preview" id="addPreview" data-year-be="{{ year_be }}" aria-live="polite"></p>
+        </div>
+        <div class="sc-confirm-actions">
+            <button type="button" class="sc-btn-sm" id="addUserCancel">ยกเลิก</button>
+            <button type="submit" class="sc-btn-sm primary">เพิ่ม</button>
+        </div>
+    </form>
+</dialog>
 
 <!-- Role filter tabs: links (work without JavaScript); the script below switches in place. -->
 {% set ON = 'bg-indigo-50 border-indigo-200 text-indigo-700 font-semibold' %}
@@ -210,6 +270,17 @@
 .u-table :is(th, td).u-first { padding-left: 20px; }
 .u-table :is(th, td).u-last { padding-right: 20px; }
 .u-table tr[hidden] { display: none !important; }   /* the phone card layout sets rows to block */
+.u-add { width: min(480px, calc(100vw - 32px)); }
+.u-add-body { display: flex; flex-direction: column; gap: 16px; padding: 24px 24px 20px; }
+.u-add-body [hidden] { display: none; }
+.u-add-roles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; border: 0; padding: 0; margin: 0; }
+.u-add-roles legend { float: left; margin-right: 8px; }
+.u-add-roles label { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; font-size: 14px; cursor: pointer; }
+.u-add-roles input { accent-color: var(--sc-primary); width: 16px; height: 16px; }
+.u-add-row { display: grid; grid-template-columns: 1fr 7.5rem; gap: 12px; }
+.u-add-row:has([data-for="student"][hidden]) { grid-template-columns: 1fr; }
+.u-add-preview { min-height: 20px; font-size: 13px; color: var(--sc-text-2); }
+.u-add-preview b { font-family: 'JetBrains Mono', ui-monospace, monospace; color: var(--sc-text); }
 @media (max-width: 639px) {
     .u-table td.u-idcell, .u-table td.u-namecell { display: block; }
     .u-table td.u-idcell { padding-bottom: 0 !important; }
@@ -223,6 +294,58 @@
 
 {% block scripts %}
 <script>
+// Add-user dialog: show the fields for the chosen role and preview the ID's start.
+(function () {
+    const dialog = document.getElementById('addUser');
+    const form = document.getElementById('addUserForm');
+    const preview = document.getElementById('addPreview');
+    const yearBe = Number(preview.dataset.yearBe);
+    function role() { return form.elements.role.value; }
+    function update() {
+        const r = role();
+        form.querySelectorAll('[data-for]').forEach(el => { el.hidden = el.dataset.for !== r; });
+        const teacher = r === 'teacher';
+        form.elements.name_en.required = teacher;
+        form.elements.faculty_id.required = teacher;
+        form.elements.major_id.required = !teacher;
+        document.getElementById('addMajorLabel').textContent = teacher ? 'สาขา (ไม่บังคับ)' : 'สาขา';
+        // A teacher's major list shows only the chosen faculty's majors.
+        const facId = form.elements.faculty_id.value;
+        form.elements.major_id.querySelectorAll('optgroup').forEach(g => {
+            g.hidden = teacher && g.dataset.faculty !== facId;
+        });
+        const chosen = form.elements.major_id.selectedOptions[0];
+        if (teacher && chosen && chosen.parentElement.hidden) form.elements.major_id.value = '';
+        const opt = form.elements.major_id.selectedOptions[0];
+        const fac = opt && opt.dataset.fac, maj = opt && opt.dataset.maj;
+        const facOpt = form.elements.faculty_id.selectedOptions[0];
+        preview.textContent = '';
+        const b = document.createElement('b');
+        if (!teacher) {
+            if (!maj) return;
+            const yy = String((yearBe - Number(form.elements.year_level.value) + 1) % 100).padStart(2, '0');
+            b.textContent = yy + fac + maj + '…';
+            preview.append('รหัสนักศึกษาจะขึ้นต้นด้วย ', b, ' (เข้าปี 25' + yy + ')');
+        } else {
+            if (!facOpt || !facOpt.dataset.fac) return;
+            const words = form.elements.name_en.value.trim().split(/\s+/);
+            const ini = words.length > 1 ? (words[0][0] + words[words.length - 1][0]).toUpperCase() : '??';
+            b.textContent = facOpt.dataset.fac + ini;
+            preview.append('รหัสอาจารย์จะเป็น ', b, ' (ถ้าซ้ำจะต่อเลขท้าย)');
+        }
+    }
+    form.addEventListener('input', update);
+    form.addEventListener('change', update);
+    document.getElementById('addUserOpen').addEventListener('click', () => {
+        if (location.search.includes('role=teacher')) form.elements.role.value = 'teacher';
+        update();
+        dialog.showModal();
+        form.elements.full_name.focus();
+    });
+    document.getElementById('addUserCancel').addEventListener('click', () => dialog.close());
+    form.addEventListener('submit', () => { form.querySelector('[type=submit]').disabled = true; });
+})();
+
 async function unlinkLine(btn) {
     if (!(await scConfirm({ title: `ยกเลิกการเชื่อม LINE ของ ${btn.dataset.name}?`,
         body: 'นักศึกษาต้องเชื่อมบัญชี LINE ใหม่จึงจะได้รับปุ่มเช็คชื่อจาก LINE', ok: 'ยกเลิกการเชื่อม', tone: 'danger' }))) return;

@@ -200,7 +200,7 @@ def dashboard():
     # sessions ล่าสุด
     recent_read = _reads.submit(lambda: (
         supabase_admin.table("sessions")
-        .select("*, courses!inner(code, name, teacher_id, is_active)")
+        .select("*, courses!inner(code, name, teacher_id, is_active), beacons(room_name)")   # the room column
         .eq("courses.teacher_id", teacher_id)
         .eq("courses.is_active", True)
         .order("start_time", desc=True)

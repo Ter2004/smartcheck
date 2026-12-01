@@ -96,17 +96,21 @@ def users():
     elif role_filter == "teacher":  # teachers have a major but no year
         flt["year"] = None
     catalog_read = _reads.submit(academic.catalog)
-    query = supabase_admin.table("users").select("*").order("created_at", desc=True)
-    if role_filter:
-        query = query.eq("role", role_filter)
-    users_data = query.execute().data or []
+    # Every user is sent once; the role tabs and the faculty/major/year filter only show or
+    # hide rows in the browser. "shown" is the first paint for the tab and filter in the URL,
+    # so the page is right before (and without) JavaScript.
+    users_data = (supabase_admin.table("users").select("*")
+                  .order("created_at", desc=True).execute().data or [])
     faculties, majors_by_id = catalog_read.result()
-    if academic.is_active(flt):
-        users_data = [u for u in users_data if academic.matches(u, flt, majors_by_id)]
+    filtering = academic.is_active(flt)
     for u in users_data:
         u["academic"] = academic.label(u, majors_by_id)
+        u["faculty_id"] = (majors_by_id.get(u.get("major_id")) or {}).get("faculty_id") or ""
+        u["shown"] = ((not role_filter or u.get("role") == role_filter)
+                      and (not filtering or academic.matches(u, flt, majors_by_id)))
     return render_template("admin/users.html", users=users_data, role_filter=role_filter,
-                           faculties=faculties, flt=flt)
+                           faculties=faculties, flt=flt,
+                           shown_count=sum(1 for u in users_data if u["shown"]))
 
 
 @admin_bp.route("/users/<user_id>/academic", methods=["POST"])

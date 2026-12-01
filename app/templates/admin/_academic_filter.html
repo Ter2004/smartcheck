@@ -1,9 +1,11 @@
 {# Shared faculty -> major -> year filter (GET). Needs: faculties, flt, filter_action.
    keep: dict of other query args to carry over (e.g. role).
    hide_year: leave out the year select (teachers have a major but no year).
+   client_filter: the page filters its own rows in place (admin users); this file then only
+   keeps the major list in step with the faculty and leaves the change handling to the page.
    The page marks what the filter changes with data-filter-results (one or more, same
    order on every render); choosing a value swaps those in place and fades them in. #}
-<form method="GET" action="{{ filter_action }}" class="grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-3 mb-5" data-academic-filter>
+<form method="GET" action="{{ filter_action }}" class="grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-3 mb-5" data-academic-filter{% if client_filter %} data-client-filter{% endif %}>
     {% for k, v in (keep or {}).items() %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
     <div class="col-span-2 sm:col-span-1">
         <label class="block text-xs font-medium text-slate-600 mb-1.5" for="flt-faculty">คณะ</label>
@@ -26,7 +28,7 @@
         </select>
     </div>
     {% if not hide_year %}
-    <div>
+    <div data-filter-year {% if year_hidden %}hidden{% endif %}>
         <label class="block text-xs font-medium text-slate-600 mb-1.5" for="flt-year">ชั้นปี</label>
         <select name="year" id="flt-year"
                 class="w-full sm:w-auto px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
@@ -71,7 +73,7 @@ function bindFacultySync(root) {
 
 document.addEventListener('DOMContentLoaded', () => {
     bindFacultySync(document);
-    document.querySelectorAll('[data-academic-filter]').forEach(form => {
+    document.querySelectorAll('[data-academic-filter]:not([data-client-filter])').forEach(form => {
         const clear = form.querySelector('[data-filter-clear]');
         let latest = 0;
 

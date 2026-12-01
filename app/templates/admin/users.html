@@ -15,43 +15,37 @@
     </a>
 </div>
 
-<!-- Role filter tabs -->
-<div class="flex items-center gap-1.5 mb-5">
-    <a href="{{ url_for('admin.users') }}"
-       class="inline-flex items-center min-h-[44px] text-sm font-medium px-4 rounded-xl border transition-colors {% if not role_filter %}bg-indigo-50 border-indigo-200 text-indigo-700 font-semibold{% else %}bg-white border-slate-200 text-slate-600 hover:bg-slate-50{% endif %}">
-        ทั้งหมด
+<!-- Role filter tabs: links (work without JavaScript); the script below switches in place. -->
+{% set ON = 'bg-indigo-50 border-indigo-200 text-indigo-700 font-semibold' %}
+{% set OFF = 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50' %}
+<div class="flex flex-wrap items-center gap-1.5 mb-5">
+    {% for key, name in [('', 'ทั้งหมด'), ('student', 'นักศึกษา'), ('teacher', 'อาจารย์'), ('admin', 'ผู้ดูแลระบบ')] %}
+    <a href="{{ url_for('admin.users', role=key) if key else url_for('admin.users') }}" data-role-tab="{{ key }}"
+       {% if role_filter == key %}aria-current="page"{% endif %}
+       class="inline-flex items-center min-h-[44px] text-sm font-medium px-4 rounded-xl border transition-colors {{ ON if role_filter == key else OFF }}">
+        {{ name }}
     </a>
-    <a href="{{ url_for('admin.users', role='student') }}"
-       class="inline-flex items-center min-h-[44px] text-sm font-medium px-4 rounded-xl border transition-colors {% if role_filter=='student' %}bg-indigo-50 border-indigo-200 text-indigo-700 font-semibold{% else %}bg-white border-slate-200 text-slate-600 hover:bg-slate-50{% endif %}">
-        นักศึกษา
-    </a>
-    <a href="{{ url_for('admin.users', role='teacher') }}"
-       class="inline-flex items-center min-h-[44px] text-sm font-medium px-4 rounded-xl border transition-colors {% if role_filter=='teacher' %}bg-indigo-50 border-indigo-200 text-indigo-700 font-semibold{% else %}bg-white border-slate-200 text-slate-600 hover:bg-slate-50{% endif %}">
-        อาจารย์
-    </a>
-    <a href="{{ url_for('admin.users', role='admin') }}"
-       class="inline-flex items-center min-h-[44px] text-sm font-medium px-4 rounded-xl border transition-colors {% if role_filter=='admin' %}bg-indigo-50 border-indigo-200 text-indigo-700 font-semibold{% else %}bg-white border-slate-200 text-slate-600 hover:bg-slate-50{% endif %}">
-        ผู้ดูแลระบบ
-    </a>
+    {% endfor %}
 </div>
 
-{% set filter_action = url_for('admin.users') %}
 {# Admins belong to no faculty: no filter on their tab. Teachers have a major but no year. #}
-{% if role_filter != 'admin' %}
+<div id="acadFilter" {% if role_filter == 'admin' %}hidden{% endif %}>
+{% set filter_action = url_for('admin.users') %}
 {% set keep = {'role': role_filter} %}
-{% set hide_year = role_filter == 'teacher' %}
+{% set client_filter = True %}
+{% set year_hidden = role_filter == 'teacher' %}
 {% include "admin/_academic_filter.html" %}
-{% endif %}
+</div>
 
 <!-- Table -->
-<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" data-filter-results>
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
     <!-- Search -->
     <div class="px-5 py-3.5 border-b border-slate-100 flex items-center gap-3">
         <svg class="w-4 h-4 text-slate-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input type="search" aria-label="ค้นหาชื่อหรืออีเมล" placeholder="ค้นหาชื่อหรืออีเมล..."
+        <input type="search" id="userSearch" aria-label="ค้นหาชื่อหรืออีเมล" placeholder="ค้นหาชื่อหรืออีเมล..."
                class="flex-1 text-sm text-slate-700 placeholder-slate-400 focus:outline-none bg-transparent"
-               oninput="filterUsers(this.value)">
-        <span class="text-xs text-slate-400" id="userCount">{{ users|length }} คน</span>
+>
+        <span class="text-xs text-slate-400" id="userCount" aria-live="polite">{{ shown_count }} คน</span>
     </div>
 
     <div class="overflow-x-auto">
@@ -68,7 +62,9 @@
             </thead>
             <tbody class="divide-y divide-slate-100" id="userTableBody">
             {% for u in users %}
-            <tr class="hover:bg-slate-50 transition-colors" data-search="{{ u.full_name|lower }} {{ u.email|lower }}">
+            <tr class="hover:bg-slate-50 transition-colors" data-search="{{ u.full_name|lower }} {{ u.email|lower }}"
+                data-role="{{ u.role }}" data-faculty="{{ u.faculty_id }}" data-major="{{ u.major_id or '' }}" data-year="{{ u.year_level or '' }}"
+                {% if not u.shown %}hidden{% endif %}>
                 <td class="px-5 py-3.5">
                     <div class="flex items-center gap-3">
                         <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0
@@ -100,29 +96,9 @@
                             {{ u.academic or 'ยังไม่ได้ระบุ' }} <span class="text-indigo-600 ml-1">แก้ไข</span>
                         </summary>
                         <form method="POST" action="{{ url_for('admin.user_academic_update', user_id=u.id) }}"
-                              class="mt-2 flex flex-wrap items-center gap-2">
+                              class="mt-2 flex flex-wrap items-center gap-2" data-academic-edit
+                              data-major="{{ u.major_id or '' }}" data-year="{{ u.year_level or '' }}"{% if u.role == 'student' %} data-with-year{% endif %}>
                             <input type="hidden" name="next" value="{{ request.full_path }}">
-                            {% set cur = u.major_id %}
-                            <select data-faculty-select aria-label="คณะ" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
-                                <option value="">— คณะ —</option>
-                                {% for f in faculties %}
-                                <option value="{{ f.id }}" {% if f.majors | selectattr('id', 'equalto', cur) | list %}selected{% endif %}>{{ f.code }}</option>
-                                {% endfor %}
-                            </select>
-                            <select name="major_id" data-major-select aria-label="สาขา" class="max-w-[13rem] px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
-                                <option value="">— สาขา —</option>
-                                {% for f in faculties %}{% for m in f.majors %}
-                                <option value="{{ m.id }}" data-faculty="{{ f.id }}" {% if cur == m.id %}selected{% endif %}>{{ m.code }} — {{ m.name }}</option>
-                                {% endfor %}{% endfor %}
-                            </select>
-                            {% if u.role == 'student' %}
-                            <select name="year_level" aria-label="ชั้นปี" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
-                                <option value="">— ปี —</option>
-                                {% for y in range(1, 9) %}
-                                <option value="{{ y }}" {% if u.year_level == y %}selected{% endif %}>ปี {{ y }}</option>
-                                {% endfor %}
-                            </select>
-                            {% endif %}
                             <button type="submit" class="sc-btn-sm primary">บันทึก</button>
                         </form>
                     </details>
@@ -179,8 +155,8 @@
                     <span class="text-xs text-slate-500">{{ u.created_at | thai_date }}</span>
                 </td>
             </tr>
-            {% else %}
-            <tr>
+            {% endfor %}
+            <tr id="usersEmpty" {% if shown_count %}hidden{% endif %}>
                 <td colspan="6" class="px-5 py-14 text-center">
                     <div class="w-10 h-10 bg-slate-100 rounded-xl flex items-center justify-center mx-auto mb-3">
                         <svg class="w-5 h-5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
@@ -188,11 +164,27 @@
                     <p class="text-sm text-slate-400">ไม่พบผู้ใช้</p>
                 </td>
             </tr>
-            {% endfor %}
             </tbody>
         </table>
     </div>
 </div>
+
+{# One copy of the faculty / major / year lists for every row's "แก้ไข" form; a row gets
+   its own copy only when it is opened (sending them per row made the page ~12 KB a user). #}
+<template id="academicEditTpl">
+    <select data-faculty-select aria-label="คณะ" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
+        <option value="">— คณะ —</option>
+        {% for f in faculties %}<option value="{{ f.id }}">{{ f.code }}</option>{% endfor %}
+    </select>
+    <select name="major_id" data-major-select aria-label="สาขา" class="max-w-[13rem] px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
+        <option value="">— สาขา —</option>
+        {% for f in faculties %}{% for m in f.majors %}<option value="{{ m.id }}" data-faculty="{{ f.id }}">{{ m.code }} — {{ m.name }}</option>{% endfor %}{% endfor %}
+    </select>
+    <select name="year_level" data-year-select aria-label="ชั้นปี" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
+        <option value="">— ปี —</option>
+        {% for y in range(1, 9) %}<option value="{{ y }}">ปี {{ y }}</option>{% endfor %}
+    </select>
+</template>
 {% endblock %}
 
 {% block scripts %}
@@ -210,17 +202,114 @@ async function unlinkLine(btn) {
         if (res.ok) location.reload(); else btn.disabled = false;
     } catch (_) { await scAlert('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); btn.disabled = false; }
 }
-function filterUsers(q) {
-    const rows = document.querySelectorAll('#userTableBody tr[data-search]');
-    q = q.toLowerCase();
-    let visible = 0;
-    rows.forEach(r => {
-        const show = r.dataset.search.includes(q);
-        r.style.display = show ? '' : 'none';
-        if (show) visible++;
-    });
-    document.getElementById('userCount').textContent = visible + ' คน';
-}
+// Role tabs, faculty / major / year and the search box all work on the rows already in
+// the page: nothing is fetched. The tab and filter go into the URL (pushState for a tab,
+// so Back returns to the previous one), and every form's "next" follows it, so a retire,
+// delete or edit comes back to the same view.
+document.addEventListener('DOMContentLoaded', () => {   // after the filter include binds its faculty sync
+    const form = document.querySelector('[data-client-filter]');
+    const wrap = document.getElementById('acadFilter');
+    const yearBox = form.querySelector('[data-filter-year]');
+    const pick = n => form.querySelector('select[name="' + n + '"]');
+    const clear = form.querySelector('[data-filter-clear]');
+    const tabs = [...document.querySelectorAll('[data-role-tab]')];
+    const rows = [...document.querySelectorAll('#userTableBody tr[data-role]')];
+    const empty = document.getElementById('usersEmpty');
+    const search = document.getElementById('userSearch');
+    const count = document.getElementById('userCount');
+    const ON = ['bg-indigo-50', 'border-indigo-200', 'text-indigo-700', 'font-semibold'];
+    const OFF = ['bg-white', 'border-slate-200', 'text-slate-600', 'hover:bg-slate-50'];
+    let role = new URLSearchParams(location.search).get('role') || '';
 
+    // Same rules as the server: admins have no faculty filter, teachers no year.
+    function effective() {
+        if (role === 'admin') return { faculty: '', major: '', year: '' };
+        return { faculty: pick('faculty').value, major: pick('major').value,
+                 year: role === 'teacher' ? '' : pick('year').value };
+    }
+    function render() {
+        const f = effective(), q = search.value.trim().toLowerCase();
+        let n = 0;
+        rows.forEach(r => {
+            const d = r.dataset;
+            const show = (!role || d.role === role) && (!f.faculty || d.faculty === f.faculty)
+                && (!f.major || d.major === f.major) && (!f.year || d.year === f.year)
+                && (!q || d.search.includes(q));
+            r.hidden = !show;
+            if (show) n++;
+        });
+        tabs.forEach(t => {
+            const on = t.dataset.roleTab === role;
+            ON.forEach(c => t.classList.toggle(c, on));
+            OFF.forEach(c => t.classList.toggle(c, !on));
+            if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+        });
+        wrap.hidden = role === 'admin';
+        yearBox.hidden = role === 'teacher';
+        clear.hidden = !(f.faculty || f.major || f.year);
+        empty.hidden = n > 0;
+        count.textContent = n + ' คน';
+    }
+    function url() {
+        const p = new URLSearchParams(), f = effective();
+        if (role) p.set('role', role);
+        for (const k of ['faculty', 'major', 'year']) if (f[k]) p.set(k, f[k]);
+        return location.pathname + (p.toString() ? '?' + p : '');
+    }
+    function syncNext() {
+        const u = url();
+        document.querySelectorAll('#userTableBody input[name="next"]').forEach(i => { i.value = u; });
+    }
+    function commit(push) {
+        render();
+        history[push ? 'pushState' : 'replaceState'](null, '', url());
+        syncNext();
+    }
+
+    tabs.forEach(t => t.addEventListener('click', e => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;   // new tab still works
+        e.preventDefault();
+        if (t.dataset.roleTab === role) return;
+        role = t.dataset.roleTab;
+        commit(true);
+    }));
+    form.querySelectorAll('select').forEach(sel => sel.addEventListener('change', () => commit(false)));
+    form.addEventListener('submit', e => { e.preventDefault(); commit(false); });
+    clear.addEventListener('click', () => {
+        form.querySelectorAll('select').forEach(sel => { sel.value = ''; });
+        form.querySelectorAll('[data-major-select] option').forEach(o => { o.hidden = false; });
+        commit(false);
+    });
+    search.addEventListener('input', render);
+    window.addEventListener('popstate', () => {
+        const p = new URLSearchParams(location.search);
+        role = p.get('role') || '';
+        pick('faculty').value = p.get('faculty') || '';
+        pick('major').value = p.get('major') || '';
+        pick('year').value = p.get('year') || '';
+        form.querySelectorAll('[data-major-select] option[data-faculty]').forEach(o => {
+            o.hidden = !!pick('faculty').value && o.dataset.faculty !== pick('faculty').value;
+        });
+        render();
+        syncNext();
+    });
+
+    // A row's edit form gets the lists from the shared template the first time it opens.
+    const tpl = document.getElementById('academicEditTpl');
+    document.querySelectorAll('#userTableBody details').forEach(det => det.addEventListener('toggle', () => {
+        const f = det.querySelector('[data-academic-edit]');
+        if (!det.open || !f || f.dataset.filled) return;
+        f.dataset.filled = '1';
+        const frag = tpl.content.cloneNode(true);
+        const fac = frag.querySelector('[data-faculty-select]');
+        const maj = frag.querySelector('[data-major-select]');
+        const year = frag.querySelector('[data-year-select]');
+        maj.value = f.dataset.major;
+        fac.value = (maj.selectedOptions[0] && maj.selectedOptions[0].dataset.faculty) || '';
+        if ('withYear' in f.dataset) year.value = f.dataset.year; else year.remove();
+        f.insertBefore(frag, f.querySelector('button[type="submit"]'));
+        bindFacultySync(f);
+    }));
+});
 </script>
 {% endblock %}

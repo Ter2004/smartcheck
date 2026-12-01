@@ -182,5 +182,28 @@ class BoardFormTests(unittest.TestCase):
         self.assertEqual(change, {"room_name": "6601", "ble_room_code": "6601A", "is_active": True})
 
 
+class BoardRoomsTests(unittest.TestCase):
+    """The boards page groups boards by room and suggests the next code (2026-12-01)."""
+
+    def rooms(self, *pairs):
+        from app.routes.admin import board_rooms
+        return board_rooms([{"room_name": r, "ble_room_code": c} for r, c in pairs])
+
+    def test_grouped_by_room_with_the_next_letter(self):
+        rooms = self.rooms(("6601", "6601B"), ("5205", "5205A"), ("6601", "6601A"))
+        self.assertEqual([r["name"] for r in rooms], ["5205", "6601"])
+        six = rooms[1]
+        self.assertEqual([b["ble_room_code"] for b in six["boards"]], ["6601A", "6601B"])
+        self.assertEqual(six["next_code"], "6601C")
+        self.assertEqual(rooms[0]["next_code"], "5205B")
+
+    def test_room_without_lettered_code_starts_at_a(self):
+        self.assertEqual(self.rooms(("Lab 1", "TEST101"))[0]["next_code"], "Lab1A")
+
+    def test_no_suggestion_when_too_long(self):
+        self.assertEqual(self.rooms(("ห้องประชุมใหญ่", "BIG1"))[0]["next_code"], "")
+        self.assertEqual(self.rooms(("ห้อง1", "R1A"))[0]["next_code"], "", "board codes are ASCII")
+
+
 if __name__ == "__main__":
     unittest.main()

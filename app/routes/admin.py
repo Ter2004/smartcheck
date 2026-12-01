@@ -517,7 +517,35 @@ def beacons():
     # Rows are embedded as JSON for the edit modal: never send the key itself.
     for b in beacons_data:
         b["has_ble_secret"] = bool(b.pop("ble_secret", None))
-    return render_template("admin/beacons.html", beacons=beacons_data)
+    return render_template("admin/beacons.html", beacons=beacons_data, rooms=board_rooms(beacons_data))
+
+
+def board_rooms(boards):
+    """Boards grouped by room name, each room with a suggested code for its next board.
+
+    The boards page shows one card per room and adds a board to a room from there
+    (2026-12-01), so the room name is never typed again. "6601" with 6601A and 6601B
+    suggests 6601C; a room with no lettered code yet suggests <room>A.
+    """
+    taken = {b.get("ble_room_code") for b in boards}
+    rooms = {}
+    for b in sorted(boards, key=lambda b: (b["room_name"], b.get("ble_room_code") or "")):
+        rooms.setdefault(b["room_name"], []).append(b)
+    result = []
+    for name, members in rooms.items():
+        stem = name.replace(" ", "")
+        letters = [c[len(stem):] for c in (b.get("ble_room_code") or "" for b in members)
+                   if c.startswith(stem) and len(c) == len(stem) + 1 and c[-1].isalpha()]
+        start = (ord(max(letters).upper()) - ord("A") + 1) if letters else 0
+        suggest = ""
+        for i in range(start, 26):
+            code = stem + chr(ord("A") + i)
+            # A board code is printable ASCII (_board_fields): no suggestion for a Thai name.
+            if len(code) <= 8 and code.isascii() and code not in taken:
+                suggest = code
+                break
+        result.append({"name": name, "boards": members, "next_code": suggest})
+    return result
 
 
 @admin_bp.route("/beacons/<beacon_id>/ble-secret", methods=["POST"])

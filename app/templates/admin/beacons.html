@@ -5,35 +5,37 @@
 <div class="flex flex-wrap items-center justify-between gap-3 mb-8">
     <div>
         <h1 class="text-xl font-semibold text-slate-900">อุปกรณ์ห้องเรียน</h1>
-        <p class="text-sm text-slate-500 mt-0.5">บอร์ดยืนยันตำแหน่งในแต่ละห้อง · ห้องใหญ่ใช้หลายบอร์ดได้</p>
+        <p class="text-sm text-slate-500 mt-0.5">บอร์ดยืนยันตำแหน่งแยกตามห้อง · ห้องใหญ่เพิ่มบอร์ดได้จากการ์ดของห้อง</p>
     </div>
-    <button onclick="showModal('addModal')"
+    <button type="button" onclick="openAddModal()"
             class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-colors">
         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        เพิ่มบอร์ด
+        เพิ่มห้องใหม่
     </button>
 </div>
 
-<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+<div class="space-y-4">
+{% for room in rooms %}
+<section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" aria-label="ห้อง {{ room.name }}">
+    <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-base font-semibold text-slate-900">ห้อง {{ room.name }}</h2>
+        <span class="text-xs text-slate-500">{{ room.boards | length }} บอร์ด</span>
+    </div>
     <div class="overflow-x-auto">
         <table class="w-full sc-mtable">
             <thead>
                 <tr class="bg-slate-50 border-b border-slate-200">
-                    <th class="text-left text-xs font-medium text-slate-500 px-5 py-3">ห้อง</th>
-                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3">รหัสบอร์ด</th>
+                    <th class="text-left text-xs font-medium text-slate-500 px-5 py-3">รหัสบอร์ด</th>
                     <th class="text-left text-xs font-medium text-slate-500 px-4 py-3">รหัสลับ</th>
                     <th class="text-left text-xs font-medium text-slate-500 px-4 py-3">สถานะ</th>
                     <th class="px-4 py-3"></th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
-            {% for b in beacons %}
+            {% for b in room.boards %}
                 <tr class="hover:bg-slate-50 transition-colors">
                     <td class="px-5 py-3.5">
-                        <span class="text-sm font-medium text-slate-800">{{ b.room_name }}</span>
-                    </td>
-                    <td data-label="รหัสบอร์ด" class="px-4 py-3.5">
-                        <span class="font-mono text-sm text-slate-700">{{ b.ble_room_code or '—' }}</span>
+                        <span class="font-mono text-sm font-medium text-slate-800">{{ b.ble_room_code or '—' }}</span>
                     </td>
                     <td data-label="รหัสลับ" class="px-4 py-3.5">
                         <div class="flex items-center gap-2">
@@ -44,10 +46,7 @@
                             {% endif %}
                             <form method="POST" action="{{ url_for('admin.beacon_ble_secret', beacon_id=b.id) }}"
                                   data-confirm="สร้างรหัสลับใหม่ให้บอร์ด {{ b.ble_room_code or b.room_name }}?" data-confirm-body="บอร์ดนี้จะใช้เช็คชื่อไม่ได้จนกว่าจะแฟลชโค้ดพร้อมรหัสลับใหม่" data-confirm-ok="สร้างใหม่" data-confirm-tone="danger">
-                                <button type="submit"
-                                        class="sc-act">
-                                    {{ 'สร้างใหม่' if b.has_ble_secret else 'สร้าง secret' }}
-                                </button>
+                                <button type="submit" class="sc-act">{{ 'สร้างใหม่' if b.has_ble_secret else 'สร้าง secret' }}</button>
                             </form>
                         </div>
                     </td>
@@ -62,28 +61,32 @@
                     </td>
                     <td class="px-4 py-3.5">
                         <div class="flex items-center gap-2">
-                            <button data-beacon='{{ b | tojson }}' onclick="openEditModal(JSON.parse(this.dataset.beacon))"
-                                    class="sc-act">
-                                แก้ไข
-                            </button>
+                            <button type="button" data-beacon='{{ b | tojson }}' onclick="openEditModal(JSON.parse(this.dataset.beacon))" class="sc-act">แก้ไข</button>
                             <form method="POST" action="{{ url_for('admin.beacon_delete', beacon_id=b.id) }}"
                                   data-confirm="ลบบอร์ด {{ b.ble_room_code or '' }} ห้อง {{ b.room_name }}?" data-confirm-ok="ลบ" data-confirm-tone="danger">
-                                <button type="submit"
-                                        class="sc-act danger">
-                                    ลบ
-                                </button>
+                                <button type="submit" class="sc-act danger">ลบ</button>
                             </form>
                         </div>
                     </td>
-                </tr>
-            {% else %}
-                <tr>
-                    <td colspan="5" class="px-5 py-12 text-center text-sm text-slate-400">ยังไม่มีบอร์ด</td>
                 </tr>
             {% endfor %}
             </tbody>
         </table>
     </div>
+    <div class="px-5 py-3 border-t border-slate-100">
+        <button type="button" data-room="{{ room.name }}" data-code="{{ room.next_code }}"
+                onclick="openAddModal(this.dataset.room, this.dataset.code)"
+                class="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-700 hover:bg-indigo-50 px-3 py-2 rounded-xl transition-colors">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            เพิ่มบอร์ดในห้องนี้
+        </button>
+    </div>
+</section>
+{% else %}
+<div class="bg-white rounded-xl border border-dashed border-slate-300 px-5 py-12 text-center text-sm text-slate-400">
+    ยังไม่มีห้อง — กด "เพิ่มห้องใหม่" แล้วใส่บอร์ดตัวแรก
+</div>
+{% endfor %}
 </div>
 
 <!-- Room names already in use: boards with the same room name are one room. -->
@@ -97,7 +100,7 @@
     <input type="text" name="room_name" id="{{ prefix }}_room_name" list="roomNames" aria-describedby="{{ prefix }}RoomHelp"
            class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
            placeholder="เช่น 6601" required>
-    <p id="{{ prefix }}RoomHelp" class="text-xs text-slate-500 mt-1.5">บอร์ดที่ชื่อห้องเหมือนกันนับเป็นห้องเดียวกัน — ห้องใหญ่เพิ่มบอร์ดได้โดยเลือกชื่อห้องเดิมจากรายการ</p>
+    <p id="{{ prefix }}RoomHelp" class="text-xs text-slate-500 mt-1.5">บอร์ดที่ชื่อห้องเหมือนกันนับเป็นห้องเดียวกัน · ห้องที่มีอยู่แล้ว เพิ่มบอร์ดจากการ์ดของห้องนั้น</p>
 </div>
 <div>
     <label for="{{ prefix }}_ble_room_code" class="block text-xs font-medium text-slate-600 mb-1.5">รหัสบอร์ด</label>
@@ -120,7 +123,7 @@
 <div class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4" id="addModal">
     <div class="bg-white rounded-2xl shadow-xl w-full max-w-md">
         <div class="px-6 py-5 border-b border-slate-100">
-            <h2 class="text-base font-semibold text-slate-900">เพิ่มบอร์ด</h2>
+            <h2 class="text-base font-semibold text-slate-900" id="addTitle">เพิ่มห้องใหม่</h2>
         </div>
         <form method="POST" action="{{ url_for('admin.beacon_add') }}" class="px-6 py-5 space-y-4">
             {{ board_fields('add') }}
@@ -176,6 +179,19 @@ function hideModal(id) {
     const el = document.getElementById(id);
     el.classList.add('hidden');
     el.classList.remove('flex');
+}
+// A room's "add board" opens this with the room filled in (read-only) and the next
+// code suggested; "add room" opens it empty.
+function openAddModal(room, code) {
+    const name = document.getElementById('add_room_name');
+    name.value = room || '';
+    name.readOnly = !!room;
+    name.classList.toggle('bg-slate-50', !!room);
+    document.getElementById('addRoomHelp').hidden = !!room;
+    document.getElementById('add_ble_room_code').value = code || '';
+    document.getElementById('addTitle').textContent = room ? 'เพิ่มบอร์ดในห้อง ' + room : 'เพิ่มห้องใหม่';
+    showModal('addModal');
+    (room ? document.getElementById('add_ble_room_code') : name).focus();
 }
 function openEditModal(b) {
     document.getElementById('edit_room_name').value = b.room_name;

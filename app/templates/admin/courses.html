@@ -16,7 +16,9 @@
 {% endmacro %}
 
 {% macro course_card(g) %}
-<div class="course-card bg-white rounded-xl border border-slate-200 shadow-sm">
+<div class="course-card bg-white rounded-xl border border-slate-200 shadow-sm"
+     data-key="{{ g.code }}|{{ g.semester }}"
+     data-search="{{ (g.code ~ ' ' ~ g.name ~ ' ' ~ (g.teacher.full_name if g.teacher else '')) | lower }}">
     <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-100">
         <div>
             <div class="flex items-center gap-2.5">
@@ -108,6 +110,15 @@
     </button>
 </div>
 
+<!-- Search every faculty at once: typing replaces the tabs with the matching courses -->
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm px-5 py-3.5 mb-5 flex items-center gap-3">
+    <svg class="w-4 h-4 text-slate-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+    <input type="search" id="courseSearch" aria-label="ค้นหารหัสวิชา ชื่อวิชา หรือชื่ออาจารย์" placeholder="ค้นหารหัสวิชา ชื่อวิชา หรือชื่ออาจารย์..."
+           autocomplete="off" class="flex-1 text-sm text-slate-700 placeholder-slate-400 focus:outline-none bg-transparent">
+    <span class="text-xs text-slate-400" id="courseCount" aria-live="polite"></span>
+</div>
+<div id="courseResults" class="space-y-3 mb-10" hidden></div>
+
 <!-- Faculty tabs (folder style) -->
 <div class="fac-tabs" role="tablist" aria-label="คณะ">
     {% for f in faculties %}
@@ -174,7 +185,7 @@
 .major-chips [role="tab"]:hover { border-color:var(--sc-primary); color:var(--sc-primary); }
 .major-chips [role="tab"][aria-selected="true"] { color:var(--sc-primary-c); background:var(--sc-primary-lt2); border-color:var(--sc-primary); }
 .tab-n { font-size:.75rem; font-weight:500; opacity:.65; margin-left:.2rem; }
-.course-panel[hidden], .major-pane[hidden] { display:none; }
+.course-panel[hidden], .major-pane[hidden], .fac-tabs[hidden], .fac-body[hidden] { display:none; }
 /* Shared course: which majors take it */
 .major-tags { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem; margin-top:.4rem; }
 .major-tag { font-size:.7rem; font-weight:500; padding:.1rem .5rem; border-radius:999px;
@@ -357,6 +368,41 @@ document.querySelectorAll('[data-add-course]').forEach(b =>
 
     const [fac, major] = location.hash.startsWith('#tab-') ? location.hash.slice(5).split('.') : [];
     select(fac, major);
+})();
+
+// Search box: while there is text, the faculty tabs step aside for every matching
+// course (code, name or teacher) from all faculties, each course once.
+(function () {
+    const input = document.getElementById('courseSearch');
+    const results = document.getElementById('courseResults');
+    const count = document.getElementById('courseCount');
+    const tabs = document.querySelector('.fac-tabs'), body = document.querySelector('.fac-body');
+    if (!input || !results) return;
+    const cards = [...document.querySelectorAll('.fac-body .course-card')];
+    function render() {
+        const q = input.value.trim().toLowerCase();
+        const searching = q.length > 0;
+        if (tabs) tabs.hidden = searching;
+        if (body) body.hidden = searching;
+        results.hidden = !searching;
+        results.replaceChildren();
+        if (!searching) { count.textContent = ''; return; }
+        const seen = new Set();
+        for (const card of cards) {
+            if (seen.has(card.dataset.key) || !card.dataset.search.includes(q)) continue;
+            seen.add(card.dataset.key);
+            results.append(card.cloneNode(true));
+        }
+        count.textContent = 'พบ ' + seen.size + ' วิชา';
+        if (!seen.size) {
+            const empty = document.createElement('p');
+            empty.className = 'text-sm text-slate-400 bg-white border border-dashed border-slate-300 rounded-xl px-5 py-6 text-center';
+            empty.textContent = 'ไม่พบวิชาที่ตรงกับ "' + input.value.trim() + '"';
+            results.append(empty);
+        }
+    }
+    input.addEventListener('input', render);
+    input.addEventListener('keydown', e => { if (e.key === 'Escape') { input.value = ''; render(); } });
 })();
 </script>
 {% endblock %}

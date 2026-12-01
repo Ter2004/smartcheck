@@ -42,58 +42,46 @@
     <!-- Search -->
     <div class="px-5 py-3.5 border-b border-slate-100 flex items-center gap-3">
         <svg class="w-4 h-4 text-slate-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input type="search" id="userSearch" aria-label="ค้นหาชื่อหรืออีเมล" placeholder="ค้นหาชื่อหรืออีเมล..."
+        <input type="search" id="userSearch" aria-label="ค้นหารหัส ชื่อ หรืออีเมล" placeholder="ค้นหารหัส ชื่อ หรืออีเมล..."
                class="flex-1 text-sm text-slate-700 placeholder-slate-400 focus:outline-none bg-transparent"
 >
         <span class="text-xs text-slate-400" id="userCount" aria-live="polite">{{ shown_count }} คน</span>
     </div>
 
     <div class="overflow-x-auto">
-        <table class="w-full">
+        <table class="w-full sc-mtable u-table">
             <thead>
                 <tr class="bg-slate-50 border-b border-slate-200">
-                    <th class="text-left text-xs font-medium text-slate-500 px-5 py-3">ชื่อ-นามสกุล</th>
-                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3 hidden sm:table-cell">อีเมล</th>
-                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3 hidden md:table-cell">รหัสนักศึกษา</th>
+                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3 u-first">รหัส</th>
+                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3">ชื่อ-นามสกุล</th>
                     <th class="text-left text-xs font-medium text-slate-500 px-4 py-3">คณะ · สาขา · ปี</th>
                     <th class="text-left text-xs font-medium text-slate-500 px-4 py-3">บทบาท</th>
                     <th class="text-left text-xs font-medium text-slate-500 px-4 py-3 hidden lg:table-cell">สร้างเมื่อ</th>
+                    <th class="text-right text-xs font-medium text-slate-500 px-4 py-3 u-last"><span class="sr-only">จัดการ</span></th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-slate-100" id="userTableBody">
             {% for u in users %}
-            <tr class="hover:bg-slate-50 transition-colors" data-search="{{ u.full_name|lower }} {{ u.email|lower }}"
+            <tr class="hover:bg-slate-50 transition-colors{{ ' u-retired' if not u.is_active }}"
+                data-search="{{ u.student_id or '' }} {{ u.full_name|lower }} {{ u.email|lower }}"
                 data-role="{{ u.role }}" data-faculty="{{ u.faculty_id }}" data-major="{{ u.major_id or '' }}" data-year="{{ u.year_level or '' }}"
                 {% if not u.shown %}hidden{% endif %}>
-                <td class="px-5 py-3.5">
-                    <div class="flex items-center gap-3">
-                        <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0
-                            {% if u.role == 'admin' %}bg-rose-100 text-rose-700
-                            {% elif u.role == 'teacher' %}bg-sky-100 text-sky-700
-                            {% else %}bg-indigo-100 text-indigo-700{% endif %}">
-                            {{ u.full_name[0]|upper if u.full_name else '?' }}
-                        </div>
-                        <span class="text-sm font-medium {{ 'text-slate-400' if not u.is_active else 'text-slate-800' }}">{{ u.full_name }}</span>
-                        {% if not u.is_active %}
-                        <span class="inline-flex items-center text-xs font-medium bg-slate-100 text-slate-500 border border-slate-200 px-2 py-0.5 rounded-full">ปลดออกแล้ว</span>
-                        {% endif %}
+                <td class="px-4 py-3.5 u-first u-idcell">
+                    {% if u.student_id %}<span class="u-id">{{ u.student_id }}</span>{% else %}<span class="u-noid">—</span>{% endif %}
+                </td>
+                <td class="px-4 py-3.5 u-namecell">
+                    <div class="u-name">
+                        <span>{{ u.full_name }}</span>
+                        {% if not u.is_active %}<span class="u-retired-tag">ปลดออกแล้ว</span>{% endif %}
                     </div>
+                    <div class="u-email">{{ u.email }}</div>
                 </td>
-                <td class="px-4 py-3.5 hidden sm:table-cell">
-                    <span class="text-xs text-slate-500">{{ u.email }}</span>
-                </td>
-                <td class="px-4 py-3.5 hidden md:table-cell">
-                    {% if u.student_id %}
-                    <span class="font-mono text-xs text-slate-600 bg-slate-100 px-2 py-1 rounded-md">{{ u.student_id }}</span>
-                    {% else %}
-                    <span class="text-xs text-slate-300">—</span>
-                    {% endif %}
-                </td>
-                <td class="px-4 py-3.5">
+                <td class="px-4 py-3.5" data-label="คณะ · สาขา · ปี">
                     {% if u.role in ('student', 'teacher') %}
-                    <details>
-                        <summary class="sc-sum text-xs {% if u.academic %}text-slate-700{% else %}text-slate-400{% endif %}">
-                            {{ u.academic or 'ยังไม่ได้ระบุ' }} <span class="text-indigo-600 ml-1">แก้ไข</span>
+                    <details class="u-acad">
+                        <summary class="sc-sum u-acad-sum">
+                            <span class="{{ 'u-acad-none' if not u.academic }}">{{ u.academic or 'ยังไม่ได้ระบุ' }}</span>
+                            <span class="u-edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>แก้ไข</span>
                         </summary>
                         <form method="POST" action="{{ url_for('admin.user_academic_update', user_id=u.id) }}"
                               class="mt-2 flex flex-wrap items-center gap-2" data-academic-edit
@@ -103,41 +91,42 @@
                         </form>
                     </details>
                     {% else %}
-                    <span class="text-xs text-slate-300">—</span>
+                    <span class="u-noid">—</span>
                     {% endif %}
                 </td>
-                <td class="px-4 py-3.5">
-                    {% if u.role == 'admin' %}
-                    <span class="inline-flex items-center text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-1 rounded-full">ผู้ดูแลระบบ</span>
-                    {% elif u.role == 'teacher' %}
-                    <span class="inline-flex items-center text-xs font-medium bg-slate-50 text-slate-700 border border-slate-200 px-2.5 py-1 rounded-full">อาจารย์</span>
-                    {% else %}
-                    <span class="inline-flex items-center text-xs font-medium bg-slate-50 text-slate-700 border border-slate-200 px-2.5 py-1 rounded-full">นักศึกษา</span>
-                    {% if u.line_user_id %}
-                    <span class="inline-flex items-center gap-1 ml-1 text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
-                        LINE
-                        <button type="button" class="text-emerald-800 hover:text-rose-600" title="ยกเลิกการเชื่อม LINE"
-                                aria-label="ยกเลิกการเชื่อม LINE ของ {{ u.full_name }}"
-                                data-user="{{ u.id }}" data-name="{{ u.full_name }}" onclick="unlinkLine(this)">✕</button>
-                    </span>
-                    {% endif %}
-                    {% endif %}
+                <td class="px-4 py-3.5" data-label="บทบาท">
+                    <div class="u-roles">
+                        <span class="u-role">{{ {'admin': 'ผู้ดูแลระบบ', 'teacher': 'อาจารย์'}.get(u.role, 'นักศึกษา') }}</span>
+                        {% if u.role == 'student' and u.line_user_id %}
+                        <span class="u-line">
+                            LINE
+                            <button type="button" title="ยกเลิกการเชื่อม LINE"
+                                    aria-label="ยกเลิกการเชื่อม LINE ของ {{ u.full_name }}"
+                                    data-user="{{ u.id }}" data-name="{{ u.full_name }}" onclick="unlinkLine(this)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+                        </span>
+                        {% endif %}
+                    </div>
+                </td>
+                <td class="px-4 py-3.5 hidden lg:table-cell u-date">
+                    <span class="text-xs text-slate-500 whitespace-nowrap">{{ u.created_at | thai_date }}</span>
+                </td>
+                <td class="px-4 py-3.5 u-last u-actcell">
                     {% if u.role != 'admin' and u.id != session['user_id'] %}
-                    <div class="mt-2 flex flex-wrap items-center gap-2">
+                    <div class="u-actions">
                         {% if u.is_active %}
                         <form method="POST" action="{{ url_for('admin.user_set_active', user_id=u.id) }}"
                               data-confirm="ปลด {{ u.full_name }} ออก?" data-confirm-body="จะเข้าสู่ระบบไม่ได้ แต่ประวัติทั้งหมดยังอยู่ และคืนสถานะได้ภายหลัง" data-confirm-ok="ปลดออก">
                             <input type="hidden" name="next" value="{{ request.full_path }}">
                             <input type="hidden" name="active" value="0">
                             <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
-                            <button type="submit" class="sc-act">ปลดออก</button>
+                            <button type="submit" class="sc-act"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6"/></svg>ปลดออก</button>
                         </form>
                         {% else %}
                         <form method="POST" action="{{ url_for('admin.user_set_active', user_id=u.id) }}">
                             <input type="hidden" name="next" value="{{ request.full_path }}">
                             <input type="hidden" name="active" value="1">
                             <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
-                            <button type="submit" class="sc-act link">คืนสถานะ</button>
+                            <button type="submit" class="sc-act link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>คืนสถานะ</button>
                         </form>
                         {% endif %}
                         {% if u.role == 'student' %}
@@ -145,14 +134,11 @@
                               data-confirm="ลบ {{ u.full_name }} ถาวร?" data-confirm-body="ประวัติการเข้าเรียน การลงทะเบียนวิชา ข้อมูลใบหน้า และความยินยอมทั้งหมดจะถูกลบ และกู้คืนไม่ได้&#10;ถ้าแค่ไม่ให้เข้าระบบ ใช้ “ปลดออก” แทน" data-confirm-ok="ลบถาวร" data-confirm-tone="danger">
                             <input type="hidden" name="next" value="{{ request.full_path }}">
                             <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
-                            <button type="submit" class="sc-act danger">ลบถาวร</button>
+                            <button type="submit" class="sc-act danger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>ลบถาวร</button>
                         </form>
                         {% endif %}
                     </div>
                     {% endif %}
-                </td>
-                <td class="px-4 py-3.5 hidden lg:table-cell">
-                    <span class="text-xs text-slate-500">{{ u.created_at | thai_date }}</span>
                 </td>
             </tr>
             {% endfor %}
@@ -185,6 +171,49 @@
         {% for y in range(1, 9) %}<option value="{{ y }}">ปี {{ y }}</option>{% endfor %}
     </select>
 </template>
+<style>
+/* Users table: the student ID leads the row; actions sit together at the row's end. */
+.u-id { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 15px; font-weight: 600;
+    letter-spacing: .02em; font-variant-numeric: tabular-nums; color: var(--sc-text); white-space: nowrap; }
+.u-noid { font-size: 13px; color: var(--sc-text-3); }
+.u-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; font-weight: 500; color: var(--sc-text); }
+.u-namecell { min-width: 13rem; }
+.u-name > span:first-child { white-space: nowrap; }
+.u-email { margin-top: 2px; font-size: 12px; color: var(--sc-text-3); white-space: nowrap; }
+.u-retired-tag { font-size: 11px; font-weight: 500; padding: 1px 8px; border-radius: 999px;
+    color: var(--sc-text-3); background: var(--sc-bg); border: 1px solid var(--sc-line); }
+.u-retired .u-id, .u-retired .u-name > span:first-child { color: var(--sc-text-3); }
+.u-acad-sum { gap: 10px; font-size: 13px; color: var(--sc-text-2); white-space: nowrap; }
+.u-acad-none { color: var(--sc-text-3); }
+.u-edit { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; color: var(--sc-primary-h);
+    padding: 4px 8px; margin: -4px 0; border-radius: 6px; }
+.u-acad-sum:hover .u-edit { background: var(--sc-primary-lt); }
+.u-acad[open] .u-edit { background: var(--sc-primary-lt); }
+.u-edit svg { width: 13px; height: 13px; }
+.u-roles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.u-role { font-size: 12px; font-weight: 500; color: var(--sc-text-2); padding: 2px 10px; border-radius: 999px;
+    background: var(--sc-bg); border: 1px solid var(--sc-line); white-space: nowrap; }
+.u-line { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 500; padding: 0 2px 0 9px; border-radius: 999px;
+    color: var(--sc-ok); background: var(--sc-ok-bg); border: 1px solid var(--sc-ok-line); }
+.u-line button { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: inherit; }
+.u-line button:hover { color: var(--sc-err); background: #fff; }
+.u-line svg { width: 12px; height: 12px; }
+.u-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.u-actions .sc-act { gap: 6px; }
+.u-actions .sc-act svg { width: 15px; height: 15px; flex: none; }
+.u-table :is(th, td).u-first { padding-left: 20px; }
+.u-table :is(th, td).u-last { padding-right: 20px; }
+.u-table tr[hidden] { display: none !important; }   /* the phone card layout sets rows to block */
+@media (max-width: 639px) {
+    .u-table td.u-idcell, .u-table td.u-namecell { display: block; }
+    .u-table td.u-idcell { padding-bottom: 0 !important; }
+    .u-table td.u-idcell:has(.u-noid), .u-table td.u-date { display: none; }
+    .u-namecell { min-width: 0; }
+    .u-email { white-space: normal; overflow-wrap: anywhere; }
+    .u-table td.u-actcell { padding-top: 8px !important; }
+    .u-actions { justify-content: flex-start; flex-wrap: wrap; }
+}
+</style>
 {% endblock %}
 
 {% block scripts %}

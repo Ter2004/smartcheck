@@ -520,6 +520,19 @@ def beacons():
     return render_template("admin/beacons.html", beacons=beacons_data, rooms=board_rooms(beacons_data))
 
 
+def one_board_per_room(boards):
+    """One board per room name for the room pickers (2026-12-01: 6601 showed twice).
+
+    A class keeps one beacon_id, but check-in accepts every active board with the
+    same room name (room_boards.sibling), so which board of the room is stored does
+    not matter. The board with the lowest code stands for the room.
+    """
+    rooms = {}
+    for b in sorted(boards, key=lambda b: (b["room_name"], b.get("ble_room_code") or "")):
+        rooms.setdefault(b["room_name"], b)
+    return list(rooms.values())
+
+
 def board_rooms(boards):
     """Boards grouped by room name, each room with a suggested code for its next board.
 
@@ -1030,7 +1043,7 @@ def course_detail(course_id):
     ))
     beacons_read = _reads.submit(lambda: (
         supabase_admin.table("beacons")
-        .select("id, room_name")
+        .select("id, room_name, ble_room_code")
         .eq("is_active", True)
         .order("room_name")
         .execute()
@@ -1061,7 +1074,7 @@ def course_detail(course_id):
     enrolled_ids = {e["student_id"] for e in enrolled}
     available = [s for s in students_read.result() if s["id"] not in enrolled_ids]
     schedules = schedules_read.result()
-    beacons = beacons_read.result()
+    beacons = one_board_per_room(beacons_read.result())
     faculties, majors_by_id = catalog_read.result()
     enrolled_total = len(enrolled)
     academic.apply_years(enrolled, key="users")

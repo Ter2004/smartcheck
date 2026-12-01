@@ -197,6 +197,13 @@ class BoardRoomsTests(unittest.TestCase):
         self.assertEqual(six["next_code"], "6601C")
         self.assertEqual(rooms[0]["next_code"], "5205B")
 
+    def test_room_pickers_list_each_room_once(self):
+        from app.routes.admin import one_board_per_room
+        boards = [{"id": "b", "room_name": "6601", "ble_room_code": "6601B"},
+                  {"id": "a", "room_name": "6601", "ble_room_code": "6601A"},
+                  {"id": "c", "room_name": "5205", "ble_room_code": "5205A"}]
+        self.assertEqual([b["id"] for b in one_board_per_room(boards)], ["c", "a"])
+
     def test_room_without_lettered_code_starts_at_a(self):
         self.assertEqual(self.rooms(("Lab 1", "TEST101"))[0]["next_code"], "Lab1A")
 

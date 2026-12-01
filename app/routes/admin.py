@@ -2,7 +2,7 @@ import csv
 import io
 import logging
 import secrets
-from flask import Blueprint, render_template, request, redirect, url_for, flash, session, jsonify, make_response
+from flask import Blueprint, current_app, render_template, request, redirect, url_for, flash, session, jsonify, make_response
 from app.routes.auth import login_required, role_required
 from app import supabase_admin
 from app.services.security_service import log_audit_event, csrf_protect, csrf_protect_form
@@ -186,6 +186,62 @@ def user_set_active(user_id):
     except Exception as e:
         flash(f"บันทึกไม่สำเร็จ: {_friendly_error(e)}", "danger")
     return redirect(back)
+
+
+# Temporary passwords are read out or written down, so no look-alike characters
+# (0/o, 1/l/i). 10 of 31 characters is about 50 bits; the account must change it
+# at the next login.
+_TEMP_PASSWORD_CHARS = "abcdefghjkmnpqrstuvwxyz23456789"
+
+
+def temp_password(length=10):
+    return "".join(secrets.choice(_TEMP_PASSWORD_CHARS) for _ in range(length))
+
+
+def initial_password():
+    """The password for a new or reset account: INITIAL_PASSWORD while testing, else random."""
+    return current_app.config.get("INITIAL_PASSWORD") or temp_password()
+
+
+@admin_bp.route("/users/<user_id>/reset-password", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect_form
+def user_reset_password(user_id):
+    """Give a student or teacher a temporary password (2026-12-02).
+
+    Accounts have no real email, so there is no reset link: the admin hands the
+    password over and the user must choose a new one at the next login.
+    """
+    back = _users_back()
+    if user_id == session["user_id"]:
+        flash("รีเซ็ตรหัสผ่านตัวเองไม่ได้ ใช้เมนูเปลี่ยนรหัสผ่านแทน", "danger")
+        return redirect(back)
+    res = (supabase_admin.table("users").select("role, full_name, student_id, teacher_code")
+           .eq("id", user_id).maybe_single().execute())
+    target = res.data if res else None
+    if not target:
+        flash("ไม่พบผู้ใช้", "danger")
+        return redirect(back)
+    if target["role"] not in ("student", "teacher"):
+        flash("รีเซ็ตรหัสผ่านได้เฉพาะนักศึกษาและอาจารย์", "danger")
+        return redirect(back)
+    password = initial_password()
+    try:
+        supabase_admin.auth.admin.update_user_by_id(user_id, {"password": password})
+        supabase_admin.table("users").update({"must_change_password": True}).eq("id", user_id).execute()
+    except Exception as e:
+        flash(f"รีเซ็ตรหัสผ่านไม่สำเร็จ: {_friendly_error(e)}", "danger")
+        return redirect(back)
+    # audit_logs.event_type has a fixed list; the app log keeps who did it.
+    _log.info("[ADMIN] password reset user=%s by=%s", user_id, session["user_id"])
+    # Shown once on this page (not flashed: flashes are stored in the session table).
+    return render_template("admin/import_result.html", reset=True, error_rows=[], created_users=[{
+        "full_name": target["full_name"],
+        "login": target.get("student_id") or target.get("teacher_code") or "—",
+        "role": target["role"],
+        "temp_password": password,
+    }])
 
 
 @admin_bp.route("/users/<user_id>/delete", methods=["POST"])
@@ -471,7 +527,7 @@ def import_csv():
         # email column in an old file is still used.
         login = student_id or teacher_code
         email = (row.get("email") or "").strip() or f"{login.lower()}@smartcheck.local"
-        temp_password = secrets.token_urlsafe(12)
+        temp_password = initial_password()
 
         try:
             auth_res = supabase_admin.auth.admin.create_user({

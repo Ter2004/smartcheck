@@ -35,7 +35,7 @@
         </div>
         <div class="flex items-center gap-2">
             <details class="text-xs relative">
-                <summary class="cursor-pointer text-slate-500 hover:text-indigo-600 px-2 py-1.5">แก้สาขา</summary>
+                <summary class="sc-act">แก้สาขา</summary>
                 <form method="POST" action="{{ url_for('admin.course_major_update', course_id=g.sections[0].id) }}"
                       class="major-edit absolute right-0 z-10 mt-1 bg-white border border-slate-200 rounded-lg shadow-sm p-3 space-y-3">
                     <label class="block">
@@ -55,7 +55,7 @@
             </details>
             <form method="POST" action="{{ url_for('admin.section_add', course_id=g.sections[0].id) }}">
                 <button type="submit"
-                        class="text-xs text-slate-600 hover:text-indigo-600 border border-slate-200 hover:border-indigo-300 px-3 py-1.5 rounded-lg transition-colors">
+                        class="sc-act">
                     + เพิ่ม Sec
                 </button>
             </form>
@@ -84,7 +84,7 @@
             </td>
             <td class="px-4 py-3 text-right">
                 <a href="{{ url_for('admin.course_detail', course_id=c.id) }}"
-                   class="text-xs text-indigo-600 hover:text-indigo-800 border border-indigo-200 hover:border-indigo-300 px-2.5 py-1 rounded-lg transition-colors">
+                   class="sc-act link">
                     จัดการ →
                 </a>
             </td>
@@ -136,7 +136,7 @@
             <h2 class="text-sm font-semibold text-slate-700">{{ m.name }}
                 <span class="text-xs font-normal text-slate-400 ml-1">{{ m.course_groups|length }} วิชา</span></h2>
             <button type="button" data-add-course="{{ m.id }}"
-                    class="text-xs font-medium text-indigo-600 hover:text-indigo-800">+ เพิ่มวิชาในสาขานี้</button>
+                    class="sc-act bare link">+ เพิ่มวิชาในสาขานี้</button>
         </div>
         {% if m.course_groups %}
         <div class="space-y-3">{% for g in m.course_groups %}{{ course_card(g) }}{% endfor %}</div>

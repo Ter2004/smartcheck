@@ -5,7 +5,7 @@
 <div class="flex flex-wrap items-start justify-between gap-3 mb-8">
     <div>
         <a href="{{ url_for('admin.courses') }}"
-           class="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-slate-600 mb-2 transition-colors">
+           class="sc-act bare -ml-2 mb-1 text-slate-500">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
             วิชาเรียน
         </a>
@@ -58,7 +58,7 @@
                     <form method="POST" action="{{ url_for('admin.schedule_delete', course_id=course.id, schedule_id=s.id) }}"
                           onsubmit="return confirm('ลบตารางนี้?')">
                         <button type="submit"
-                                class="text-xs text-rose-500 hover:text-rose-700 border border-rose-200 hover:border-rose-300 px-2.5 py-1 rounded-lg transition-colors">
+                                class="sc-act danger">
                             ลบ
                         </button>
                     </form>
@@ -111,7 +111,7 @@
                     <form method="POST" action="{{ url_for('admin.course_unenroll', course_id=course.id, student_id=e.student_id) }}"
                           data-name="{{ e.users.full_name }}" onsubmit="return confirm('ลบ ' + this.dataset.name + ' ออกจากวิชานี้?')">
                         <button type="submit"
-                                class="text-xs text-rose-500 hover:text-rose-700 border border-rose-200 hover:border-rose-300 px-2.5 py-1 rounded-lg transition-colors">
+                                class="sc-act danger">
                             ลบออก
                         </button>
                     </form>

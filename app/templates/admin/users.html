@@ -18,19 +18,19 @@
 <!-- Role filter tabs -->
 <div class="flex items-center gap-1.5 mb-5">
     <a href="{{ url_for('admin.users') }}"
-       class="inline-flex items-center min-h-[44px] text-sm font-medium px-4 rounded-xl border transition-colors {% if not role_filter %}bg-indigo-600 border-indigo-600 text-white{% else %}bg-white border-slate-200 text-slate-600 hover:bg-slate-50{% endif %}">
+       class="inline-flex items-center min-h-[44px] text-sm font-medium px-4 rounded-xl border transition-colors {% if not role_filter %}bg-indigo-50 border-indigo-200 text-indigo-700 font-semibold{% else %}bg-white border-slate-200 text-slate-600 hover:bg-slate-50{% endif %}">
         ทั้งหมด
     </a>
     <a href="{{ url_for('admin.users', role='student') }}"
-       class="inline-flex items-center min-h-[44px] text-sm font-medium px-4 rounded-xl border transition-colors {% if role_filter=='student' %}bg-indigo-600 border-indigo-600 text-white{% else %}bg-white border-slate-200 text-slate-600 hover:bg-slate-50{% endif %}">
+       class="inline-flex items-center min-h-[44px] text-sm font-medium px-4 rounded-xl border transition-colors {% if role_filter=='student' %}bg-indigo-50 border-indigo-200 text-indigo-700 font-semibold{% else %}bg-white border-slate-200 text-slate-600 hover:bg-slate-50{% endif %}">
         นักศึกษา
     </a>
     <a href="{{ url_for('admin.users', role='teacher') }}"
-       class="inline-flex items-center min-h-[44px] text-sm font-medium px-4 rounded-xl border transition-colors {% if role_filter=='teacher' %}bg-indigo-600 border-indigo-600 text-white{% else %}bg-white border-slate-200 text-slate-600 hover:bg-slate-50{% endif %}">
+       class="inline-flex items-center min-h-[44px] text-sm font-medium px-4 rounded-xl border transition-colors {% if role_filter=='teacher' %}bg-indigo-50 border-indigo-200 text-indigo-700 font-semibold{% else %}bg-white border-slate-200 text-slate-600 hover:bg-slate-50{% endif %}">
         อาจารย์
     </a>
     <a href="{{ url_for('admin.users', role='admin') }}"
-       class="inline-flex items-center min-h-[44px] text-sm font-medium px-4 rounded-xl border transition-colors {% if role_filter=='admin' %}bg-indigo-600 border-indigo-600 text-white{% else %}bg-white border-slate-200 text-slate-600 hover:bg-slate-50{% endif %}">
+       class="inline-flex items-center min-h-[44px] text-sm font-medium px-4 rounded-xl border transition-colors {% if role_filter=='admin' %}bg-indigo-50 border-indigo-200 text-indigo-700 font-semibold{% else %}bg-white border-slate-200 text-slate-600 hover:bg-slate-50{% endif %}">
         ผู้ดูแลระบบ
     </a>
 </div>
@@ -96,7 +96,7 @@
                 <td class="px-4 py-3.5">
                     {% if u.role in ('student', 'teacher') %}
                     <details>
-                        <summary class="cursor-pointer text-xs {% if u.academic %}text-slate-700{% else %}text-slate-400{% endif %}">
+                        <summary class="sc-sum text-xs {% if u.academic %}text-slate-700{% else %}text-slate-400{% endif %}">
                             {{ u.academic or 'ยังไม่ได้ระบุ' }} <span class="text-indigo-600 ml-1">แก้ไข</span>
                         </summary>
                         <form method="POST" action="{{ url_for('admin.user_academic_update', user_id=u.id) }}"
@@ -123,7 +123,7 @@
                                 {% endfor %}
                             </select>
                             {% endif %}
-                            <button type="submit" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white">บันทึก</button>
+                            <button type="submit" class="sc-btn-sm primary">บันทึก</button>
                         </form>
                     </details>
                     {% else %}
@@ -147,21 +147,21 @@
                     {% endif %}
                     {% endif %}
                     {% if u.role != 'admin' and u.id != session['user_id'] %}
-                    <div class="mt-2 flex flex-wrap items-center gap-3">
+                    <div class="mt-2 flex flex-wrap items-center gap-2">
                         {% if u.is_active %}
                         <form method="POST" action="{{ url_for('admin.user_set_active', user_id=u.id) }}"
                               data-confirm="ปลด {{ u.full_name }} ออกจากระบบ? จะเข้าสู่ระบบไม่ได้ แต่ประวัติทั้งหมดยังอยู่ และคืนสถานะได้ภายหลัง">
                             <input type="hidden" name="next" value="{{ request.full_path }}">
                             <input type="hidden" name="active" value="0">
                             <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
-                            <button type="submit" class="text-xs font-medium text-slate-500 hover:text-slate-800">ปลดออก</button>
+                            <button type="submit" class="sc-act">ปลดออก</button>
                         </form>
                         {% else %}
                         <form method="POST" action="{{ url_for('admin.user_set_active', user_id=u.id) }}">
                             <input type="hidden" name="next" value="{{ request.full_path }}">
                             <input type="hidden" name="active" value="1">
                             <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
-                            <button type="submit" class="text-xs font-medium text-indigo-600 hover:text-indigo-800">คืนสถานะ</button>
+                            <button type="submit" class="sc-act link">คืนสถานะ</button>
                         </form>
                         {% endif %}
                         {% if u.role == 'student' %}
@@ -169,7 +169,7 @@
                               data-confirm="ลบ {{ u.full_name }} ถาวร? จะลบประวัติการเข้าเรียน การลงทะเบียนวิชา ข้อมูลใบหน้า และความยินยอมทั้งหมด กู้คืนไม่ได้ — ถ้าแค่ต้องการให้เข้าระบบไม่ได้ ให้ใช้ ปลดออก แทน">
                             <input type="hidden" name="next" value="{{ request.full_path }}">
                             <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
-                            <button type="submit" class="text-xs font-medium text-rose-600 hover:text-rose-800">ลบถาวร</button>
+                            <button type="submit" class="sc-act danger">ลบถาวร</button>
                         </form>
                         {% endif %}
                     </div>

@@ -93,7 +93,7 @@
                     </td>
                     <td class="px-4 py-3.5">
                         {% if r.face_embeddings or r.v2 %}
-                        <button type="button" class="text-xs text-rose-600 hover:text-rose-800 hover:underline text-left whitespace-nowrap min-h-[32px]"
+                        <button type="button" class="sc-act danger"
                                 data-student="{{ r.user_id }}" data-name="{{ r.users.full_name if r.users else '' }}"
                                 onclick="withdrawBiometrics(this)">ถอนความยินยอม / ลบข้อมูลใบหน้า</button>
                         {% endif %}

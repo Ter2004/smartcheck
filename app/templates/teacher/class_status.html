@@ -142,8 +142,12 @@
 .cs-retired { display:inline-block; margin-left:6px; font-size:11px; font-weight:500; padding:1px 7px; border-radius:999px;
     color:var(--sc-text-3); background:var(--sc-bg); border:1px solid var(--sc-line); }
 .cs-date { text-align:center !important; font-variant-numeric:tabular-nums; min-width:44px; }
-.cs-date a { color:var(--sc-primary); text-decoration:none; }
-.cs-date a:hover { text-decoration:underline; }
+/* The date is the way into that class's record: give it a real target without growing the row. */
+.cs-date a { display:inline-flex; align-items:center; justify-content:center; min-width:40px; min-height:36px; margin:-8px -4px;
+    border-radius:6px; color:var(--sc-primary-h); font-weight:600; text-decoration:none; }
+.cs-date a:hover { background:var(--sc-primary-lt); }
+.cs-date a:focus-visible { outline:2px solid var(--sc-primary); outline-offset:-2px; }
+@media (pointer: coarse) { .cs-date a { min-height:44px; margin:-12px -4px; } }
 /* Future and no-class date headers: lighter and narrower than held ones. */
 .cs-h-future, .cs-h-noclass { color:var(--sc-text-3); font-weight:400; opacity:.55; min-width:30px; }
 .cs-cell { text-align:center; }

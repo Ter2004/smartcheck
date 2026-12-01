@@ -94,6 +94,38 @@ class CheckinV2Tests(unittest.TestCase):
         self.assertEqual(code, 400)
         self.assertTrue(response.json["retry_face"])
 
+    def test_half_face_is_a_retry_not_a_match(self):
+        """Only the eyes in the photo still matched in tests, so it is refused (2026-12-01)."""
+        frame = np.zeros((480, 640, 3), np.uint8)
+        eyes_only = {"embedding": self.live, "bbox": (150, 60, 470, 700)}   # chin far below the photo
+        with patch.object(face_store, "load_enrollment", return_value=enrollment()),                 patch.object(face_engine, "analyze", return_value=eyes_only):
+            score, (response, code) = api_checkin._verify_face_v2("s1", frame)
+        self.assertEqual(code, 400)
+        self.assertTrue(response.json["retry_face"])
+        self.assertIn("ทั้งหน้า", response.json["error"])
+
+    def test_whole_face_in_the_photo_passes(self):
+        frame = np.zeros((480, 640, 3), np.uint8)
+        whole = {"embedding": self.live, "bbox": (200, 80, 440, 400)}
+        with patch.object(face_store, "load_enrollment", return_value=enrollment()),                 patch.object(face_engine, "analyze", return_value=whole):
+            score, failure = api_checkin._verify_face_v2("s1", frame)
+        self.assertIsNone(failure)
+
+
+class FaceCutOffTests(unittest.TestCase):
+    SHAPE = (480, 640, 3)
+
+    def test_sides(self):
+        self.assertIsNone(face_engine.face_cut_off((200, 80, 440, 400), self.SHAPE))
+        self.assertEqual(face_engine.face_cut_off((200, 80, 440, 600), self.SHAPE), "bottom")
+        self.assertEqual(face_engine.face_cut_off((-60, 80, 200, 400), self.SHAPE), "left")
+        self.assertEqual(face_engine.face_cut_off((500, 80, 720, 400), self.SHAPE), "right")
+        self.assertEqual(face_engine.face_cut_off((200, -120, 440, 300), self.SHAPE), "top")
+
+    def test_a_little_forehead_or_edge_is_allowed(self):
+        self.assertIsNone(face_engine.face_cut_off((200, -20, 440, 380), self.SHAPE))   # 5% forehead
+        self.assertIsNone(face_engine.face_cut_off((200, 80, 440, 485), self.SHAPE))    # 1.5% chin edge
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -102,6 +102,14 @@ function landmarks(ear = .28) {
     assert.equal(h.encodes(), 4);
     assert.equal(h.closes(), 1, 'close model exactly once');
     await h.frame(landmarks()); assert.equal(h.submits(), 1, 'ignore stale results');
+    // Half a face (chin below the picture, only the eyes in view) never submits (2026-12-01).
+    const half = harness(false);
+    await half.flow._startVerify();
+    const eyesOnly = () => { const lm = landmarks(); lm[152] = {x: .5, y: 1.15}; return lm; };
+    for (let i = 0; i < N + 3; i++) await half.frame(eyesOnly());
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(half.submits(), 0, 'a face cut off by the picture edge must not submit');
+    assert.match(half.elements.get('verifyStatus').textContent, /ทั้งหน้า/);
     // The face model loaded during the room step is the one the camera uses; the ring follows the count.
     const pre = harness(false);
     pre.flow._preloadFaceMesh();

@@ -498,6 +498,25 @@ def detect_main(img, channel_order="BGR", detection=None):
             "detection": detection}
 
 
+# A face partly outside the photo (only the eyes, or half the face) still matched at
+# 0.62-0.89 in a test on cropped LFW faces (2026-12-01), so check-in needs the whole
+# face in the frame. Whole close-up faces had at most 1% of the box outside; the top
+# may lose a little forehead, which carries little identity.
+FACE_CUT_TOP_MAX = 0.10      # share of box height allowed above the photo
+FACE_CUT_SIDE_MAX = 0.03     # share allowed below (chin) or past either side
+
+
+def face_cut_off(bbox, img_shape):
+    """The side where the face box leaves the photo ('top', 'bottom', 'left', 'right'), or None."""
+    h, w = img_shape[:2]
+    x1, y1, x2, y2 = (float(v) for v in bbox)
+    bw, bh = max(x2 - x1, 1.0), max(y2 - y1, 1.0)
+    cuts = {"bottom": (y2 - h) / bh - FACE_CUT_SIDE_MAX, "top": -y1 / bh - FACE_CUT_TOP_MAX,
+            "left": -x1 / bw - FACE_CUT_SIDE_MAX, "right": (x2 - w) / bw - FACE_CUT_SIDE_MAX}
+    side, over = max(cuts.items(), key=lambda kv: kv[1])
+    return side if over > 0 else None
+
+
 def box_xywh(face, img_shape):
     """The detection box as clipped integer (x, y, w, h), the layout Fasnet expects."""
     h, w = img_shape[:2]

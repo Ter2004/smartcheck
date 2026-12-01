@@ -379,6 +379,10 @@ class CheckinFlow {
 
             const inCenter    = nose.x > 0.25 && nose.x < 0.75 && nose.y > 0.2 && nose.y < 0.8;
             const closeEnough = faceW > 0.28 && faceH > 0.36;
+            // FaceMesh still places all 468 points when part of the face is outside the
+            // picture (points < 0 or > 1), and the server matched half faces, so the
+            // whole face, chin and both cheeks, must be inside. A little forehead may go.
+            const fullFace    = minX > 0.02 && maxX < 0.98 && minY > -0.03 && maxY < 0.98;
             const noseRatio   = faceH > 0 ? (nose.y - minY) / faceH : 0.5;
             const pitchOk     = noseRatio > 0.30 && noseRatio < 0.70;
             const eyeDiff     = Math.abs(lm[33].y - lm[362].y);
@@ -394,12 +398,12 @@ class CheckinFlow {
             const mouthOpen = Math.hypot(lm[13].x - lm[14].x, lm[13].y - lm[14].y);
             const mouthOk   = faceH > 0 && (mouthOpen / faceH) < 0.10;
 
-            const faceOk = inCenter && closeEnough && pitchOk && rollOk && yawOk;
+            const faceOk = fullFace && inCenter && closeEnough && pitchOk && rollOk && yawOk;
             this._debug?.sample({width: video.videoWidth, height: video.videoHeight,
                 faceW, faceH,
                 ready: faceOk ? faceReadyFrames + 1 : 0,
                 faces: results.multiFaceLandmarks.length,
-                failed: Object.entries({inCenter, closeEnough, pitchOk, rollOk, yawOk, mouthOk})
+                failed: Object.entries({fullFace, inCenter, closeEnough, pitchOk, rollOk, yawOk, mouthOk})
                     .filter(([, passed]) => !passed).map(([name]) => name)});
 
             if (faceOk) {
@@ -432,7 +436,8 @@ class CheckinFlow {
                 guide.classList.add('fail');
                 resetReady();
                 setProgress(0);
-                if (!closeEnough)  status.textContent = 'เข้าใกล้กล้องอีกหน่อย';
+                if (!fullFace)     status.textContent = 'ถอยออกเล็กน้อย ให้เห็นทั้งหน้าในกรอบ (หน้าผากถึงคาง)';
+                else if (!closeEnough) status.textContent = 'เข้าใกล้กล้องอีกหน่อย';
                 else if (!mouthOk) status.textContent = 'กรุณาหุบปาก';
                 else if (!pitchOk) status.textContent = 'กรุณาอย่าก้มหรือเงยหน้า';
                 else if (!rollOk)  status.textContent = 'กรุณาอย่าเอียงศีรษะ';

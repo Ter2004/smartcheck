@@ -369,11 +369,19 @@ def _verify_face_v2(student_id, raw_frame, enrollment_read=None, detection=None)
     try:
         with stage("extraction"):
             # Embedding only: no head pose at check-in (3D-68 skipped).
-            live = face_engine.analyze(raw_frame, detection=detection, pose=False)["embedding"]
+            face = face_engine.analyze(raw_frame, detection=detection, pose=False)
+            live = face["embedding"]
     except Exception as error:
         _log.warning(f"[FACE] arcface analyze failed: {type(error).__name__}")
         reject("extraction_failed")
         return None, (jsonify({"ok": False, "error": "ตรวจใบหน้าไม่สำเร็จ กรุณาถ่ายใหม่อีกครั้ง",
+                               "retry_face": True}), 400)
+    # Half a face (only the eyes) still matches, so the whole face must be in the photo.
+    cut = face_engine.face_cut_off(face["bbox"], raw_frame.shape) if face.get("bbox") else None
+    if cut:
+        _log.info(f"[FACE] face cut off at the {cut} of the photo")
+        reject("face_cut_off", side=cut)
+        return None, (jsonify({"ok": False, "error": "เห็นใบหน้าไม่ครบ — ถอยออกจากกล้องเล็กน้อยให้เห็นทั้งหน้า ตั้งแต่หน้าผากถึงคาง แล้วกด \"ลองใหม่\"",
                                "retry_face": True}), 400)
     threshold = face_engine.threshold("ARCFACE_MATCH_THRESHOLD")
     with stage("matching"):

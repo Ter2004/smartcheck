@@ -205,6 +205,45 @@ def parse_code_name(form):
     return code, name, None
 
 
+def entry_year(row, year_be):
+    """(entry year B.E., error) for a new student's CSV row.
+
+    entry_year "2566" or "66" wins; else it is worked out from year_level
+    (year 4 in 2569 -> 2566); both blank -> a first-year student of this year.
+    """
+    raw = (row.get("entry_year") or "").strip()
+    if raw:
+        if not raw.isdigit() or len(raw) not in (2, 4):
+            return None, "entry_year ต้องเป็นปี พ.ศ. เช่น 2569 หรือ 69"
+        value = int(raw) if len(raw) == 4 else 2500 + int(raw)
+        if not year_be - 10 <= value <= year_be + 1:
+            return None, f"entry_year {raw} ไม่อยู่ในช่วงที่รับได้"
+        return value, None
+    level = (row.get("year_level") or "").strip()
+    if level.isdigit() and int(level) in YEARS:
+        return year_be - int(level) + 1, None
+    return year_be, None
+
+
+def new_student_id(entry_be, major, taken):
+    """The next free nine-digit ID YY FF MM NNN for this entry year and major.
+
+    taken is the set of student IDs already used; the new ID is added to it, so
+    several rows of one import get 001, 002... Returns (id, error).
+    """
+    faculty = (major or {}).get("faculty") or {}
+    if not major or not major.get("number") or not faculty.get("number"):
+        return None, "ยังไม่มีเลขคณะหรือเลขสาขา (ตั้งที่หน้าคณะและสาขา)"
+    prefix = f"{entry_be % 100:02d}{faculty['number']:02d}{major['number']:02d}"
+    used = [int(t[6:]) for t in taken if t and NEW_ID.match(t) and t.startswith(prefix)]
+    seq = max(used, default=0) + 1
+    if seq > 999:
+        return None, f"รหัสกลุ่ม {prefix} เต็มแล้ว (999 คน)"
+    sid = f"{prefix}{seq:03d}"
+    taken.add(sid)
+    return sid, None
+
+
 def parse_number(form):
     """(number, error) for the optional two-digit number field; (None, None) when blank."""
     raw = (form.get("number") or "").strip()

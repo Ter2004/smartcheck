@@ -34,7 +34,7 @@
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
             <h2 class="text-sm font-semibold text-slate-800 mb-3">รูปแบบไฟล์</h2>
             <div class="bg-slate-900 rounded-lg px-4 py-3 overflow-x-auto font-mono text-xs text-emerald-400 mb-3">
-                full_name,email,role,student_id,faculty,major,year_level
+                full_name,email,role,student_id,faculty,major,entry_year
             </div>
             <ul class="space-y-1.5 text-xs text-slate-500">
                 <li class="flex items-start gap-2">
@@ -43,11 +43,15 @@
                 </li>
                 <li class="flex items-start gap-2">
                     <span class="w-1.5 h-1.5 bg-indigo-400 rounded-full flex-shrink-0 mt-1.5"></span>
-                    <span><strong class="text-slate-700">student_id</strong>: ใส่เฉพาะนักศึกษา</span>
+                    <span><strong class="text-slate-700">student_id</strong>: เว้นว่างได้ ระบบออกรหัส 9 หลักให้ (ปีที่เข้า · เลขคณะ · เลขสาขา · ลำดับ เช่น 660105001) ต้องมี faculty และ major</span>
                 </li>
                 <li class="flex items-start gap-2">
                     <span class="w-1.5 h-1.5 bg-indigo-400 rounded-full flex-shrink-0 mt-1.5"></span>
-                    <span><strong class="text-slate-700">faculty, major, year_level</strong>: ไม่บังคับ ใช้รหัสคณะ/สาขาตามหน้า <a href="{{ url_for('admin.academic_page') }}" class="text-indigo-600 hover:underline">คณะและสาขา</a> เช่น CoC, COMP และชั้นปี 1–8</span>
+                    <span><strong class="text-slate-700">faculty, major</strong>: ใช้รหัสคณะ/สาขาตามหน้า <a href="{{ url_for('admin.academic_page') }}" class="text-indigo-600 hover:underline">คณะและสาขา</a> เช่น CoC, DE</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="w-1.5 h-1.5 bg-indigo-400 rounded-full flex-shrink-0 mt-1.5"></span>
+                    <span><strong class="text-slate-700">entry_year</strong>: ปีที่เข้าเรียน เช่น 2566 เว้นว่าง = ปี 1 ของปีการศึกษานี้ ชั้นปีคิดจากรหัสเอง (ไฟล์เก่าที่มี year_level ยังใช้ได้)</span>
                 </li>
                 <li class="flex items-start gap-2">
                     <span class="w-1.5 h-1.5 bg-amber-400 rounded-full flex-shrink-0 mt-1.5"></span>
@@ -58,9 +62,9 @@
 
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
             <h2 class="text-sm font-semibold text-slate-800 mb-3">ตัวอย่าง</h2>
-            <pre class="bg-slate-50 rounded-lg px-4 py-3 font-mono text-xs text-slate-600 overflow-x-auto">full_name,email,role,student_id,faculty,major,year_level
-สมชาย ใจดี,somchai@example.com,student,641234001,CoC,COMP,1
-สมหญิง รักเรียน,somying@example.com,student,641234002,FIS,LC-CN,2
+            <pre class="bg-slate-50 rounded-lg px-4 py-3 font-mono text-xs text-slate-600 overflow-x-auto">full_name,email,role,student_id,faculty,major,entry_year
+สมชาย ใจดี,somchai@example.com,student,,CoC,DE,2566
+สมหญิง รักเรียน,somying@example.com,student,,FIS,LC-CN,
 ดร.สมพร สอนดี,somporn@example.com,teacher,,,,</pre>
         </div>
     </div>

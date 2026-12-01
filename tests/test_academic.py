@@ -157,5 +157,29 @@ class YearFromIdTests(unittest.TestCase):
             self.assertEqual(academic.academic_year(date(2027, 6, 1)), 2570)
 
 
+class NewIdTests(unittest.TestCase):
+    """CSV import gives a new student a nine-digit ID YY FF MM NNN (2026-12-01)."""
+    DE = {"id": "m-de", "code": "DE", "number": 5, "faculty": {"code": "CoC", "number": 1}}
+
+    def test_entry_year_sources(self):
+        self.assertEqual(academic.entry_year({"entry_year": "2566"}, 2569), (2566, None))
+        self.assertEqual(academic.entry_year({"entry_year": "66"}, 2569), (2566, None))
+        self.assertEqual(academic.entry_year({"year_level": "4"}, 2569), (2566, None))
+        self.assertEqual(academic.entry_year({}, 2569), (2569, None), "blank: a first-year student")
+        self.assertIsNotNone(academic.entry_year({"entry_year": "1999"}, 2569)[1])
+        self.assertIsNotNone(academic.entry_year({"entry_year": "x"}, 2569)[1])
+
+    def test_ids_run_on_from_the_highest_used(self):
+        taken = {"660105001", "660105007", "670105001", "001"}
+        self.assertEqual(academic.new_student_id(2566, self.DE, taken), ("660105008", None))
+        self.assertEqual(academic.new_student_id(2566, self.DE, taken), ("660105009", None))
+        self.assertEqual(academic.new_student_id(2569, self.DE, taken), ("690105001", None))
+
+    def test_major_without_number_is_rejected(self):
+        major = dict(self.DE, number=None)
+        self.assertIsNotNone(academic.new_student_id(2566, major, set())[1])
+        self.assertIsNotNone(academic.new_student_id(2566, None, set())[1])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -410,7 +410,11 @@ def import_csv():
     stream = io.StringIO(file.stream.read().decode("utf-8-sig"))
     reader = csv.DictReader(stream)
     from app.services import academic
-    faculties, _ = academic.catalog()
+    faculties, majors_by_id = academic.catalog()
+    # A student row without student_id gets a new nine-digit ID (YY FF MM NNN, 2026-12-01).
+    taken = {u["student_id"] for u in (supabase_admin.table("users").select("student_id")
+             .not_.is_("student_id", "null").execute().data or [])}
+    year_be = academic.academic_year()
 
     for i, row in enumerate(reader, start=2):
         email = (row.get("email") or "").strip()
@@ -433,6 +437,19 @@ def import_csv():
             if error:
                 error_rows.append(f"แถว {i} ({email}): {error}")
                 continue
+            if not student_id:
+                entry_be, error = academic.entry_year(row, year_be)
+                if not error and not academic_fields.get("major_id"):
+                    error = "ต้องใส่ faculty และ major เพื่อให้ระบบออกรหัสนักศึกษา"
+                if not error:
+                    student_id, error = academic.new_student_id(
+                        entry_be, majors_by_id.get(academic_fields["major_id"]), taken)
+                if error:
+                    error_rows.append(f"แถว {i} ({email}): {error}")
+                    continue
+                academic_fields.pop("year_level", None)   # the year comes from the ID
+            else:
+                taken.add(student_id)
 
         temp_password = secrets.token_urlsafe(12)
 

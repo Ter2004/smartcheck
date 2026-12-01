@@ -99,18 +99,17 @@ class MissingRowTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(db.writes, [])
 
-    def test_course_csv_import_creates_and_enrolls_a_new_student(self):
+    def test_course_csv_import_enrolls_a_student_not_yet_in_the_course(self):
+        # Since 2026-12-02 the import only enrols existing students, by student ID.
         self.login("a1", "admin")
-        db = Database({"users": [], "course_enrollments": []})
-        csv_file = (io.BytesIO("email,full_name,student_id\nnew@x.th,New Student,6630000001\n".encode()), "s.csv")
+        db = Database({"users": [{"id": "s1", "student_id": "660105001"}], "course_enrollments": []})
+        csv_file = (io.BytesIO("student_id,full_name\n660105001,Student\n".encode()), "s.csv")
         with patch.object(admin, "supabase_admin", db):
             response = self.client.post("/admin/courses/c1/import-csv", data={
                 "csrf_token": "tok", "csv_file": csv_file}, content_type="multipart/form-data")
 
         self.assertEqual(response.status_code, 302)
-        self.assertEqual([(t, op) for t, op, _ in db.writes],
-                         [("users", "insert"), ("student_biometrics", "insert"), ("course_enrollments", "insert")])
-        self.assertEqual(db.writes[-1][2], {"course_id": "c1", "student_id": "new-student"})
+        self.assertEqual(db.writes, [("course_enrollments", "insert", {"course_id": "c1", "student_id": "s1"})])
 
 
 if __name__ == "__main__":

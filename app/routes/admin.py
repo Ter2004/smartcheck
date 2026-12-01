@@ -1224,76 +1224,51 @@ def course_import_csv(course_id):
         return redirect(url_for("admin.course_detail", course_id=course_id))
 
     stream = io.StringIO(file.stream.read().decode("utf-8-sig"))
-    reader = csv.DictReader(stream)
+    rows = list(csv.DictReader(stream))
+    if rows and "student_id" not in rows[0]:
+        flash("ไฟล์ต้องมีคอลัมน์ student_id", "danger")
+        return redirect(url_for("admin.course_detail", course_id=course_id))
 
-    success_count = 0
+    # Students are matched by student ID only (2026-12-02). Accounts are made on the
+    # user import page, which shows the temporary passwords; this one only enrols.
+    wanted = {(r.get("student_id") or "").strip() for r in rows} - {""}
+    students = {}
+    if wanted:
+        students = {u["student_id"]: u["id"] for u in (
+            supabase_admin.table("users").select("id, student_id").eq("role", "student")
+            .in_("student_id", sorted(wanted)).execute().data or [])}
+    enrolled = {e["student_id"] for e in (
+        supabase_admin.table("course_enrollments").select("student_id")
+        .eq("course_id", course_id).execute().data or [])}
+
     enrolled_count = 0
+    already = 0
     error_rows = []
-
-    for i, row in enumerate(reader, start=2):
-        email      = row.get("email", "").strip()
-        full_name  = row.get("full_name", "").strip()
-        student_id = row.get("student_id", "").strip() or None
-
-        if not email or not full_name:
-            error_rows.append(f"แถว {i}: email หรือ full_name ว่าง")
+    for i, row in enumerate(rows, start=2):
+        sid = (row.get("student_id") or "").strip()
+        if not sid:
+            error_rows.append(f"แถว {i}: student_id ว่าง")
             continue
+        uid = students.get(sid)
+        if not uid:
+            error_rows.append(f"แถว {i}: ไม่พบนักศึกษารหัส {sid} (เพิ่มที่หน้านำเข้าผู้ใช้ก่อน)")
+            continue
+        if uid in enrolled:
+            already += 1
+            continue
+        try:
+            supabase_admin.table("course_enrollments").insert({
+                "course_id": course_id, "student_id": uid,
+            }).execute()
+            enrolled.add(uid)
+            enrolled_count += 1
+        except Exception as e:
+            error_rows.append(f"แถว {i} ({sid}) เพิ่มเข้ารายวิชาไม่สำเร็จ: {_friendly_error(e)}")
 
-        # หา user ที่มีอยู่แล้ว
-        existing = (
-            supabase_admin.table("users")
-            .select("id")
-            .eq("email", email)
-            .maybe_single()
-            .execute()
-        )
-        existing = existing.data if existing else None
-
-        if existing:
-            uid = existing["id"]
-        else:
-            try:
-                auth_res = supabase_admin.auth.admin.create_user({
-                    "email": email,
-                    "password": secrets.token_urlsafe(12),
-                    "email_confirm": True,
-                })
-                uid = str(auth_res.user.id)
-                supabase_admin.table("users").insert({
-                    "id": uid, "email": email,
-                    "full_name": full_name, "role": "student",
-                    "student_id": student_id,
-                    "must_change_password": True,   # A6: force change on first login
-                }).execute()
-                supabase_admin.table("student_biometrics").insert({"user_id": uid}).execute()
-                success_count += 1
-            except Exception as e:
-                error_rows.append(f"แถว {i} ({email}): {_friendly_error(e)}")
-                continue
-
-        # enroll เข้า course (ถ้ายังไม่มี)
-        dup = (
-            supabase_admin.table("course_enrollments")
-            .select("id")
-            .eq("course_id", course_id)
-            .eq("student_id", uid)
-            .maybe_single()
-            .execute()
-        )
-        dup = dup.data if dup else None
-        if not dup:
-            try:
-                supabase_admin.table("course_enrollments").insert({
-                    "course_id": course_id, "student_id": uid,
-                }).execute()
-                enrolled_count += 1
-            except Exception as e:
-                error_rows.append(f"แถว {i} ({email}) enroll ไม่สำเร็จ: {_friendly_error(e)}")
-
-    if success_count:
-        flash(f"สร้าง account ใหม่ {success_count} คน", "success")
     if enrolled_count:
-        flash(f"Enroll เข้า section สำเร็จ {enrolled_count} คน", "success")
+        flash(f"เพิ่มนักศึกษาเข้ารายวิชา {enrolled_count} คน", "success")
+    if already:
+        flash(f"อยู่ในรายวิชาแล้ว {already} คน", "info")
     for err in error_rows:
         flash(err, "danger")
 

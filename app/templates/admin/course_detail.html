@@ -383,17 +383,17 @@
 <div class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4" id="importModal">
     <div class="bg-white rounded-2xl shadow-xl w-full max-w-md">
         <div class="px-6 py-5 border-b border-slate-100">
-            <h2 class="text-base font-semibold text-slate-900">Import นักศึกษาจาก CSV</h2>
+            <h2 class="text-base font-semibold text-slate-900">นำเข้านักศึกษาจาก CSV</h2>
         </div>
         <div class="px-6 py-5 space-y-4">
             <p class="text-xs text-slate-400">
-                ระบบจะสร้าง account และ enroll เข้า section นี้อัตโนมัติ<br>
-                ถ้า email มีในระบบแล้ว จะ enroll เข้า section โดยไม่สร้าง account ใหม่
+                ใส่รหัสนักศึกษาที่มีบัญชีแล้ว ระบบจะเพิ่มเข้า section นี้<br>
+                ยังไม่มีบัญชี: เพิ่มที่หน้า <a href="{{ url_for('admin.import_csv') }}" class="text-indigo-600 hover:underline">นำเข้าผู้ใช้</a> ก่อน · คอลัมน์ full_name ใส่หรือไม่ใส่ก็ได้
             </p>
             <div class="bg-slate-900 rounded-lg px-4 py-3 font-mono text-xs text-emerald-400">
-                student_id,full_name,email<br>
-                6401001,สมชาย ใจดี,somchai@example.com<br>
-                6401002,สมหญิง รักเรียน,somying@example.com
+                student_id,full_name<br>
+                660105001,สมชาย ใจดี<br>
+                660105002,สมหญิง รักเรียน
             </div>
             <form method="POST" action="{{ url_for('admin.course_import_csv', course_id=course.id) }}" enctype="multipart/form-data" class="space-y-4">
                 <div>

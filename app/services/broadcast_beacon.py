@@ -13,12 +13,17 @@ A counter is accepted only within FRESH_SECONDS of that first sighting and only 
 it is not more than MAX_BEHIND steps older than the newest counter seen for the
 board, so a recording replayed later is refused.
 
-Known limit: a counter no student has submitted yet counts as "first seen" when it
-arrives. A code recorded in the room and sent out before anyone in the room uses
-it still works for up to FRESH_SECONDS. The face check still applies.
+A counter no student has submitted yet counts as "first seen" when it arrives, so a
+code copied in a quiet room and sent home would pass the checks above. The server
+therefore also keeps the board's clock: from an earlier sighting in the last hour
+(counter c first seen at t) the board must now show at least c + (now - t) / 5, and a
+counter more than MAX_BEHIND steps behind that is a recording (2026-12-01, relay
+simulation). A copy sent on by a program within a few seconds still passes; the face
+check still applies.
 """
 import hashlib
 import hmac
+import logging
 import struct
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -32,9 +37,12 @@ VERSION = 0x01
 BOARD_ID_LEN = 8
 MAC_LEN = 8
 PAYLOAD_LEN = 2 + 1 + BOARD_ID_LEN + 4 + MAC_LEN   # 23
-FRESH_SECONDS = 30
-MAX_BEHIND = 6                     # counters (5 s each) older than the newest one seen
+FRESH_SECONDS = 12                 # a phone in the room sends a code at most ~6.5 s old
+MAX_BEHIND = 2                     # counters (5 s each) behind the newest one / the board's clock
+STEP_SECONDS = 5                   # firmware COUNTER_STEP_MS
+ANCHOR_STEPS = 720                 # an hour; the firmware jumps further than this on a reboot
 TABLE = "broadcast_sightings"
+_log = logging.getLogger(__name__)
 
 
 def _board_id(room_code):
@@ -96,12 +104,22 @@ def fresh(client, beacon_id, counter, now=None):
     newest_read = _reads.submit(lambda: (
         client.table(TABLE).select("counter").eq("beacon_id", beacon_id)
         .order("counter", desc=True).limit(1).execute()))
+    # The oldest earlier counter seen in the last hour gives the board's clock.
+    anchor_read = _reads.submit(lambda: (
+        client.table(TABLE).select("counter, first_seen_at").eq("beacon_id", beacon_id)
+        .gte("counter", counter - ANCHOR_STEPS).lt("counter", counter)
+        .gte("first_seen_at", (now - timedelta(seconds=ANCHOR_STEPS * STEP_SECONDS)).isoformat())
+        .order("counter").limit(1).execute()))
     written = client.table(TABLE).upsert(
         {"beacon_id": beacon_id, "counter": counter, "first_seen_at": now.isoformat()},
         on_conflict="beacon_id,counter", ignore_duplicates=True).execute()
     newest = newest_read.result()
     rows = (newest.data if newest else None) or []
     if rows and counter < int(rows[0]["counter"]) - MAX_BEHIND:
+        return False
+    on_air = _on_air(anchor_read.result(), now)
+    if on_air is not None and counter < on_air - MAX_BEHIND:
+        _log.warning("[BROADCAST] counter %d steps behind the board's clock", on_air - counter)
         return False
     inserted = written.data if written else None
     if isinstance(inserted, list) and inserted and isinstance(inserted[0], dict):
@@ -112,5 +130,21 @@ def fresh(client, beacon_id, counter, now=None):
         first = (row.data if row else None) or {}
     if not first.get("first_seen_at"):
         return False
-    seen = datetime.fromisoformat(first["first_seen_at"].replace("Z", "+00:00"))
+    seen = _time(first["first_seen_at"])
     return timedelta(seconds=-2) <= now - seen <= timedelta(seconds=FRESH_SECONDS)
+
+
+def _time(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _on_air(result, now):
+    """The lowest counter the board can be showing now, from an earlier sighting; or None.
+
+    A sighting is never earlier than the counter went on air, so this never runs ahead
+    of the board."""
+    rows = (result.data if result else None) or []
+    row = rows[0] if rows and isinstance(rows[0], dict) else None
+    if not row or not row.get("first_seen_at"):
+        return None
+    return int(row["counter"]) + int((now - _time(row["first_seen_at"])).total_seconds() // STEP_SECONDS)

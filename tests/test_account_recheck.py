@@ -161,10 +161,11 @@ class FirstSightingTests(unittest.TestCase):
 
         def table(_name):
             query = Mock()
-            for method in ["select", "eq", "order", "limit", "maybe_single"]:
+            for method in ["select", "eq", "order", "limit", "maybe_single", "gte", "lt"]:
                 getattr(query, method).return_value = query
             state = {"kind": "first"}
-            query.order.side_effect = lambda *a, **k: state.update(kind="newest") or query
+            query.order.side_effect = lambda *a, **k: state.update(
+                kind="newest" if k.get("desc") else "clock") or query
             query.upsert.side_effect = lambda *a, **k: state.update(kind="write") or query
 
             def execute():
@@ -173,6 +174,8 @@ class FirstSightingTests(unittest.TestCase):
                     return SimpleNamespace(data=returned)
                 if state["kind"] == "newest":
                     return SimpleNamespace(data=[{"counter": 100}])
+                if state["kind"] == "clock":
+                    return SimpleNamespace(data=[])
                 return SimpleNamespace(data=stored)
             query.execute.side_effect = execute
             return query
@@ -186,12 +189,12 @@ class FirstSightingTests(unittest.TestCase):
         now = datetime(2026, 11, 14, 9, 0, tzinfo=timezone.utc).isoformat()
         ok, reads, _ = self.run_fresh([{"beacon_id": "b1", "counter": 100, "first_seen_at": now}])
         self.assertTrue(ok)
-        self.assertEqual(reads, ["newest", "write"])
+        self.assertEqual(reads, ["clock", "newest", "write"])
 
     def test_seen_before_is_read_back_and_judged_by_its_first_time(self):
         ok, reads, _ = self.run_fresh([], stored={"first_seen_at": "2026-11-14T08:59:50+00:00"})
         self.assertTrue(ok)
-        self.assertEqual(reads, ["first", "newest", "write"])
+        self.assertEqual(reads, ["clock", "first", "newest", "write"])
         ok, _, _ = self.run_fresh([], stored={"first_seen_at": "2026-11-14T08:59:00+00:00"})
         self.assertFalse(ok)   # first seen 60 s ago: a replay
 

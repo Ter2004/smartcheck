@@ -14,9 +14,10 @@
 //
 // No clock or WiFi: the counter steps every COUNTER_STEP_MS. It only moves forward,
 // across reboots too: the board reserves RESERVE_STEPS counters at a time in flash
-// and restarts from the end of the last reservation, so the server can refuse any
-// counter older than the newest one it has seen. Only the very first boot picks a
-// random start.
+// and restarts one more reservation past the end of the last one, so the server can
+// refuse any counter older than the newest one it has seen. The extra hour keeps a
+// board that was off for up to an hour ahead of where the server expects its counter
+// (broadcast_beacon: the board's clock). Only the very first boot picks a random start.
 //
 // Board: ESP32 Dev Module, Espressif Arduino core 3.3.12 (built-in BLE).
 
@@ -162,7 +163,7 @@ void setup() {
 
   prefs.begin("sc-bcast", false);
   if (prefs.isKey("next")) {
-    counterBase = prefs.getUInt("next");
+    counterBase = prefs.getUInt("next") + RESERVE_STEPS;
     Serial.printf("counter resumes at %lu (saved in flash)\n", (unsigned long)counterBase);
   } else {
     counterBase = esp_random() & 0x7FFFFFFF;  // first boot only; headroom before 2^32

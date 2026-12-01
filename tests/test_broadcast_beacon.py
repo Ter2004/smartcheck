@@ -50,7 +50,7 @@ class Sightings:
 
 class Query:
     def __init__(self, db):
-        self.db, self.filters, self.newest, self.write = db, {}, False, None
+        self.db, self.filters, self.order_by, self.write, self.ranges = db, {}, None, None, []
 
     def select(self, *_):
         return self
@@ -59,8 +59,16 @@ class Query:
         self.filters[column] = value
         return self
 
-    def order(self, *_, **__):
-        self.newest = True
+    def order(self, _column, desc=False):
+        self.order_by = "desc" if desc else "asc"
+        return self
+
+    def gte(self, column, value):
+        self.ranges.append((column, lambda v, x=value: v >= x))
+        return self
+
+    def lt(self, column, value):
+        self.ranges.append((column, lambda v, x=value: v < x))
         return self
 
     def limit(self, *_):
@@ -78,9 +86,11 @@ class Query:
             self.db.rows.setdefault((self.write["beacon_id"], self.write["counter"]), self.write["first_seen_at"])
             return SimpleNamespace(data=None)
         beacon = self.filters["beacon_id"]
-        if self.newest:
-            counters = sorted((c for b, c in self.db.rows if b == beacon), reverse=True)
-            return SimpleNamespace(data=[{"counter": c} for c in counters[:1]])
+        if self.order_by:
+            rows = [{"counter": c, "first_seen_at": t} for (b, c), t in self.db.rows.items() if b == beacon]
+            rows = [r for r in rows if all(test(r[col]) for col, test in self.ranges)]
+            rows.sort(key=lambda r: r["counter"], reverse=self.order_by == "desc")
+            return SimpleNamespace(data=rows[:1])
         seen = self.db.rows.get((beacon, self.filters["counter"]))
         return SimpleNamespace(data={"first_seen_at": seen} if seen else None)
 
@@ -95,14 +105,30 @@ class FreshnessTests(unittest.TestCase):
 
     def test_whole_class_shares_one_code_within_the_window(self):
         self.assertTrue(self.fresh(100, 0))
-        self.assertTrue(self.fresh(100, 10))
-        self.assertTrue(self.fresh(100, 30))
-        self.assertFalse(self.fresh(100, 31))          # replayed after the window
+        self.assertTrue(self.fresh(100, 5))
+        self.assertTrue(self.fresh(100, 12))
+        self.assertFalse(self.fresh(100, 13))          # replayed after the window
 
     def test_far_behind_newest_is_refused(self):
         self.assertTrue(self.fresh(100, 0))
-        self.assertTrue(self.fresh(94, 1))             # 6 steps behind: a slow phone
-        self.assertFalse(self.fresh(93, 1))            # an old recording never seen before
+        self.assertTrue(self.fresh(98, 1))             # 2 steps behind: a pre-scanned code
+        self.assertFalse(self.fresh(97, 1))            # an old recording never seen before
+
+    def test_quiet_room_relay_is_refused_by_the_boards_clock(self):
+        # 2026-12-01: everyone checked in by 09:00:20; then nobody sends a code. A code
+        # copied at 09:01:40 (counter 120) reaches home 25 s later, when the board shows 125.
+        for second, counter in [(0, 100), (10, 102), (20, 104)]:
+            self.assertTrue(self.fresh(counter, second))
+        self.assertFalse(self.fresh(120, 125))         # never seen before, yet 5 steps late
+        self.assertTrue(self.fresh(124, 125))          # a late student in the room: on time
+
+    def test_the_clock_never_runs_ahead_of_a_phone_in_the_room(self):
+        self.assertTrue(self.fresh(100, 4.9))          # first seen near the end of its 5 s
+        self.assertTrue(self.fresh(110, 56))           # board shows 111 at worst; 1 step late
+
+    def test_sightings_older_than_an_hour_set_no_clock(self):
+        self.assertTrue(self.fresh(100, 0))
+        self.assertTrue(self.fresh(700, 3700))         # the board was off: counter fell behind
 
     def test_boards_are_separate(self):
         self.assertTrue(self.fresh(100, 0))

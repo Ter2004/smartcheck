@@ -14,12 +14,12 @@ def friendly_error(e: Exception) -> str:
         if "student_id" in msg:
             return "รหัสนักศึกษานี้มีในระบบแล้ว"
         if "email" in msg:
-            return "อีเมลนี้มีในระบบแล้ว"
+            return "รหัสนี้มีในระบบแล้ว"
         return "ข้อมูลซ้ำในระบบ"
     if "23503" in msg or "foreign key" in msg:
         return "ข้อมูลอ้างอิงไม่ถูกต้อง"
     if "already registered" in msg or "User already registered" in msg:
-        return "อีเมลนี้ถูกลงทะเบียนแล้ว"
+        return "รหัสนี้มีบัญชีในระบบแล้ว"
     if "invalid" in msg.lower() and "email" in msg.lower():
         return "รูปแบบอีเมลไม่ถูกต้อง"
     return "เกิดข้อผิดพลาด กรุณาลองใหม่"

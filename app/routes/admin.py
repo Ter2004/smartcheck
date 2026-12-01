@@ -1090,7 +1090,7 @@ def course_detail(course_id):
     # นักศึกษาที่ enroll แล้ว
     enrolled_read = _reads.submit(lambda: (
         supabase_admin.table("course_enrollments")
-        .select("id, student_id, users(full_name, email, student_id, major_id, year_level)")
+        .select("id, student_id, users(full_name, student_id, major_id, year_level)")
         .eq("course_id", course_id)
         .execute()
         .data or []
@@ -1101,7 +1101,7 @@ def course_detail(course_id):
     # นักศึกษาทั้งหมด (ที่ยังไม่ได้ enroll คัดด้านล่าง)
     students_read = _reads.submit(lambda: (
         supabase_admin.table("users")
-        .select("id, full_name, email, student_id, major_id, year_level")
+        .select("id, full_name, student_id, major_id, year_level")
         .eq("role", "student")
         .order("full_name")
         .execute()
@@ -1418,7 +1418,7 @@ def biometrics():
     catalog_read = _reads.submit(academic.catalog)
     res = (
         supabase_admin.table("student_biometrics")
-        .select("*, users(full_name, email, student_id, major_id, year_level)")
+        .select("*, users(full_name, student_id, major_id, year_level)")
         .order("updated_at", desc=True)
         .execute()
     )

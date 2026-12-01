@@ -42,7 +42,7 @@
     <!-- Search -->
     <div class="px-5 py-3.5 border-b border-slate-100 flex items-center gap-3">
         <svg class="w-4 h-4 text-slate-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input type="search" id="userSearch" aria-label="ค้นหารหัส ชื่อ หรืออีเมล" placeholder="ค้นหารหัส ชื่อ หรืออีเมล..."
+        <input type="search" id="userSearch" aria-label="ค้นหารหัสหรือชื่อ" placeholder="ค้นหารหัสหรือชื่อ..."
                class="flex-1 text-sm text-slate-700 placeholder-slate-400 focus:outline-none bg-transparent"
 >
         <span class="text-xs text-slate-400" id="userCount" aria-live="polite">{{ shown_count }} คน</span>
@@ -63,18 +63,17 @@
             <tbody class="divide-y divide-slate-100" id="userTableBody">
             {% for u in users %}
             <tr class="hover:bg-slate-50 transition-colors{{ ' u-retired' if not u.is_active }}"
-                data-search="{{ u.student_id or '' }} {{ u.full_name|lower }} {{ u.email|lower }}"
+                data-search="{{ u.student_id or '' }} {{ (u.teacher_code or '')|lower }} {{ u.full_name|lower }}"
                 data-role="{{ u.role }}" data-faculty="{{ u.faculty_id }}" data-major="{{ u.major_id or '' }}" data-year="{{ u.year_level or '' }}"
                 {% if not u.shown %}hidden{% endif %}>
                 <td class="px-4 py-3.5 u-first u-idcell">
-                    {% if u.student_id %}<span class="u-id">{{ u.student_id }}</span>{% else %}<span class="u-noid">—</span>{% endif %}
+                    {% set login_id = u.student_id or u.teacher_code %}{% if login_id %}<span class="u-id">{{ login_id }}</span>{% else %}<span class="u-noid">—</span>{% endif %}
                 </td>
                 <td class="px-4 py-3.5 u-namecell">
                     <div class="u-name">
                         <span>{{ u.full_name }}</span>
                         {% if not u.is_active %}<span class="u-retired-tag">ปลดออกแล้ว</span>{% endif %}
                     </div>
-                    <div class="u-email">{{ u.email }}</div>
                 </td>
                 <td class="px-4 py-3.5" data-label="คณะ · สาขา · ปี">
                     {% if u.role in ('student', 'teacher') %}
@@ -179,7 +178,6 @@
 .u-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; font-weight: 500; color: var(--sc-text); }
 .u-namecell { min-width: 13rem; }
 .u-name > span:first-child { white-space: nowrap; }
-.u-email { margin-top: 2px; font-size: 12px; color: var(--sc-text-3); white-space: nowrap; }
 .u-retired-tag { font-size: 11px; font-weight: 500; padding: 1px 8px; border-radius: 999px;
     color: var(--sc-text-3); background: var(--sc-bg); border: 1px solid var(--sc-line); }
 .u-retired .u-id, .u-retired .u-name > span:first-child { color: var(--sc-text-3); }
@@ -209,7 +207,6 @@
     .u-table td.u-idcell { padding-bottom: 0 !important; }
     .u-table td.u-idcell:has(.u-noid), .u-table td.u-date { display: none; }
     .u-namecell { min-width: 0; }
-    .u-email { white-space: normal; overflow-wrap: anywhere; }
     .u-table td.u-actcell { padding-top: 8px !important; }
     .u-actions { justify-content: flex-start; flex-wrap: wrap; }
 }

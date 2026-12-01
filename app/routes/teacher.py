@@ -282,7 +282,7 @@ def session_view(session_id):
     # is known to belong to this teacher.
     attendance_read = _reads.submit(lambda: (
         supabase_admin.table("attendance")
-        .select("*, users!attendance_student_id_fkey(full_name, student_id, email)")
+        .select("*, users!attendance_student_id_fkey(full_name, student_id)")
         .eq("session_id", session_id)
         .order("check_in_at")
         .execute()
@@ -291,7 +291,7 @@ def session_view(session_id):
     # นักศึกษาทั้งหมดในวิชานี้ (the course is found through the session)
     students_read = _reads.submit(lambda: (
         supabase_admin.table("course_enrollments")
-        .select("*, users(id, full_name, student_id, email, is_active), courses!inner(sessions!inner(id))")
+        .select("*, users(id, full_name, student_id, is_active), courses!inner(sessions!inner(id))")
         .eq("courses.sessions.id", session_id)
         .execute()
         .data or []

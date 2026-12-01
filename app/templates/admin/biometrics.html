@@ -53,8 +53,7 @@
                                 <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M6 20v-2a6 6 0 0 1 12 0v2"/></svg>
                             </div>
                             {% endif %}
-                            <span class="min-w-0"><span class="block text-sm font-medium text-slate-800 whitespace-nowrap">{{ r.users.full_name if r.users else '—' }}</span>
-                                {% if r.users and r.users.email %}<span class="block text-xs text-slate-400 truncate">{{ r.users.email }}</span>{% endif %}</span>
+                            <span class="min-w-0"><span class="block text-sm font-medium text-slate-800 whitespace-nowrap">{{ r.users.full_name if r.users else '—' }}</span></span>
                         </div>
                     </td>
                     <td data-label="รหัส" class="px-4 py-3.5 hidden sm:table-cell">

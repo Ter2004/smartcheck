@@ -21,6 +21,7 @@ DAY_NAMES = ["จันทร์", "อังคาร", "พุธ", "พฤห
 
 # Open sessions already warned about as unmatched (once per session per process).
 _warned_unmatched = set()
+_warned_bad_schedules = set()   # schedule ids already warned about (end before start)
 
 
 def _get_supabase():
@@ -137,6 +138,13 @@ def auto_manage_sessions():
             sch_end    = sch["end_time"][:5]
             start_time = _parse_time(sch_start)
             end_time   = _parse_time(sch_end)
+            if sch_end <= sch_start:
+                # A bad row (end before start) can never make a class; skip it so the
+                # other courses still get theirs (2026-12-01: 20:34-13:34 stopped the tick).
+                if sch.get("id") not in _warned_bad_schedules:
+                    _warned_bad_schedules.add(sch.get("id"))
+                    _log.warning(f"[SCHEDULER] Skipped {course.get('code')} {sch_start}–{sch_end}: ends before it starts")
+                continue
 
             # ─── Auto-create: สร้าง session ถ้ายังไม่มีของวันนี้ช่วงนี้ ──
             # คำนวณช่วงเวลาของ schedule เป็น UTC เพื่อ query
@@ -185,7 +193,9 @@ def auto_manage_sessions():
                         # concurrent manual create) won the race this tick, not an error.
                         _log.info(f"[SCHEDULER] Auto-create skipped (already exists): {title}")
                     else:
-                        raise
+                        # One failed class must not stop the other courses' classes.
+                        _log.error(f"[SCHEDULER] Auto-create failed: {title}: {insert_err}")
+                        continue
 
             # Each occurrence follows its own schedule, including adjacent classes.
             for sess in existing:

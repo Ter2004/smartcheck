@@ -1198,6 +1198,11 @@ def schedule_add(course_id):
     if not all([day_of_week, start_time, end_time]):
         flash("กรุณากรอกข้อมูลให้ครบ", "danger")
         return redirect(url_for("admin.course_detail", course_id=course_id))
+    if end_time[:5] <= start_time[:5]:
+        # A class cannot end before it starts (2026-12-01: 20:34-13:34 was saved and its
+        # class could never be created). "HH:MM" strings compare in time order.
+        flash(f"เวลาจบ ({end_time[:5]}) ต้องหลังเวลาเริ่ม ({start_time[:5]})", "danger")
+        return redirect(url_for("admin.course_detail", course_id=course_id))
 
     try:
         supabase_admin.table("schedules").insert({

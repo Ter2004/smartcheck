@@ -110,12 +110,15 @@ class SchedulerTickTests(unittest.TestCase):
             q = Mock()
             for method in ["select", "eq", "limit", "insert", "update", "is_", "order", "range"]:
                 getattr(q, method).return_value = q
-            data = {"schedules": [dict(course_id="c", day_of_week=1, start_time="08:00:00", end_time="11:00:00",
+            data = {"schedules": getattr(self, "schedules", None) or
+                                 [dict(course_id="c", day_of_week=1, start_time="08:00:00", end_time="11:00:00",
                                        courses=dict(id="c", code="T1", name="T", is_active=True))],
                     "beacons": [dict(id="b")],
                     # nobody marked ahead (class_plan.everyone_marked)
                     "course_enrollments": [], "attendance": []}.get(name, existing)
             q.execute.return_value = SimpleNamespace(data=data)
+            if name == "sessions" and getattr(self, "insert_hook", None):
+                q.insert.side_effect = lambda row, q=q: self.insert_hook(row) or q
             self.queries.append((name, q))
             return q
         db.table.side_effect = table
@@ -142,6 +145,35 @@ class SchedulerTickTests(unittest.TestCase):
         self.assertEqual(changes["is_open"], True)
         self.assertEqual(changes["present_minutes"], 5)
         query.is_.assert_called_once_with("opened_at", "null")   # a teacher press in between wins
+
+    def test_a_schedule_ending_before_it_starts_does_not_stop_the_others(self):
+        """2026-12-01: 20:34-13:34 was saved; its failed insert stopped every later course."""
+        course = lambda code: dict(id=code, code=code, name=code, is_active=True)
+        self.schedules = [dict(id="bad", course_id="X", day_of_week=1, start_time="08:00:00", end_time="07:00:00",
+                               courses=course("X")),
+                          dict(id="ok", course_id="Y", day_of_week=1, start_time="08:00:00", end_time="11:00:00",
+                               courses=course("Y"))]
+        self.tick(0, existing=[])
+        (row, _), = self.written("insert")
+        self.assertEqual(row["course_id"], "Y")
+
+    def test_one_failed_insert_does_not_stop_the_others(self):
+        course = lambda code: dict(id=code, code=code, name=code, is_active=True)
+        self.schedules = [dict(id=c, course_id=c, day_of_week=1, start_time="08:00:00", end_time="11:00:00",
+                               courses=course(c)) for c in ("X", "Y")]
+        failed = []
+
+        def insert_fails_once(row):
+            if not failed:
+                failed.append(row["course_id"])
+                raise RuntimeError("23514 check constraint")
+        self.insert_hook = insert_fails_once
+        with patch.object(scheduler, "_log") as log:
+            self.tick(0, existing=[])
+        inserted = [row["course_id"] for row, _ in self.written("insert")]
+        self.assertEqual(inserted, ["X", "Y"], "both tried; X failed, Y still created")
+        self.assertEqual(failed, ["X"])
+        log.error.assert_called()
 
     def test_a_teacher_opened_class_is_left_alone(self):
         self.tick(5, existing=[dict(id="s", is_open=True, end_time=None, opened_at=at(-3).isoformat())])

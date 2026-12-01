@@ -70,10 +70,10 @@ class SessionCreateTests(unittest.TestCase):
 class ScheduleAddTests(unittest.TestCase):
     """Adding today's schedule creates today's class at once (2026-12-01)."""
 
-    def add(self, day, created=('TEST2 อังคาร',)):
+    def add(self, day, created=('TEST2 อังคาร',), end='18:00'):
         web = Flask(__name__)
         web.secret_key = 'test'
-        data = dict(day_of_week=str(day), start_time='16:53', end_time='18:00', beacon_id='b1')
+        data = dict(day_of_week=str(day), start_time='16:53', end_time=end, beacon_id='b1')
         with web.test_request_context('/admin/courses/c1/schedules/add', method='POST', data=data),                 patch.object(admin, 'supabase_admin', MagicMock()),                 patch.object(admin, 'url_for', return_value='/x'),                 patch.object(scheduler, 'auto_manage_sessions', return_value=list(created)) as tick,                 patch.object(admin, 'flash') as flash:
             admin.schedule_add.__wrapped__.__wrapped__.__wrapped__('c1')
         return tick, flash.call_args[0][0]
@@ -83,6 +83,13 @@ class ScheduleAddTests(unittest.TestCase):
         tick, message = self.add(today)
         tick.assert_called_once_with()
         self.assertIn('สร้างคาบของวันนี้แล้ว', message)
+
+    def test_end_before_start_is_refused(self):
+        """2026-12-01: 20:34-13:34 was saved and broke the scheduler tick."""
+        today = datetime.now(scheduler.TZ_THAI).weekday()
+        tick, message = self.add(today, end='13:34')
+        tick.assert_not_called()
+        self.assertIn('ต้องหลังเวลาเริ่ม', message)
 
     def test_another_day_waits_for_its_day(self):
         other = (datetime.now(scheduler.TZ_THAI).weekday() + 1) % 7

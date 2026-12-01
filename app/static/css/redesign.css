@@ -275,6 +275,38 @@ a.sc-card:active { background: var(--sc-primary-lt); }
 .sc-badge[data-state="late"], .sc-badge.late { background: var(--sc-late-bg); color: var(--sc-late); }
 .sc-badge[data-state="excused"], .sc-badge.excused { background: var(--sc-primary-lt2); color: var(--sc-primary-c); }
 .sc-badge[data-state="closing"], .sc-badge.err { background: var(--sc-err-bg); color: var(--sc-err); }
+/* Admin course page (admin/course_detail.html): section head with its own add action,
+   the class list (open/coming, then "ผ่านมาแล้ว" folded). */
+.cd-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 16px 20px; border-bottom: 1px solid var(--sc-line); }
+.cd-sub { margin-top: 2px; font-size: 12px; line-height: 18px; color: var(--sc-text-3); }
+.cd-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.cd-btn { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 10px;
+    border: 1px solid var(--sc-line-strong); background: var(--sc-surface); color: var(--sc-text-2);
+    font-size: 13px; font-weight: 500; white-space: nowrap; transition: background-color .15s, border-color .15s; }
+.cd-btn:hover { background: var(--sc-hover); }
+.cd-btn.primary { background: var(--sc-primary); border-color: var(--sc-primary); color: #fff; }
+.cd-btn.primary:hover { background: var(--sc-primary-h); border-color: var(--sc-primary-h); }
+.cd-btn:focus-visible, .cd-past > summary:focus-visible { outline: 2px solid var(--sc-primary); outline-offset: 2px; }
+.cd-when { font-size: 14px; font-weight: 500; color: var(--sc-text); }
+.cd-time { margin-left: 8px; font-size: 13px; color: var(--sc-text-3); font-variant-numeric: tabular-nums; }
+.cd-tags { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.cd-empty { padding: 28px 20px; text-align: center; font-size: 14px; color: var(--sc-text-3); }
+.cd-past { border-top: 1px solid var(--sc-line); animation: none !important; }
+.cd-past > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 20px; cursor: pointer;
+    list-style: none; font-size: 13px; font-weight: 500; color: var(--sc-text-2); }
+.cd-past > summary::-webkit-details-marker { display: none; }
+.cd-past > summary:hover { background: var(--sc-hover); }
+.cd-past > summary span { color: var(--sc-text-3); font-weight: 400; }
+.cd-past > summary svg { width: 14px; height: 14px; color: var(--sc-text-3); transition: transform .2s var(--sc-ease); }
+.cd-past[open] > summary svg { transform: rotate(90deg); }
+.cd-past > table { border-top: 1px solid var(--sc-line); }
+/* The open/coming table and the folded past table line up column for column. */
+.cd-sessions { table-layout: fixed; }
+.cd-sessions :is(td, th):first-child { width: 42%; }
+.cd-sessions :is(td, th):nth-child(2) { width: 24%; }
+.cd-sessions :is(td, th):last-child { width: 88px; }
+
 /* Home page: room range pill beside the greeting (in range = blue, out = red + time to late). */
 .pass-head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .sc-badge.range { font-size: 14px; line-height: 20px; padding: 6px 12px; font-variant-numeric: tabular-nums; }

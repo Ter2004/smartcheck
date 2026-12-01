@@ -56,6 +56,37 @@ class SessionCreateTests(unittest.TestCase):
         self.assertEqual(category, 'danger')
         self.assertEqual(self.inserted, [])
 
+    def test_goes_back_to_the_course_page(self):
+        """Make-up classes are made on the course page (2026-12-01), so it returns there."""
+        data = dict(course_id='c1', beacon_id='b1', date='2099-01-05', start_time='09:00', end_time='10:30')
+        with self.web.test_request_context('/admin/sessions/create', method='POST', data=data), \
+                patch.object(admin, 'supabase_admin', self.db), \
+                patch.object(admin, 'url_for', side_effect=lambda ep, **kw: f'{ep}:{kw}') as url_for, \
+                patch.object(admin, 'flash'):
+            response = admin.session_create.__wrapped__.__wrapped__.__wrapped__()
+        self.assertEqual(response.location, "admin.course_detail:{'course_id': 'c1'}")
+
+
+class CourseSessionsSplitTests(unittest.TestCase):
+    NOW = datetime.fromisoformat('2026-12-01T05:00:00+00:00')
+
+    def test_open_and_coming_first_soonest_first_past_newest_first(self):
+        rows = [
+            {'id': 'old', 'start_time': '2026-11-24T02:00:00+00:00', 'end_time': '2026-11-24T05:00:00+00:00', 'is_open': False},
+            {'id': 'now', 'start_time': '2026-12-01T02:00:00+00:00', 'end_time': None, 'is_open': True},
+            {'id': 'makeup', 'start_time': '2026-12-04T06:00:00+00:00', 'end_time': None,
+             'planned_end': '2026-12-04T08:00:00+00:00', 'is_open': False},
+            {'id': 'last', 'start_time': '2026-11-30T02:00:00+00:00', 'end_time': '2026-11-30T05:00:00+00:00', 'is_open': False},
+        ]
+        coming, past = admin.split_course_sessions(rows, self.NOW)
+        self.assertEqual([r['id'] for r in coming], ['now', 'makeup'])
+        self.assertEqual([r['id'] for r in past], ['last', 'old'])
+        makeup = coming[1]
+        self.assertTrue(makeup['makeup'])
+        self.assertEqual(makeup['end'], '2026-12-04T08:00:00+00:00')   # planned end until it closes
+        self.assertFalse(past[0]['makeup'])
+        self.assertEqual(past[0]['end'], '2026-11-30T05:00:00+00:00')
+
 
 class OneOffCloseTests(unittest.TestCase):
     def setUp(self):

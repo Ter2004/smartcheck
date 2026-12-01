@@ -2,40 +2,27 @@
 {% block title %}{{ course.code }} — SmartCheck{% endblock %}
 
 {% block content %}
-<div class="flex flex-wrap items-start justify-between gap-3 mb-8">
-    <div>
-        <a href="{{ url_for('admin.courses') }}"
-           class="sc-act bare -ml-2 mb-1 text-slate-500">
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
-            วิชาเรียน
-        </a>
-        <h1 class="text-xl font-semibold text-slate-900">{{ course.code }} — {{ course.name }}</h1>
-        <p class="text-sm text-slate-500 mt-0.5">อาจารย์: {{ course.users.full_name if course.users else '—' }} &nbsp;·&nbsp; เทอม {{ course.semester }}</p>
-    </div>
-    <div class="flex flex-wrap gap-2">
-        <button onclick="showModal('scheduleModal')"
-                class="text-sm text-slate-600 border border-slate-200 hover:bg-slate-50 px-3.5 py-2 rounded-xl transition-colors">
-            + ตารางเรียน
-        </button>
-        <button onclick="showModal('importModal')"
-                class="text-sm text-slate-600 border border-slate-200 hover:bg-slate-50 px-3.5 py-2 rounded-xl transition-colors">
-            นำเข้า CSV
-        </button>
-        {% if available %}
-        <button onclick="showModal('addModal')"
-                class="text-sm bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-xl transition-colors">
-            + นักศึกษา
-        </button>
-        {% endif %}
-    </div>
+{# Each section carries its own add action, so the page head is only who and what. #}
+<div class="mb-8">
+    <a href="{{ url_for('admin.courses') }}"
+       class="sc-act bare -ml-2 mb-1 text-slate-500">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
+        วิชาเรียน
+    </a>
+    <h1 class="text-xl font-semibold text-slate-900">{{ course.code }} — {{ course.name }}</h1>
+    <p class="text-sm text-slate-500 mt-0.5">อาจารย์: {{ course.users.full_name if course.users else '—' }} &nbsp;·&nbsp; เทอม {{ course.semester }}</p>
 </div>
 
 {% set day_names = ['จันทร์','อังคาร','พุธ','พฤหัส','ศุกร์','เสาร์','อาทิตย์'] %}
 
 <!-- Schedules card -->
 <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden mb-5">
-    <div class="px-5 py-4 border-b border-slate-100">
-        <h2 class="text-sm font-semibold text-slate-800">ตารางเรียน</h2>
+    <div class="cd-head">
+        <div>
+            <h2 class="text-sm font-semibold text-slate-800">ตารางเรียน</h2>
+            <p class="cd-sub">ระบบสร้างคาบให้เองทุกสัปดาห์ตามตารางนี้</p>
+        </div>
+        <button type="button" onclick="showModal('scheduleModal')" class="cd-btn">+ เพิ่มเวลาเรียน</button>
     </div>
     <table class="w-full">
         <thead>
@@ -73,14 +60,84 @@
     </table>
 </div>
 
+<!-- Sessions card: every class of this course, made by the schedule or added as a make-up -->
+{% macro session_row(s, past) %}
+<tr class="hover:bg-slate-50 transition-colors">
+    <td class="px-5 py-3">
+        <span class="cd-when">{{ s.start_time | thai_date }}</span>
+        <span class="cd-time">{{ s.start_time | thai_time('%H:%M') }}{% if s.end %}–{{ s.end | thai_time('%H:%M') }}{% endif %}</span>
+    </td>
+    <td class="px-4 py-3 hidden md:table-cell">
+        <span class="text-sm text-slate-600">{{ s.beacons.room_name if s.beacons else '—' }}</span>
+    </td>
+    <td class="px-4 py-3">
+        <span class="cd-tags">
+            {% if s.is_open %}<span class="sc-badge live" data-state="boarding">เปิดอยู่</span>
+            {% elif not past %}<span class="sc-badge">รอเปิด</span>{% endif %}
+            {% if s.makeup %}<span class="sc-badge plain">ชดเชย</span>{% endif %}
+        </span>
+    </td>
+    <td class="px-4 py-3 text-right">
+        <form method="POST" action="{{ url_for('admin.session_delete', session_id=s.id) }}"
+              data-confirm="{{ 'ลบคาบนี้? ผลเช็คชื่อของคาบนี้จะถูกลบไปด้วย' if past or s.is_open else 'ลบคาบนี้?' }}" data-confirm-ok="ลบ" data-confirm-tone="danger">
+            <input type="hidden" name="course_id" value="{{ course.id }}">
+            <button type="submit" class="sc-act danger">ลบ</button>
+        </form>
+    </td>
+</tr>
+{% endmacro %}
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden mb-5" id="sessions">
+    <div class="cd-head">
+        <div>
+            <h2 class="text-sm font-semibold text-slate-800">คาบเรียน</h2>
+            <p class="cd-sub">คาบที่เปิดอยู่และที่จะถึง · อาจารย์เป็นคนกดเปิดคาบ</p>
+        </div>
+        <button type="button" onclick="showModal('makeupModal')" class="cd-btn">+ คาบชดเชย</button>
+    </div>
+    {% if sessions_coming %}
+    <table class="w-full cd-sessions">
+        <thead>
+            <tr class="bg-slate-50">
+                <th class="text-left text-xs font-medium text-slate-500 px-5 py-2.5">วันที่ · เวลา</th>
+                <th class="text-left text-xs font-medium text-slate-500 px-4 py-2.5 hidden md:table-cell">ห้อง</th>
+                <th class="text-left text-xs font-medium text-slate-500 px-4 py-2.5">สถานะ</th>
+                <th class="px-4 py-2.5"></th>
+            </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100">
+        {% for s in sessions_coming %}{{ session_row(s, false) }}{% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="cd-empty">ไม่มีคาบที่เปิดอยู่หรือรอเปิด{% if schedules %} — คาบปกติจะขึ้นเองในวันที่มีเรียน{% endif %}</p>
+    {% endif %}
+    {% if sessions_past %}
+    <details class="cd-past">
+        <summary>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+            ผ่านมาแล้ว <span>{{ sessions_past | length }} คาบ</span>
+        </summary>
+        <table class="w-full cd-sessions">
+            <tbody class="divide-y divide-slate-100">
+            {% for s in sessions_past %}{{ session_row(s, true) }}{% endfor %}
+            </tbody>
+        </table>
+    </details>
+    {% endif %}
+</div>
+
 <!-- Enrolled students card -->
 {% set filter_action = url_for('admin.course_detail', course_id=course.id) %}
 {% include "admin/_academic_filter.html" %}
 <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" data-filter-results>
-    <div class="px-5 py-4 border-b border-slate-100">
+    <div class="cd-head">
         <h2 class="text-sm font-semibold text-slate-800">นักศึกษาที่ลงทะเบียน
             <span class="ml-1.5 text-xs font-normal text-slate-400">({% if enrolled|length != enrolled_total %}แสดง {{ enrolled|length }} จาก {% endif %}{{ enrolled_total }} คน)</span>
         </h2>
+        <div class="cd-actions">
+            <button type="button" onclick="showModal('importModal')" class="cd-btn">นำเข้า CSV</button>
+            {% if available %}<button type="button" onclick="showModal('addModal')" class="cd-btn primary">+ นักศึกษา</button>{% endif %}
+        </div>
     </div>
     <table class="w-full">
         <thead>
@@ -179,6 +236,62 @@
                 </button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- Make-up class modal: one class on a date, outside the weekly schedule -->
+<div class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4" id="makeupModal">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm">
+        <div class="px-6 py-5 border-b border-slate-100">
+            <h2 class="text-base font-semibold text-slate-900">คาบชดเชย — {{ course.code }}</h2>
+            <p class="cd-sub">สร้างไว้แบบปิด อาจารย์กดเปิดได้ใกล้เวลาเริ่ม ระบบปิดให้เองตอนเวลาจบ</p>
+        </div>
+        <form method="POST" action="{{ url_for('admin.session_create') }}" class="px-6 py-5 space-y-4">
+            <input type="hidden" name="course_id" value="{{ course.id }}">
+            <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1.5" for="makeupDate">วันที่</label>
+                <input type="date" name="date" id="makeupDate" required
+                       class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-medium text-slate-600 mb-1.5" for="makeupStart">เวลาเริ่ม</label>
+                    <input type="time" name="start_time" id="makeupStart" required
+                           class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-slate-600 mb-1.5" for="makeupEnd">เวลาจบ</label>
+                    <input type="time" name="end_time" id="makeupEnd" required
+                           class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1.5" for="makeupRoom">ห้องเรียน (Beacon)</label>
+                <select name="beacon_id" id="makeupRoom" required
+                        class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    {% set usual = (schedules | map(attribute='beacon_id') | select | first) if schedules else none %}
+                    <option value="">— เลือกห้อง —</option>
+                    {% for b in beacons %}
+                    <option value="{{ b.id }}"{% if b.id == usual %} selected{% endif %}>{{ b.room_name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2.5 pt-1">
+                <button type="button" onclick="hideModal('makeupModal')"
+                        class="flex-1 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-600 text-sm font-medium rounded-xl transition-colors">
+                    ยกเลิก
+                </button>
+                <button type="submit"
+                        class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-xl transition-colors">
+                    สร้างคาบชดเชย
+                </button>
+            </div>
+        </form>
+        <script>
+        // Default the date to today (Bangkok), the usual case.
+        document.getElementById('makeupDate').value =
+            new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+        </script>
     </div>
 </div>
 

@@ -589,48 +589,33 @@ def beacon_delete(beacon_id):
 @login_required
 @role_required("admin")
 def sessions():
-    sessions_read = _reads.submit(lambda: (
-        supabase_admin.table("sessions")
-        .select("*, courses(code, name, users(full_name)), beacons(room_name)")
-        .order("start_time", desc=True)
-        .execute()
-        .data or []
-    ))
-    courses_read = _reads.submit(lambda: (
-        supabase_admin.table("courses")
-        .select("id, code, name, teacher_id, users(id, full_name)")
-        .eq("is_active", True)
-        .order("code")
-        .execute()
-        .data or []
-    ))
-    teachers_read = _reads.submit(lambda: (
-        supabase_admin.table("users")
-        .select("id, full_name, email")
-        .eq("role", "teacher")
-        .order("full_name")
-        .execute()
-        .data or []
-    ))
-    beacons = (
-        supabase_admin.table("beacons")
-        .select("id, room_name")
-        .eq("is_active", True)
-        .order("room_name")
-        .execute()
-        .data or []
-    )
-    sessions_data, courses, teachers = sessions_read.result(), courses_read.result(), teachers_read.result()
-    # Group by course for the collapsible view. sessions_data is newest-first,
-    # so the course with the latest session lands on top, and each group's
-    # sessions stay newest-first.
-    session_groups = {}
-    for s in sessions_data:
-        group = session_groups.setdefault(s["course_id"], {"course": s.get("courses"), "sessions": []})
-        group["sessions"].append(s)
-    return render_template("admin/sessions.html",
-                           session_groups=list(session_groups.values()), courses=courses,
-                           beacons=beacons, teachers=teachers)
+    """Old menu page: a course's sessions (make-up classes too) now live on its page."""
+    return redirect(url_for("admin.courses"))
+
+
+def split_course_sessions(rows, now=None):
+    """(coming, past) for the course page. coming = open now or not started yet,
+    soonest first; past = the rest, newest first. Each row gains "end" (closed at, or
+    the planned end of a make-up class) and "makeup" (made here, not by a schedule)."""
+    from datetime import datetime, timezone
+    now = now or datetime.now(timezone.utc)
+
+    def moment(value):
+        try:
+            return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+
+    coming, past = [], []
+    for row in rows:
+        row["end"] = row.get("end_time") or row.get("planned_end")
+        row["makeup"] = bool(row.get("planned_end"))
+        start = moment(row.get("start_time"))
+        upcoming = start is not None and start > now and not row.get("end_time")
+        (coming if row.get("is_open") or upcoming else past).append(row)
+    coming.sort(key=lambda r: r.get("start_time") or "")
+    past.sort(key=lambda r: r.get("start_time") or "", reverse=True)
+    return coming, past
 
 
 @admin_bp.route("/sessions/create", methods=["POST"])
@@ -646,23 +631,24 @@ def session_create():
     day       = request.form.get("date", "").strip()
     start_s   = request.form.get("start_time", "").strip()
     end_s     = request.form.get("end_time", "").strip()
+    back = url_for("admin.course_detail", course_id=course_id) if course_id else url_for("admin.courses")
 
     if not all([course_id, beacon_id, day, start_s, end_s]):
         flash("กรุณากรอกข้อมูลให้ครบ", "danger")
-        return redirect(url_for("admin.sessions"))
+        return redirect(back)
     thai = timezone(timedelta(hours=7))
     try:
         start = datetime.strptime(f"{day} {start_s}", "%Y-%m-%d %H:%M").replace(tzinfo=thai)
         end   = datetime.strptime(f"{day} {end_s}", "%Y-%m-%d %H:%M").replace(tzinfo=thai)
     except ValueError:
         flash("วันที่หรือเวลาไม่ถูกต้อง", "danger")
-        return redirect(url_for("admin.sessions"))
+        return redirect(back)
     if end <= start:
         flash("เวลาจบต้องอยู่หลังเวลาเริ่ม", "danger")
-        return redirect(url_for("admin.sessions"))
+        return redirect(back)
     if end <= datetime.now(timezone.utc):
         flash("ช่วงเวลานี้ผ่านไปแล้ว", "danger")
-        return redirect(url_for("admin.sessions"))
+        return redirect(back)
 
     course = (supabase_admin.table("courses").select("code, name")
               .eq("id", course_id).maybe_single().execute())
@@ -678,10 +664,10 @@ def session_create():
             "planned_end": end.astimezone(timezone.utc).isoformat(),
             "is_open":     False,
         }).execute()
-        flash(f"สร้างคาบ '{title}' แล้ว — อาจารย์กดเปิดได้ตั้งแต่ใกล้เวลาเริ่ม ระบบปิดให้เองตอน {end_s}", "success")
+        flash(f"สร้างคาบชดเชย '{title}' แล้ว — อาจารย์กดเปิดได้ตั้งแต่ใกล้เวลาเริ่ม ระบบปิดให้เองตอน {end_s}", "success")
     except Exception as e:
         flash(f"สร้างไม่สำเร็จ: {_friendly_error(e)}", "danger")
-    return redirect(url_for("admin.sessions"))
+    return redirect(back)
 
 
 @admin_bp.route("/sessions/<session_id>/delete", methods=["POST"])
@@ -689,12 +675,13 @@ def session_create():
 @role_required("admin")
 @csrf_protect_form
 def session_delete(session_id):
+    course_id = request.form.get("course_id")
     try:
         supabase_admin.table("sessions").delete().eq("id", session_id).execute()
         flash("ลบคาบเรียนแล้ว", "success")
     except Exception as e:
         flash(f"ลบไม่สำเร็จ: {_friendly_error(e)}", "danger")
-    return redirect(url_for("admin.sessions"))
+    return redirect(url_for("admin.course_detail", course_id=course_id) if course_id else url_for("admin.courses"))
 
 
 # ─── Biometrics Status ────────────────────────────────────────
@@ -967,6 +954,13 @@ def course_detail(course_id):
         .execute()
         .data or []
     ))
+    sessions_read = _reads.submit(lambda: (
+        supabase_admin.table("sessions")
+        .select("id, start_time, end_time, planned_end, is_open, beacons(room_name)")
+        .eq("course_id", course_id)
+        .execute()
+        .data or []
+    ))
     course = (
         supabase_admin.table("courses")
         .select("*, users(full_name)")
@@ -976,7 +970,7 @@ def course_detail(course_id):
     )
     course = course.data if course else None
     if not course:
-        for read in (enrolled_read, students_read, schedules_read, beacons_read, catalog_read):
+        for read in (enrolled_read, students_read, schedules_read, beacons_read, catalog_read, sessions_read):
             read.cancel()
         flash("ไม่พบวิชานี้", "danger")
         return redirect(url_for("admin.courses"))
@@ -997,10 +991,12 @@ def course_detail(course_id):
         major = majors_by_id.get(s.get("major_id"))
         s["faculty_id"] = major["faculty_id"] if major else ""   # for the add-students dropdowns
 
+    sessions_coming, sessions_past = split_course_sessions(sessions_read.result())
     return render_template("admin/course_detail.html",
                            course=course, enrolled=enrolled, enrolled_total=enrolled_total,
                            available=available, schedules=schedules,
-                           beacons=beacons, faculties=faculties, flt=flt)
+                           beacons=beacons, faculties=faculties, flt=flt,
+                           sessions_coming=sessions_coming, sessions_past=sessions_past)
 
 
 @admin_bp.route("/courses/<course_id>/enroll", methods=["POST"])

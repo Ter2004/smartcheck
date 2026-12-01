@@ -326,10 +326,25 @@ a.sc-card:active { background: var(--sc-primary-lt); }
 .sc-banner svg { width: 20px; height: 20px; flex-shrink: 0; }
 .sc-banner small { display: block; color: var(--sc-text-2); margin-top: 2px; }
 
-.sc-profile { flex-direction: row; align-items: center; gap: 16px; }
-.sc-avatar { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0;
-    background: var(--sc-primary-lt); color: var(--sc-primary); }
-.sc-avatar svg { width: 32px; height: 32px; }
+/* Student account (student/account.html): the ID leads, like the top of a student card. */
+.acc-card { padding: 0; gap: 0; overflow: hidden; }
+.acc-id { display: flex; flex-direction: column; gap: 2px; padding: 16px 20px 14px;
+    background: var(--sc-primary-lt); border-bottom: 1px solid var(--sc-primary-lt2); }
+.acc-id-label { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--sc-primary-h); }
+.acc-id-num { font-size: 34px; line-height: 40px; font-weight: 600; letter-spacing: .04em; color: var(--sc-primary-c);
+    font-variant-numeric: tabular-nums; overflow-wrap: anywhere; user-select: all; }
+.acc-body { padding: 16px 20px 18px; }
+.acc-name { font-size: 20px; line-height: 28px; font-weight: 600; color: var(--sc-text); overflow-wrap: anywhere; }
+.acc-facts { margin-top: 12px; display: grid; gap: 10px; }
+.acc-facts > div { display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: baseline; }
+.acc-facts dt { font-size: 13px; line-height: 20px; color: var(--sc-text-3); }
+.acc-facts dd { font-size: 15px; line-height: 22px; color: var(--sc-text); overflow-wrap: anywhere; }
+.acc-facts dd.muted { color: var(--sc-text-3); }
+.acc-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 10px 16px; font-size: 16px; font-weight: 500; }
+.acc-row .sc-badge { white-space: normal; text-align: right; }
+.sc-menu > .acc-hint { border-top: 0; margin-top: -6px; padding: 0 16px 12px 48px; font-size: 13px; line-height: 18px; color: var(--sc-text-3); }
+.acc-foot { margin-top: 16px; padding: 0 4px; font-size: 13px; line-height: 20px; color: var(--sc-text-3); }
+.nowrap { white-space: nowrap; }
 
 .sc-menu { background: var(--sc-surface); border: 1px solid var(--sc-line); border-radius: var(--sc-radius); overflow: hidden; }
 .sc-menu > * + * { border-top: 1px solid var(--sc-line); }
@@ -505,6 +520,9 @@ body.ci-focus #main-content { padding-bottom: calc(24px + env(safe-area-inset-bo
 .sc-field .with-icon > svg { position: absolute; left: 14px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); color: var(--sc-text-3); pointer-events: none; }
 .sc-field .with-icon > .sc-input { padding-left: 42px; }
 .sc-field .help { font-size: 13px; color: var(--sc-text-3); }
+.pw-help:empty { display: none; }
+.pw-help[data-tone="ok"] { color: var(--sc-ok); }
+.pw-help[data-tone="err"] { color: var(--sc-err); }
 .sc-check { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border: 1px solid var(--sc-line); border-radius: 10px;
     cursor: pointer; font-size: 14px; line-height: 20px; color: var(--sc-text-2); transition: border-color .15s, background .15s; }
 .sc-check:has(input:checked) { border-color: var(--sc-primary); background: var(--sc-primary-lt); color: var(--sc-text); }

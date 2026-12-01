@@ -103,6 +103,10 @@ class Config:
     LINE_CHANNEL_SECRET = os.getenv("LINE_CHANNEL_SECRET", "")
     LINE_CHANNEL_ACCESS_TOKEN = os.getenv("LINE_CHANNEL_ACCESS_TOKEN", "")
     PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "")   # fixed https URL students open from LINE
+    # TESTING ONLY (2026-12-02): new accounts and admin resets get this password, so
+    # testers can log in at once. Student IDs are easy to guess, so anyone could take
+    # an unused account: set it empty for real use and a random password is made.
+    INITIAL_PASSWORD = os.getenv("INITIAL_PASSWORD", "123456")
     # Load and run the face models once while the app starts (1) or on first use (0).
     FACE_ENGINE_WARMUP = os.getenv("FACE_ENGINE_WARMUP", "1") == "1"
 

@@ -264,8 +264,83 @@
 {% endif %}
 {% endwith %}
 
+<!-- ─── Confirm / notice popup (scConfirm, scAlert, form[data-confirm]) ─── -->
+<dialog id="sc-confirm" class="sc-confirm" aria-labelledby="sc-confirm-title" aria-describedby="sc-confirm-body">
+    <div class="sc-confirm-main">
+        <span class="sc-confirm-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></span>
+        <div>
+            <h2 id="sc-confirm-title" class="sc-confirm-title"></h2>
+            <p id="sc-confirm-body" class="sc-confirm-body"></p>
+        </div>
+    </div>
+    <div class="sc-confirm-actions">
+        <button type="button" class="sc-btn-sm" data-sc-cancel>ยกเลิก</button>
+        <button type="button" class="sc-btn-sm primary" data-sc-ok>ยืนยัน</button>
+    </div>
+</dialog>
+
 <!-- ─── Core JS ────────────────────────────────────────────────── -->
 <script>
+// scConfirm({title, body, ok, tone: 'danger', alert}) -> Promise<boolean>.
+// A delete opens with focus on Cancel, so Enter never deletes by accident.
+(function () {
+    const ICONS = {
+        danger: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+        info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+    };
+    window.scConfirm = function (o) {
+        const d = document.getElementById('sc-confirm');
+        const text = [o.title, o.body].filter(Boolean).join('\n\n');
+        if (!d || typeof d.showModal !== 'function') return Promise.resolve(o.alert ? (alert(text), true) : confirm(text));
+        const danger = o.tone === 'danger';
+        const ok = d.querySelector('[data-sc-ok]'), cancel = d.querySelector('[data-sc-cancel]');
+        const body = d.querySelector('.sc-confirm-body');
+        d.dataset.tone = danger ? 'danger' : '';
+        d.querySelector('svg').innerHTML = danger ? ICONS.danger : ICONS.info;
+        d.querySelector('.sc-confirm-title').textContent = o.title || '';
+        body.textContent = o.body || '';
+        body.hidden = !o.body;
+        ok.textContent = o.ok || (o.alert ? 'ตกลง' : 'ยืนยัน');
+        ok.className = 'sc-btn-sm ' + (danger ? 'danger' : 'primary');
+        cancel.style.display = o.alert ? 'none' : '';   // .sc-btn-sm's display beats [hidden]
+        // Settle on the click itself: the dialog's close event fires a task later, too late
+        // to tell this call's answer from the next one's.
+        return new Promise(resolve => {
+            let settled = false;
+            const finish = yes => {
+                if (settled) return;
+                settled = true;
+                ok.onclick = cancel.onclick = d.onclick = d.oncancel = null;
+                if (d.open) d.close();
+                resolve(yes);
+            };
+            ok.onclick = () => finish(true);
+            cancel.onclick = () => finish(false);
+            d.onclick = e => { if (e.target === d) finish(false); };   // backdrop
+            d.oncancel = () => finish(false);                           // Esc
+            d.showModal();
+            (danger && !o.alert ? cancel : ok).focus();
+        });
+    };
+    window.scAlert = (title, body) => scConfirm({ title, body, alert: true });
+
+    // <form data-confirm="title" data-confirm-body data-confirm-ok data-confirm-tone="danger">
+    // Capture phase, so the page-progress listener only sees the confirmed resubmit.
+    document.addEventListener('submit', e => {
+        const f = e.target;
+        if (!(f instanceof HTMLFormElement) || !f.dataset.confirm || f.dataset.confirmed) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        scConfirm({ title: f.dataset.confirm, body: f.dataset.confirmBody, ok: f.dataset.confirmOk, tone: f.dataset.confirmTone })
+            .then(yes => {
+                if (!yes) return;
+                f.dataset.confirmed = '1';
+                f.requestSubmit ? f.requestSubmit() : f.submit();
+                delete f.dataset.confirmed;
+            });
+    }, true);
+})();
+
 function toggleSidebar() {
     const sidebar = document.getElementById('sidebar');
     const overlay = document.getElementById('sidebar-overlay');

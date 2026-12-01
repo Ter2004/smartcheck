@@ -51,7 +51,7 @@
                             <span class="whitespace-nowrap text-xs font-medium bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full">ยังไม่ตั้ง</span>
                             {% endif %}
                             <form method="POST" action="{{ url_for('admin.beacon_ble_secret', beacon_id=b.id) }}"
-                                  onsubmit="return confirm('บอร์ดของห้องนี้จะใช้เช็คชื่อไม่ได้จนกว่าจะแฟลช firmware ใหม่ ยืนยัน?')">
+                                  data-confirm="สร้างรหัสลับใหม่ให้ห้อง {{ b.room_name }}?" data-confirm-body="บอร์ดของห้องนี้จะใช้เช็คชื่อไม่ได้จนกว่าจะแฟลช firmware ใหม่" data-confirm-ok="สร้างใหม่" data-confirm-tone="danger">
                                 <button type="submit"
                                         class="sc-act">
                                     {{ 'สร้างใหม่' if b.has_ble_secret else 'สร้าง secret' }}
@@ -75,7 +75,7 @@
                                 แก้ไข
                             </button>
                             <form method="POST" action="{{ url_for('admin.beacon_delete', beacon_id=b.id) }}"
-                                  data-room="{{ b.room_name }}" onsubmit="return confirm('ยืนยันการลบ Beacon ห้อง ' + this.dataset.room + '?')">
+                                  data-confirm="ลบ Beacon ห้อง {{ b.room_name }}?" data-confirm-ok="ลบ" data-confirm-tone="danger">
                                 <button type="submit"
                                         class="sc-act danger">
                                     ลบ

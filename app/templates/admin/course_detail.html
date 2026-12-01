@@ -56,7 +56,7 @@
                 <td class="px-4 py-3 text-sm text-slate-600">{{ s.beacons.room_name if s.beacons else '—' }}</td>
                 <td class="px-4 py-3 text-right">
                     <form method="POST" action="{{ url_for('admin.schedule_delete', course_id=course.id, schedule_id=s.id) }}"
-                          onsubmit="return confirm('ลบตารางนี้?')">
+                          data-confirm="ลบตารางเรียนนี้?" data-confirm-ok="ลบ" data-confirm-tone="danger">
                         <button type="submit"
                                 class="sc-act danger">
                             ลบ
@@ -109,7 +109,7 @@
                 </td>
                 <td class="px-4 py-3.5 text-right">
                     <form method="POST" action="{{ url_for('admin.course_unenroll', course_id=course.id, student_id=e.student_id) }}"
-                          data-name="{{ e.users.full_name }}" onsubmit="return confirm('ลบ ' + this.dataset.name + ' ออกจากวิชานี้?')">
+                          data-confirm="ลบ {{ e.users.full_name }} ออกจากวิชานี้?" data-confirm-ok="ลบออก" data-confirm-tone="danger">
                         <button type="submit"
                                 class="sc-act danger">
                             ลบออก

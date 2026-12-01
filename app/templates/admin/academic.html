@@ -30,7 +30,7 @@
                         </form>
                         {% if not f.majors %}
                         <form method="POST" action="{{ url_for('admin.faculty_delete', faculty_id=f.id) }}"
-                              data-name="{{ f.code }}" onsubmit="return confirm('ลบคณะ ' + this.dataset.name + '?')">
+                              data-confirm="ลบคณะ {{ f.code }}?" data-confirm-ok="ลบคณะ" data-confirm-tone="danger">
                             <button type="submit" class="sc-act danger">ลบคณะ</button>
                         </form>
                         {% endif %}
@@ -54,8 +54,8 @@
                                         <button type="submit" class="{{ btn_cls }}">บันทึก</button>
                                     </form>
                                     <form method="POST" action="{{ url_for('admin.major_delete', major_id=m.id) }}"
-                                          data-name="{{ m.code }}" data-count="{{ counts.get(m.id, 0) }}"
-                                          onsubmit="return confirm('ลบสาขา ' + this.dataset.name + '?' + (this.dataset.count !== '0' ? '\nนักศึกษา ' + this.dataset.count + ' คนจะกลับเป็น ยังไม่ได้ระบุสาขา' : ''))">
+                                          data-confirm="ลบสาขา {{ m.code }}?" data-confirm-ok="ลบสาขา" data-confirm-tone="danger"
+                                          {% if counts.get(m.id, 0) %}data-confirm-body="นักศึกษา {{ counts.get(m.id, 0) }} คนในสาขานี้จะกลับเป็น “ยังไม่ได้ระบุสาขา”"{% endif %}>
                                         <button type="submit" class="sc-act danger">ลบ</button>
                                     </form>
                                 </div>

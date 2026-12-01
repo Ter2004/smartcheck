@@ -132,16 +132,17 @@ function openFaceModal(src) {
 }
 async function withdrawBiometrics(btn) {
     const name = btn.dataset.name || 'นักศึกษาคนนี้';
-    if (!confirm(`ถอนความยินยอมและลบข้อมูลใบหน้าทั้งหมดของ ${name}?\nนักศึกษาต้องยินยอมและลงทะเบียนใหม่จึงจะเช็คชื่อได้`)) return;
+    if (!(await scConfirm({ title: `ถอนความยินยอมและลบข้อมูลใบหน้าของ ${name}?`,
+        body: 'ข้อมูลใบหน้าทั้งหมดจะถูกลบ นักศึกษาต้องยินยอมและลงทะเบียนใหม่จึงจะเช็คชื่อได้', ok: 'ถอนและลบ', tone: 'danger' }))) return;
     btn.disabled = true;
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
     try {
         const res = await fetch(`{{ url_for('admin.api_withdraw_biometrics', student_id='__ID__') }}`.replace('__ID__', btn.dataset.student), {
             method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: '{}'});
         const json = await res.json().catch(() => ({}));
-        alert(json.message || (res.ok ? 'เรียบร้อย' : 'ไม่สำเร็จ'));
+        await scAlert(json.message || (res.ok ? 'เรียบร้อย' : 'ไม่สำเร็จ'));
         if (res.ok) location.reload(); else btn.disabled = false;
-    } catch (_) { alert('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); btn.disabled = false; }
+    } catch (_) { await scAlert('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); btn.disabled = false; }
 }
 function closeFaceModal() {
     const modal = document.getElementById('faceModal');

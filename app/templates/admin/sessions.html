@@ -141,7 +141,7 @@
                         </td>
                         <td class="px-4 py-3 text-right">
                             <form method="POST" action="{{ url_for('admin.session_delete', session_id=s.id) }}"
-                                  onsubmit="return confirm('ลบคาบนี้?')">
+                                  data-confirm="ลบคาบนี้?" data-confirm-ok="ลบ" data-confirm-tone="danger">
                                 <button type="submit"
                                         class="sc-act danger">
                                     ลบ

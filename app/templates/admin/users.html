@@ -150,7 +150,7 @@
                     <div class="mt-2 flex flex-wrap items-center gap-2">
                         {% if u.is_active %}
                         <form method="POST" action="{{ url_for('admin.user_set_active', user_id=u.id) }}"
-                              data-confirm="ปลด {{ u.full_name }} ออกจากระบบ? จะเข้าสู่ระบบไม่ได้ แต่ประวัติทั้งหมดยังอยู่ และคืนสถานะได้ภายหลัง">
+                              data-confirm="ปลด {{ u.full_name }} ออก?" data-confirm-body="จะเข้าสู่ระบบไม่ได้ แต่ประวัติทั้งหมดยังอยู่ และคืนสถานะได้ภายหลัง" data-confirm-ok="ปลดออก">
                             <input type="hidden" name="next" value="{{ request.full_path }}">
                             <input type="hidden" name="active" value="0">
                             <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
@@ -166,7 +166,7 @@
                         {% endif %}
                         {% if u.role == 'student' %}
                         <form method="POST" action="{{ url_for('admin.user_delete', user_id=u.id) }}"
-                              data-confirm="ลบ {{ u.full_name }} ถาวร? จะลบประวัติการเข้าเรียน การลงทะเบียนวิชา ข้อมูลใบหน้า และความยินยอมทั้งหมด กู้คืนไม่ได้ — ถ้าแค่ต้องการให้เข้าระบบไม่ได้ ให้ใช้ ปลดออก แทน">
+                              data-confirm="ลบ {{ u.full_name }} ถาวร?" data-confirm-body="ประวัติการเข้าเรียน การลงทะเบียนวิชา ข้อมูลใบหน้า และความยินยอมทั้งหมดจะถูกลบ และกู้คืนไม่ได้&#10;ถ้าแค่ไม่ให้เข้าระบบ ใช้ “ปลดออก” แทน" data-confirm-ok="ลบถาวร" data-confirm-tone="danger">
                             <input type="hidden" name="next" value="{{ request.full_path }}">
                             <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
                             <button type="submit" class="sc-act danger">ลบถาวร</button>
@@ -198,17 +198,17 @@
 {% block scripts %}
 <script>
 async function unlinkLine(btn) {
-    if (!confirm(`ยกเลิกการเชื่อม LINE ของ ${btn.dataset.name}?
-นักศึกษาต้องเชื่อมบัญชี LINE ใหม่จึงจะได้รับปุ่มเช็คชื่อจาก LINE`)) return;
+    if (!(await scConfirm({ title: `ยกเลิกการเชื่อม LINE ของ ${btn.dataset.name}?`,
+        body: 'นักศึกษาต้องเชื่อมบัญชี LINE ใหม่จึงจะได้รับปุ่มเช็คชื่อจาก LINE', ok: 'ยกเลิกการเชื่อม', tone: 'danger' }))) return;
     btn.disabled = true;
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
     try {
         const res = await fetch(`{{ url_for('admin.api_line_unlink', user_id='__ID__') }}`.replace('__ID__', btn.dataset.user), {
             method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: '{}'});
         const json = await res.json().catch(() => ({}));
-        alert(json.message || (res.ok ? 'เรียบร้อย' : 'ไม่สำเร็จ'));
+        await scAlert(json.message || (res.ok ? 'เรียบร้อย' : 'ไม่สำเร็จ'));
         if (res.ok) location.reload(); else btn.disabled = false;
-    } catch (_) { alert('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); btn.disabled = false; }
+    } catch (_) { await scAlert('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); btn.disabled = false; }
 }
 function filterUsers(q) {
     const rows = document.querySelectorAll('#userTableBody tr[data-search]');
@@ -222,9 +222,5 @@ function filterUsers(q) {
     document.getElementById('userCount').textContent = visible + ' คน';
 }
 
-// Retire and permanent-delete forms confirm first; the message (with the name) is
-// in data-confirm, never inlined into an onsubmit handler.
-document.querySelectorAll('form[data-confirm]').forEach(f =>
-    f.addEventListener('submit', e => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
 </script>
 {% endblock %}

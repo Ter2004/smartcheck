@@ -211,6 +211,16 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(sibling.call_args.args[2], "6601B")
         self.assertEqual(broadcast_beacon.fresh.call_args.args[1:], ("b2", 77))   # board B's own clock
 
+    def test_the_log_says_which_board_was_heard(self):
+        key_b = "ab" * 32
+        code_b = broadcast_beacon.payload(key_b, "6601B", 77).hex()
+        with patch("app.services.room_boards.sibling", return_value={"id": "b2", "ble_secret": key_b}),                 self.assertLogs("smartcheck.checkin", level="INFO") as logs:
+            self.prove(room="6601B", broadcast_payload=code_b)
+        self.assertTrue(any('step=broadcast result=pass details={"board":"6601B"}' in line for line in logs.output))
+        with self.assertLogs("smartcheck.checkin", level="INFO") as logs:
+            self.prove(room="bad code with spaces", broadcast_payload=FIRMWARE_VECTOR)
+        self.assertFalse(any("bad code" in line for line in logs.output), "a phone-sent value is not echoed")
+
     def test_a_board_of_the_same_room_cannot_sign_for_another(self):
         code = broadcast_beacon.payload(KEY, "6601B", 77).hex()   # signed with board A's key
         with patch("app.services.room_boards.sibling", return_value={"id": "b2", "ble_secret": "ab" * 32}):

@@ -729,13 +729,17 @@ def _verify_broadcast(sess, data):
     if not secret:
         return _ble_unconfigured()
     counter = broadcast_beacon.verify(secret, data.get("room_code"), data.get("broadcast_payload"))
+    # Which board of the room the phone heard (6601A / 6601B), for the log (2026-12-01).
+    # The code comes from the phone, so only a plain board code is written.
+    code = data.get("room_code")
+    board = code if isinstance(code, str) and re.fullmatch(r"[!-~]{1,8}", code) else "[invalid]"
     if counter is None:
         reason = "broadcast_invalid"
     elif not broadcast_beacon.fresh(supabase_admin, board_id, counter):
         reason = "broadcast_stale"
     else:
-        event("broadcast", "pass")
+        event("broadcast", "pass", board=board)
         return None
-    reject(reason)
+    reject(reason, board=board)
     return jsonify(ok=False, error_code="room_code_invalid", retry_room_code=True,
                    error="รหัสจากอุปกรณ์ในห้องไม่ถูกต้องหรือหมดอายุ กรุณาสแกนใหม่ในห้องเรียน"), 400

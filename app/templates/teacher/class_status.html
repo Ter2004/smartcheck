@@ -47,8 +47,7 @@
     <li><i class="cs-dot late"></i>สาย</li>
     <li><i class="cs-dot absent"></i>ขาด</li>
     <li><i class="cs-dot excused"></i>ลา</li>
-    <li><i class="cs-dot future"></i>ยังไม่ถึง</li>
-    <li><span class="cs-nomark">·</span>ไม่มีเรียน</li>
+    <li class="cs-legend-note">ช่องว่าง = ยังไม่ถึง หรือไม่มีเรียน (วันที่สีจาง)</li>
 </ul>
 
 <div class="sc-table cs-table">
@@ -76,13 +75,12 @@
                     <span class="cs-id">{{ s.student_id }}</span> {{ s.name }}
                     {% if not s.active %}<span class="cs-retired">ปลดออก</span>{% endif %}
                 </th>
-                <td class="cs-num cs-pct">
-                    {% if s.pct is none %}—{% else %}{{ s.pct }}%{% if s.at_risk %} <span class="cs-warn" title="แม้เข้าครบทุกคาบที่เหลือก็ไม่ถึง {{ min_pct }}%">!</span>{% endif %}{% endif %}
+                <td class="cs-num cs-pct"{% if s.at_risk %} title="แม้เข้าครบทุกคาบที่เหลือก็ไม่ถึง {{ min_pct }}%"{% endif %}>
+                    {% if s.pct is none %}—{% else %}{{ s.pct }}%{% if s.at_risk %}<span class="sr-only"> เสี่ยงไม่ถึง {{ min_pct }}%</span>{% endif %}{% endif %}
                 </td>
-                <td class="cs-num">{{ s.present }}</td>
-                <td class="cs-num">{{ s.late }}</td>
-                <td class="cs-num">{{ s.absent }}</td>
-                <td class="cs-num cs-last">{{ s.excused }}</td>
+                {% for n in (s.present, s.late, s.absent, s.excused) %}
+                <td class="cs-num{{ ' cs-last' if loop.last }}{{ ' cs-zero' if not n }}">{{ n }}</td>
+                {% endfor %}
                 {% for col in dates %}
                 {% set code = s.codes[loop.index0] %}
                 {% set d = col.date.day ~ '/' ~ col.date.month %}
@@ -90,9 +88,9 @@
                     {% if col.kind == 'held' %}
                     <i class="cs-dot {{ code or 'none' }}" title="{{ d }}: {{ LABEL[code] }}" role="img" aria-label="{{ d }} {{ LABEL[code] }}"></i>
                     {% elif col.kind == 'noclass' %}
-                    <span class="cs-nomark" title="{{ d }}: ไม่มีเรียน" role="img" aria-label="{{ d }} ไม่มีเรียน">·</span>
+                    <span class="sr-only">{{ d }} ไม่มีเรียน</span>
                     {% else %}
-                    <i class="cs-dot future" title="{{ d }}: ยังไม่ถึง" role="img" aria-label="{{ d }} ยังไม่ถึง"></i>
+                    <span class="sr-only">{{ d }} ยังไม่ถึง</span>
                     {% endif %}
                 </td>
                 {% endfor %}
@@ -121,6 +119,7 @@
 .cs-summary .is-risk b, .cs-summary .is-risk span { color:var(--sc-err); }
 .cs-legend { display:flex; flex-wrap:wrap; gap:6px 16px; margin-bottom:10px; font-size:13px; color:var(--sc-text-2); }
 .cs-legend li { display:flex; align-items:center; gap:6px; }
+.cs-legend .cs-legend-note { color:var(--sc-text-3); }
 
 .cs-dot { display:inline-block; width:12px; height:12px; border-radius:50%; vertical-align:middle; }
 .cs-dot.present { background:var(--sc-ok); }
@@ -128,16 +127,15 @@
 .cs-dot.absent  { background:var(--sc-err); }
 .cs-dot.excused { background:var(--sc-primary); }
 .cs-dot.none    { background:transparent; box-shadow: inset 0 0 0 1.5px var(--sc-line-strong); }
-/* Dates with nothing to show are played down so the real results stand out. */
-.cs-dot.future  { width:5px; height:5px; background:var(--sc-line-strong); }
-.cs-nomark      { color:var(--sc-text-3); opacity:.45; font-weight:700; line-height:1; }
 
 .cs-table th, .cs-table td { padding:8px 6px; white-space:nowrap; }
-.cs-table .cs-name { position:sticky; left:0; z-index:1; background:var(--sc-surface); text-align:left;
+.cs-table .cs-name, .cs-table tbody th.cs-name { position:sticky; left:0; z-index:1; background:var(--sc-surface); text-align:left;
     padding-left:16px; padding-right:12px; font-weight:500; font-size:14px; color:var(--sc-text);
     box-shadow: 1px 0 0 var(--sc-line); }
 .cs-table thead .cs-name { background:var(--sc-bg); font-size:12px; font-weight:600; color:var(--sc-text-3); }
-.cs-table tbody tr:hover .cs-name { background:var(--sc-bg); }
+/* Row headers are <th>: beat the global "main th" grey (!important) so the sticky name column reads as part of the row. */
+.cs-table tbody th.cs-name { background:var(--sc-surface) !important; }
+.cs-table tbody tr:hover th.cs-name { background:var(--sc-bg) !important; }
 .cs-id { font-variant-numeric:tabular-nums; color:var(--sc-text-3); font-size:12px; margin-right:4px; }
 .cs-retired { display:inline-block; margin-left:6px; font-size:11px; font-weight:500; padding:1px 7px; border-radius:999px;
     color:var(--sc-text-3); background:var(--sc-bg); border:1px solid var(--sc-line); }
@@ -148,16 +146,17 @@
 .cs-date a:hover { background:var(--sc-primary-lt); }
 .cs-date a:focus-visible { outline:2px solid var(--sc-primary); outline-offset:-2px; }
 @media (pointer: coarse) { .cs-date a { min-height:44px; margin:-12px -4px; } }
-/* Future and no-class date headers: lighter and narrower than held ones. */
-.cs-h-future, .cs-h-noclass { color:var(--sc-text-3); font-weight:400; opacity:.55; min-width:30px; }
+/* Dates with nothing to show: the header says why, the cells stay empty. No class reads
+   fainter than a class still to come. */
+.cs-h-future { color:var(--sc-text-3); font-weight:400; min-width:34px; }
+.cs-h-noclass { color:var(--sc-text-3); font-weight:400; opacity:.45; min-width:34px; }
 .cs-cell { text-align:center; }
 .is-today { background:var(--sc-primary-lt); }
-.cs-num { text-align:right !important; font-variant-numeric:tabular-nums; padding-right:12px !important; }
+.cs-num { text-align:right !important; font-variant-numeric:tabular-nums; padding-right:12px !important; color:var(--sc-text); font-weight:500; }
+.cs-num.cs-zero { color:var(--sc-text-3); font-weight:400; }
 .cs-table .cs-last { box-shadow: inset -1px 0 0 var(--sc-line); padding-right:14px !important; }
-.cs-pct { font-weight:600; min-width:64px; }
-.is-risk .cs-pct { color:var(--sc-err); }
-.cs-warn { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; border-radius:50%;
-    background:var(--sc-err); color:#fff; font-size:11px; font-weight:700; margin-left:2px; }
+.cs-pct { font-weight:600; min-width:64px; color:var(--sc-text) !important; }
+.is-risk .cs-pct { color:var(--sc-err) !important; }
 .cs-note { margin-top:10px; font-size:12px; color:var(--sc-text-3); }
 @media (max-width: 639px) {
     .cs-summary { gap:8px; }

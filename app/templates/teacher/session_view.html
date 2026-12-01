@@ -4,6 +4,7 @@
 {% block content %}
 
 {% set is_open = sess.is_open %}
+{% set ahead = sess.ahead %}{# not started yet: the teacher may mark it ahead #}
 {% set room = sess.beacons.room_name | replace('ห้อง ', '') if sess.beacons else '—' %}
 
 <div class="sc-topbar" style="margin-bottom:8px">
@@ -18,8 +19,8 @@
 <section id="liveHero" data-open="{{ '1' if is_open else '0' }}" data-live-url="{{ url_for('teacher.session_live', session_id=sess.id) }}" class="mb-6">
     <div class="sc-top mb-3">
         <span class="sc-badge{{ ' open live' if is_open }}" id="liveBand" data-state="{{ 'boarding' if is_open else '' }}">
-            <span id="liveBandLabel">{{ 'เปิดเช็คชื่ออยู่' if is_open else 'ปิดแล้ว' }}</span></span>
-        <span class="sc-note" id="liveBandMeta">{% if is_open and sess.on_time_until %}ทันเวลาถึง {{ sess.on_time_until | thai_time('%H:%M') }}{% elif not is_open %}ผลสุดท้าย{% endif %}</span>
+            <span id="liveBandLabel">{{ 'เปิดเช็คชื่ออยู่' if is_open else ('ยังไม่ถึงวันเรียน' if ahead else 'ปิดแล้ว') }}</span></span>
+        <span class="sc-note" id="liveBandMeta">{% if is_open and sess.on_time_until %}ทันเวลาถึง {{ sess.on_time_until | thai_time('%H:%M') }}{% elif ahead %}บันทึกล่วงหน้าได้{% elif not is_open %}ผลสุดท้าย{% endif %}</span>
     </div>
     <!-- Tap a count to list only those students (tap again for everyone). -->
     <div class="sc-stats" role="group" aria-label="สรุปและกรองรายชื่อตามสถานะ">
@@ -34,7 +35,7 @@
         <button type="button" class="sc-stat live-filter" data-filter="excused" aria-pressed="false">
             <span class="sc-badge excused">ลา</span><b id="liveExcused">{{ counts.excused }}</b></button>
         <button type="button" class="sc-stat live-filter" data-filter="rest" aria-pressed="false">
-            <span class="sc-badge{{ ' err' if not is_open }}" id="liveRestBadge"><span id="liveRestLabel">{{ 'ยังไม่เช็ค' if is_open else 'ขาด' }}</span></span><b id="liveRest">{{ counts.rest }}</b></button>
+            <span class="sc-badge{{ ' err' if not is_open and not ahead }}" id="liveRestBadge"><span id="liveRestLabel">{{ 'ยังไม่เช็ค' if is_open else ('ยังไม่บันทึก' if ahead else 'ขาด') }}</span></span><b id="liveRest">{{ counts.rest }}</b></button>
     </div>
     <div class="flex flex-wrap items-center justify-between gap-3 mt-3">
         <p class="sc-note" id="liveUpdated">{% if is_open %}อัปเดตเองทุก 10 วินาที{% endif %}</p>
@@ -52,7 +53,7 @@
                 <button type="submit" class="sc-act danger">ปิดคาบ</button>
             </form>
             {% endif %}
-            {% if not is_open %}
+            {% if not is_open and not ahead %}
             <a data-no-progress href="{{ url_for('teacher.export_course', course_id=sess.course_id) }}" class="sc-btn-sm">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg>
                 ส่งออก Excel ทั้งเทอม
@@ -61,6 +62,28 @@
         </div>
     </div>
 </section>
+
+{% set unmarked = all_students | rejectattr("student_id", "in", att_map) | list | length %}
+{% if ahead and unmarked %}
+<!-- Away on duty: mark the whole class before the day. -->
+<form method="post" action="{{ url_for('teacher.mark_all_present', session_id=sess.id) }}" class="ahead-card mb-6"
+      data-confirm="บันทึกนักศึกษา {{ unmarked }} คนว่ามาเรียน?"
+      data-confirm-body="ใช้เมื่ออาจารย์ไปราชการหรือไม่มีการเรียนการสอนในวันนั้น&#10;บันทึกครบทุกคนแล้ว วันนั้นคาบนี้จะไม่เปิดเองและไม่ส่งแจ้งเตือนนักศึกษา&#10;แก้ทีละคนได้ภายหลัง"
+      data-confirm-ok="บันทึกทุกคน">
+    <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
+    <div class="ahead-text">
+        <p class="sc-title">ไปราชการวันนั้น?</p>
+        <p class="sc-note">บันทึกให้นักศึกษาที่ยังไม่มีสถานะ {{ unmarked }} คนว่ามาเรียนได้เลย</p>
+    </div>
+    <div class="ahead-act">
+        <label for="aheadReason" class="sr-only">เหตุผล</label>
+        <input id="aheadReason" name="reason" type="text" maxlength="200" class="sc-input" placeholder="เหตุผล เช่น อาจารย์ไปราชการ">
+        <button type="submit" class="btn-board">บันทึกทุกคนว่ามาเรียน</button>
+    </div>
+</form>
+{% elif ahead %}
+<p class="ahead-done mb-6">บันทึกครบทุกคนแล้ว — วันนั้นคาบนี้จะไม่เปิดเองและไม่ส่งแจ้งเตือน</p>
+{% endif %}
 
 <!-- Attendance table -->
 <div class="sc-table">
@@ -131,6 +154,7 @@
                             {% elif a.status == 'excused' %}<span class="sc-badge excused">ลา</span>
                             {% else %}<span class="sc-badge">{{ a.status }}</span>{% endif %}
                         {% elif is_open %}<span class="sc-badge">ยังไม่เช็ค</span>
+                        {% elif ahead %}<span class="sc-badge">ยังไม่บันทึก</span>
                         {% else %}<span class="sc-badge err">ขาด</span>{% endif %}
                     </td>
                     <td class="c-time"><span class="mono">{{ a.check_in_at | thai_time('%H:%M') if a and a.check_in_at else '—' }}</span></td>

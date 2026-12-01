@@ -68,52 +68,45 @@
     {% endif %}
 </div>
 
-<!-- ─── Upcoming sessions ─────────────────────────────────────── -->
-{% set has_upcoming = namespace(value=false) %}
-{% for s in recent_sessions %}{% if s.thai_date > today %}{% set has_upcoming.value = true %}{% endif %}{% endfor %}
-
-{% if has_upcoming.value %}
-<div class="mb-6">
-    <h2 class="text-base font-semibold text-slate-900 mb-3">กำหนดการ</h2>
-    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <table class="w-full">
-            <thead>
-                <tr class="bg-slate-50 border-b border-slate-200">
-                    <th class="text-left text-xs font-medium text-slate-500 px-5 py-3">วันที่</th>
-                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3">วิชา</th>
-                    <th class="text-left text-xs font-medium text-slate-500 px-4 py-3 hidden md:table-cell">ห้อง</th>
-                    <th class="px-4 py-3"></th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100">
-            {% for s in recent_sessions %}
-            {% if s.thai_date > today %}
-            <tr class="hover:bg-slate-50 transition-colors">
-                <td class="px-5 py-3.5">
-                    <span class="text-xs text-slate-600">{{ s.start_time | thai_date(with_time=true) }}</span>
-                </td>
-                <td class="px-4 py-3.5">
-                    <span class="text-sm font-medium text-slate-800">{{ s.courses.code }}</span>
-                    <span class="text-xs text-slate-400 ml-1.5">{{ s.courses.name }}</span>
-                </td>
-                <td class="px-4 py-3.5 hidden md:table-cell">
-                    <span class="text-xs text-slate-500">{{ s.beacons.room_name if s.beacons else '—' }}</span>
-                </td>
-                <td class="px-4 py-3.5 text-right">
-                    <a href="{{ url_for('teacher.session_view', session_id=s.id) }}"
-                       class="inline-flex items-center min-h-[44px] min-w-[44px] text-sm font-medium text-indigo-600 hover:text-indigo-700 transition-colors">
-                        รายละเอียด →
-                    </a>
-                </td>
-            </tr>
-            {% endif %}
-            {% endfor %}
-            </tbody>
-        </table>
+<!-- ─── Classes still to come this term (mark ahead when away on duty) ─── -->
+{% macro up_row(r) %}
+<li class="up-row">
+    <div class="up-when"><b>{{ r.label }}</b><span>{{ r.start }}–{{ r.end }}</span></div>
+    <div class="up-what"><b>{{ r.course.code }}</b> <span>{{ r.course.name }}{% if r.room %} · <span class="nowrap">{{ r.room }}</span>{% endif %}</span></div>
+    <div class="up-act">
+        {% if r.session_id and r.enrolled and r.marked >= r.enrolled %}
+        <a href="{{ url_for('teacher.session_view', session_id=r.session_id) }}" class="sc-badge ok" title="ดูรายชื่อ">บันทึกทุกคนแล้ว</a>
+        {% elif r.session_id and r.marked %}
+        <a href="{{ url_for('teacher.session_view', session_id=r.session_id) }}" class="sc-badge late" title="ดูรายชื่อ">บันทึกแล้ว {{ r.marked }}/{{ r.enrolled }}</a>
+        {% else %}
+        <form method="post" action="{{ url_for('teacher.class_ahead', course_id=r.course.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
+            <input type="hidden" name="schedule_id" value="{{ r.schedule.id }}">
+            <input type="hidden" name="date" value="{{ r.date.isoformat() }}">
+            <button type="submit" class="sc-act">เช็คชื่อล่วงหน้า</button>
+        </form>
+        {% endif %}
     </div>
-</div>
+</li>
+{% endmacro %}
+{% if upcoming %}
+<section class="mb-6" aria-labelledby="upTitle">
+    <div class="up-head">
+        <h2 id="upTitle" class="text-base font-semibold text-slate-900">คาบถัดไป</h2>
+        <span class="sc-note">ทั้งเทอมที่เหลือ {{ upcoming | length }} คาบ · อาจารย์ไปราชการ เช็คชื่อให้ล่วงหน้าได้</span>
+    </div>
+    <div class="up-list">
+        <ol>{% for r in upcoming[:6] %}{{ up_row(r) }}{% endfor %}</ol>
+        {% if upcoming | length > 6 %}
+        <details class="up-more">
+            <summary>ดูอีก {{ upcoming | length - 6 }} คาบ
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+            <ol>{% for r in upcoming[6:] %}{{ up_row(r) }}{% endfor %}</ol>
+        </details>
+        {% endif %}
+    </div>
+</section>
 {% endif %}
-
 <!-- ─── Past sessions ─────────────────────────────────────────── -->
 {% set has_past = namespace(value=false) %}
 {% for s in recent_sessions %}{% if s.thai_date < today %}{% set has_past.value = true %}{% endif %}{% endfor %}

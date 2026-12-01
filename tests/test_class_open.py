@@ -108,11 +108,13 @@ class SchedulerTickTests(unittest.TestCase):
 
         def table(name):
             q = Mock()
-            for method in ["select", "eq", "limit", "insert", "update", "is_"]:
+            for method in ["select", "eq", "limit", "insert", "update", "is_", "order", "range"]:
                 getattr(q, method).return_value = q
             data = {"schedules": [dict(course_id="c", day_of_week=1, start_time="08:00:00", end_time="11:00:00",
                                        courses=dict(id="c", code="T1", name="T", is_active=True))],
-                    "beacons": [dict(id="b")]}.get(name, existing)
+                    "beacons": [dict(id="b")],
+                    # nobody marked ahead (class_plan.everyone_marked)
+                    "course_enrollments": [], "attendance": []}.get(name, existing)
             q.execute.return_value = SimpleNamespace(data=data)
             self.queries.append((name, q))
             return q

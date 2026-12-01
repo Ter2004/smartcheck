@@ -6,7 +6,7 @@ from flask import (Blueprint, render_template, request, redirect,
 from app.routes.auth import login_required, role_required
 from app import supabase_admin
 from app import limiter as _limiter
-from app.services import attendance_export, class_open, class_push
+from app.services import attendance_export, class_open, class_plan, class_push
 from app.services.security_service import log_audit_event, csrf_protect, csrf_protect_form
 from concurrent.futures import ThreadPoolExecutor
 from app.services.request_performance import ContextPool
@@ -246,6 +246,15 @@ def dashboard():
         s["can_open"] = class_open.teacher_mode(config) and class_open.open_refusal(s, now, config) is None
         s["opens_from"] = _iso(class_open.opens_from(s, config)) if s.get("start_time") else None
 
+    # Every class still to come this term, so a teacher away on duty can mark it ahead.
+    try:
+        terms = (supabase_admin.table("terms").select("name, start_date, weeks")
+                 .order("start_date", desc=True).limit(1).execute().data or [])
+        upcoming = class_plan.upcoming(supabase_admin, courses, terms[0] if terms else None, _today_th)
+    except Exception as e:
+        logging.getLogger("smartcheck.teacher").warning("[DASHBOARD] upcoming read failed: %s", type(e).__name__)
+        upcoming = None
+
     return render_template(
         "teacher/dashboard.html",
         open_mode_teacher=class_open.teacher_mode(config),
@@ -256,6 +265,7 @@ def dashboard():
         beacons=beacons,
         today_str=_today_th.isoformat(),   # Bangkok date, same as today_sessions
         today_sessions=today_sessions,
+        upcoming=upcoming,
     )
 
 
@@ -309,6 +319,7 @@ def session_view(session_id):
     att_map = {a["student_id"]: a for a in attendance}
     all_students = order_roster(all_students, att_map, bool(sess.get("is_open")))
     sess["on_time_until"] = _iso(class_open.on_time_until(sess, current_app.config)) if sess.get("is_open") else None
+    sess["ahead"] = class_plan.is_ahead(sess, _now())   # not started: statuses set now are set ahead
 
     return render_template(
         "teacher/session_view.html",
@@ -450,6 +461,75 @@ def session_close(session_id):
     log_audit_event(supabase_admin, teacher_id, "teacher", "session_override",
                     session_id=session_id, new_value="closed")
     flash(f"ปิดคาบ {sess['courses']['code']} แล้ว — คนที่ยังไม่เช็คชื่อนับเป็นขาด", "success")
+    return redirect(url_for("teacher.session_view", session_id=session_id))
+
+
+@teacher_bp.route("/course/<course_id>/ahead", methods=["POST"])
+@login_required
+@role_required("teacher")
+@csrf_protect_form
+def class_ahead(course_id):
+    """Make a future class's session now, so its attendance can be set before the day."""
+    teacher_id = session["user_id"]
+    res = (supabase_admin.table("courses").select("id, code, name, teacher_id")
+           .eq("id", course_id).maybe_single().execute())
+    course = res.data if res else None
+    sch = None
+    if course and course["teacher_id"] == teacher_id:
+        res = (supabase_admin.table("schedules").select("*").eq("id", request.form.get("schedule_id", ""))
+               .eq("course_id", course_id).maybe_single().execute())
+        sch = res.data if res else None
+    try:
+        day = date.fromisoformat(request.form.get("date", ""))
+    except ValueError:
+        day = None
+    today = datetime.now(attendance_export.TZ).date()
+    if not sch or not day or day <= today or day.weekday() != sch["day_of_week"]:
+        flash("ไม่พบคาบนี้หรือไม่มีสิทธิ์", "danger")
+        return redirect(url_for("teacher.dashboard"))
+    beacons = (supabase_admin.table("beacons").select("id").eq("is_active", True)
+               .limit(1).execute().data or [])
+    session_id = class_plan.make_session(supabase_admin, course, sch, day,
+                                         beacons[0]["id"] if beacons else None)
+    if not session_id:
+        flash("สร้างคาบล่วงหน้าไม่สำเร็จ ลองใหม่", "danger")
+        return redirect(url_for("teacher.dashboard"))
+    return redirect(url_for("teacher.session_view", session_id=session_id))
+
+
+@teacher_bp.route("/session/<session_id>/mark-all", methods=["POST"])
+@login_required
+@role_required("teacher")
+@csrf_protect_form
+def mark_all_present(session_id):
+    """Mark every student without a status as present, for a class that has not started
+    (the teacher is away on duty). On the day the class then does not open by itself."""
+    teacher_id = session["user_id"]
+    res = (supabase_admin.table("sessions").select("*, courses(code, teacher_id)")
+           .eq("id", session_id).maybe_single().execute())
+    sess = res.data if res else None
+    if not sess or not sess.get("courses") or sess["courses"]["teacher_id"] != teacher_id:
+        flash("ไม่พบคาบนี้หรือไม่มีสิทธิ์", "danger")
+        return redirect(url_for("teacher.dashboard"))
+    if not class_plan.is_ahead(sess, _now()):
+        flash("บันทึกทุกคนล่วงหน้าได้เฉพาะคาบที่ยังไม่เริ่ม", "warning")
+        return redirect(url_for("teacher.session_view", session_id=session_id))
+    reason = request.form.get("reason", "").strip()[:200]
+    enrolled = attendance_export.read_all(lambda: supabase_admin.table("course_enrollments")
+                                          .select("student_id").eq("course_id", sess["course_id"]).order("id"))
+    has = {a["student_id"] for a in attendance_export.read_all(
+        lambda: supabase_admin.table("attendance").select("student_id").eq("session_id", session_id).order("id"))}
+    now = _now().isoformat()
+    rows = [{"session_id": session_id, "student_id": e["student_id"], "status": "present",
+             "override_by": teacher_id, "override_reason": reason, "override_at": now,
+             "check_in_at": now, "ble_pass": False, "liveness_pass": False, "face_pass": False}
+            for e in enrolled if e["student_id"] not in has]
+    if rows:
+        supabase_admin.table("attendance").insert(rows).execute()
+    log_audit_event(supabase_admin, actor_id=teacher_id, actor_role="teacher", event_type="teacher_override",
+                    session_id=session_id, new_value="present (whole class, ahead)",
+                    metadata={"reason": reason, "students": len(rows)})
+    flash(f"บันทึกว่ามาเรียนแล้ว {len(rows)} คน — วันนั้นคาบนี้จะไม่เปิดเองและไม่ส่งแจ้งเตือน", "success")
     return redirect(url_for("teacher.session_view", session_id=session_id))
 
 

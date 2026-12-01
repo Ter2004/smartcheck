@@ -346,6 +346,43 @@ a.sc-card:active { background: var(--sc-primary-lt); }
 .acc-foot { margin-top: 16px; padding: 0 4px; font-size: 13px; line-height: 20px; color: var(--sc-text-3); }
 .nowrap { white-space: nowrap; }
 
+/* Teacher home: the rest of the term's classes, each can be marked ahead (away on duty). */
+.up-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 12px; }
+.up-list { background: var(--sc-surface); border: 1px solid var(--sc-line); border-radius: var(--sc-radius-lg);
+    box-shadow: var(--sc-shadow-sm); overflow: hidden; }
+.up-row { display: grid; grid-template-columns: 150px 1fr auto; align-items: center; gap: 4px 16px;
+    min-height: 56px; padding: 10px 20px; }
+.up-row + .up-row, .up-more > ol > .up-row:first-child { border-top: 1px solid var(--sc-line); }
+.up-when { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+.up-when b { font-size: 14px; font-weight: 600; color: var(--sc-text); }
+.up-when span { font-size: 13px; color: var(--sc-text-3); }
+.up-what { min-width: 0; font-size: 14px; color: var(--sc-text); overflow-wrap: anywhere; }
+.up-what span { color: var(--sc-text-3); }
+.up-act { justify-self: end; }
+.up-act form { margin: 0; }
+.up-act a.sc-badge:hover { filter: brightness(.96); }
+.up-more { border-top: 1px solid var(--sc-line); }
+.up-more > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 4px;
+    min-height: 44px; font-size: 14px; font-weight: 500; color: var(--sc-primary-h); }
+.up-more > summary::-webkit-details-marker { display: none; }
+.up-more > summary svg { width: 16px; height: 16px; transition: transform .2s var(--sc-ease); }
+.up-more[open] > summary svg { transform: rotate(180deg); }
+.up-more[open] > summary { border-bottom: 1px solid var(--sc-line); }
+@media (max-width: 639px) {
+    .up-row { grid-template-columns: 1fr auto; padding: 10px 16px; }
+    .up-when { flex-direction: row; gap: 8px; align-items: baseline; }
+    .up-what { grid-column: 1; }
+    .up-act { grid-column: 2; grid-row: 1 / span 2; }
+}
+/* Teacher class page, a class not started yet: mark everyone present ahead. */
+.ahead-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px;
+    padding: 16px 20px; border: 1px solid var(--sc-primary-line); border-radius: var(--sc-radius-lg); background: var(--sc-primary-lt); }
+.ahead-text { flex: 1 1 220px; }
+.ahead-act { flex: 2 1 320px; display: flex; flex-wrap: wrap; gap: 8px; }
+.ahead-act .sc-input { flex: 1 1 200px; background: #fff; }
+.ahead-act .btn-board { flex: 0 0 auto; padding: 0 20px; }
+.ahead-done { padding: 12px 16px; border-radius: var(--sc-radius); background: var(--sc-ok-bg); color: var(--sc-ok); font-size: 14px; }
+
 /* Student attendance (student/attendance.html): per course, attended against the exam rule.
    The bar fills from the left with classes attended and from the right with absences;
    the course is safe while the red stays right of the rule line. */

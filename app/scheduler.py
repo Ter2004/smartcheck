@@ -11,7 +11,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from app.services import class_open, class_push
+from app.services import class_open, class_plan, class_push
 
 _log = logging.getLogger("smartcheck.scheduler")
 
@@ -190,6 +190,10 @@ def auto_manage_sessions():
             # Each occurrence follows its own schedule, including adjacent classes.
             for sess in existing:
                 fields, auto_opened = class_open.scheduled_state(sess, sched_start_dt, sched_end_dt, now, config)
+                if auto_opened and class_plan.everyone_marked(sb, {**sess, "course_id": course_id}):
+                    # The teacher marked the whole class ahead (away on duty): no class to
+                    # open and nothing to notify. It still closes at its end as usual.
+                    continue
                 changes = {k: v for k, v in fields.items() if sess.get(k) != v}
                 if not changes:
                     continue

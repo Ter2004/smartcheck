@@ -193,6 +193,28 @@ def account():
     return render_template("student/account.html", user=user, enrolled=enrolled, study=study)
 
 
+@student_bp.route("/attendance")
+@login_required
+@role_required("student")
+def attendance():
+    """สถานะการเข้าเรียน: per course, attended out of the term's classes against the exam rule."""
+    from datetime import datetime
+    from app.services import attendance_summary
+    from app.services.attendance_export import TZ
+    try:
+        terms = (supabase_admin.table("terms").select("name, start_date, weeks")
+                 .order("start_date", desc=True).limit(1).execute().data or [])
+        term = terms[0] if terms else None
+        courses = (attendance_summary.student_overview(supabase_admin, session["user_id"], term,
+                                                       datetime.now(TZ).date()) if term else [])
+        failed = False
+    except Exception as e:
+        _audit.warning("[ATTENDANCE] summary read failed: %s", type(e).__name__)
+        term, courses, failed = None, [], True
+    return render_template("student/attendance.html", term=term, courses=courses, failed=failed,
+                           min_pct=attendance_summary.MIN_ATTENDANCE_PCT)
+
+
 @student_bp.route("/today.json")
 # Own limit: the home page polls every 15 s while a class is still to open (240/hour
 # would pass the 200/hour default 50 minutes in).

@@ -91,7 +91,8 @@ def history():
     )
 
 
-MIN_ATTENDANCE_PCT = 80   # common rule: below this a student may lose the right to sit the exam
+# Below this a student may not sit the exam; one rule for the teacher and student pages.
+from app.services.attendance_summary import MIN_ATTENDANCE_PCT   # noqa: E402
 
 
 @teacher_bp.route("/status")

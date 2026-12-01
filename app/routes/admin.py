@@ -102,6 +102,7 @@ def users():
     users_data = (supabase_admin.table("users").select("*")
                   .order("created_at", desc=True).execute().data or [])
     faculties, majors_by_id = catalog_read.result()
+    academic.apply_years(u for u in users_data if u.get("role") == "student")
     filtering = academic.is_active(flt)
     for u in users_data:
         u["academic"] = academic.label(u, majors_by_id)
@@ -1018,6 +1019,8 @@ def course_detail(course_id):
     beacons = beacons_read.result()
     faculties, majors_by_id = catalog_read.result()
     enrolled_total = len(enrolled)
+    academic.apply_years(enrolled, key="users")
+    academic.apply_years(available)
     if academic.is_active(flt):
         enrolled = [e for e in enrolled if academic.matches(e.get("users"), flt, majors_by_id)]
     for e in enrolled:
@@ -1309,6 +1312,7 @@ def biometrics():
     )
     records = res.data or []
     faculties, majors_by_id = catalog_read.result()
+    academic.apply_years(records, key="users")
     # Filter before the photo URLs and enrollment reads, so they cover only shown rows.
     if academic.is_active(flt):
         records = [r for r in records if academic.matches(r.get("users"), flt, majors_by_id)]

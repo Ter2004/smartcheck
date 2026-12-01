@@ -4,9 +4,76 @@ A student's faculty comes from their major (users.major_id -> majors.faculty_id)
 The admin pages share one filter: ?faculty=<id>&major=<id>&year=<1-8>.
 Lists are small (one campus), so rows are filtered in Python after one read.
 """
+import re
+import threading
+import time
+from datetime import date
+
 from app import supabase_admin
 
 YEARS = range(1, 9)
+
+# New student IDs (2026-12-01): YY FF MM NNN, nine digits, e.g. 660105001 =
+# entered 2566, faculty 01, major 05, student 001. The year level comes from YY.
+NEW_ID = re.compile(r"^\d{9}$")
+_YEAR_TTL = 300                      # seconds the academic year is reused before reading again
+_year_cache = {"at": 0.0, "value": None}
+_year_lock = threading.Lock()
+
+
+def _year_from_date(today):
+    """Thai academic year (B.E.) when no term is set: a year runs June to May."""
+    return today.year + 543 - (1 if today.month < 6 else 0)
+
+
+def academic_year(today=None):
+    """The current academic year in B.E., e.g. 2569.
+
+    Taken from the current term's name ("1/2569"; the latest start_date is the current
+    term, as on the term page), else from the date. Cached for a few minutes.
+    """
+    now = time.monotonic()
+    with _year_lock:
+        if _year_cache["value"] and now - _year_cache["at"] < _YEAR_TTL and today is None:
+            return _year_cache["value"]
+    value = None
+    try:
+        rows = (supabase_admin.table("terms").select("name").order("start_date", desc=True)
+                .limit(1).execute().data or [])
+        found = re.search(r"(25\d\d)", rows[0]["name"]) if rows else None
+        value = int(found.group(1)) if found else None
+    except Exception:
+        value = None                 # terms table unreadable: fall back to the date
+    value = value or _year_from_date(today or date.today())
+    if today is None:
+        with _year_lock:
+            _year_cache.update(at=now, value=value)
+    return value
+
+
+def year_of(user, year_be=None):
+    """A student's year level: from a new nine-digit ID, else the stored year_level.
+
+    year_be is the academic year (B.E.); read once with academic_year() when not given.
+    """
+    if not user:
+        return None
+    sid = (user.get("student_id") or "").strip()
+    if NEW_ID.match(sid):
+        level = (year_be or academic_year()) % 100 - int(sid[:2]) + 1
+        return level if level >= 1 else None
+    return user.get("year_level")
+
+
+def apply_years(rows, key=None):
+    """Set 'year_level' (and 'year_from_id') on each row, or on row[key], from year_of()."""
+    year_be = academic_year()
+    for row in rows:
+        user = row.get(key) if key else row
+        if user:
+            user["year_from_id"] = bool(NEW_ID.match((user.get("student_id") or "").strip()))
+            user["year_level"] = year_of(user, year_be)
+    return rows
 
 
 def catalog():
@@ -76,9 +143,10 @@ def label(user, majors_by_id):
 
 def profile(user):
     """{'faculty', 'major', 'year'} full names for a student's own profile; None when unset."""
-    if not user or not (user.get("major_id") or user.get("year_level")):
+    year = year_of(user)
+    if not user or not (user.get("major_id") or year):
         return None
-    info = {"faculty": None, "major": None, "year": user.get("year_level")}
+    info = {"faculty": None, "major": None, "year": year}
     if user.get("major_id"):
         res = (supabase_admin.table("majors").select("code, name, faculties(code, name)")
                .eq("id", user["major_id"]).maybe_single().execute())

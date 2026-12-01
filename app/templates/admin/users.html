@@ -85,7 +85,7 @@
                         </summary>
                         <form method="POST" action="{{ url_for('admin.user_academic_update', user_id=u.id) }}"
                               class="mt-2 flex flex-wrap items-center gap-2" data-academic-edit
-                              data-major="{{ u.major_id or '' }}" data-year="{{ u.year_level or '' }}"{% if u.role == 'student' %} data-with-year{% endif %}>
+                              data-major="{{ u.major_id or '' }}" data-year="{{ u.year_level or '' }}"{% if u.role == 'student' and not u.year_from_id %} data-with-year{% endif %}>
                             <input type="hidden" name="next" value="{{ request.full_path }}">
                             <button type="submit" class="sc-btn-sm primary">บันทึก</button>
                         </form>

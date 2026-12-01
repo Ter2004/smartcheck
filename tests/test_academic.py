@@ -1,5 +1,7 @@
 """Phase 4a (2026-11-30): faculty / major / year filter, label and admin edit parsing."""
 import unittest
+from datetime import date
+from unittest.mock import MagicMock, patch
 
 from werkzeug.datastructures import MultiDict
 
@@ -121,6 +123,38 @@ class NumberTests(unittest.TestCase):
         self.assertEqual(academic.next_number([]), 1)
         self.assertEqual(academic.next_number([{"number": 1}, {"number": 3}]), 2)
         self.assertEqual(academic.next_number([{"number": n} for n in range(1, 100)]), None)
+
+
+class YearFromIdTests(unittest.TestCase):
+    """The year level comes from a new nine-digit ID's entry year (2026-12-01)."""
+
+    def test_new_id_counts_from_the_entry_year(self):
+        self.assertEqual(academic.year_of({"student_id": "660105001", "year_level": 1}, 2569), 4)
+        self.assertEqual(academic.year_of({"student_id": "690101001"}, 2569), 1)
+        self.assertEqual(academic.year_of({"student_id": "660105001"}, 2570), 5, "a year later: moves up")
+
+    def test_old_id_keeps_the_stored_year(self):
+        self.assertEqual(academic.year_of({"student_id": "001", "year_level": 3}, 2569), 3)
+        self.assertIsNone(academic.year_of({"student_id": None}, 2569))
+
+    def test_future_entry_year_has_no_level(self):
+        self.assertIsNone(academic.year_of({"student_id": "700101001"}, 2569))
+
+    def test_apply_years_marks_rows(self):
+        rows = [{"users": {"student_id": "670105001", "year_level": None}}, {"users": None}]
+        with patch.object(academic, "academic_year", return_value=2569):
+            academic.apply_years(rows, key="users")
+        self.assertEqual(rows[0]["users"]["year_level"], 3)
+        self.assertTrue(rows[0]["users"]["year_from_id"])
+
+    def test_academic_year_from_term_name_or_date(self):
+        db = MagicMock()
+        db.table.return_value.select.return_value.order.return_value.limit.return_value             .execute.return_value.data = [{"name": "2/2569"}]
+        with patch.object(academic, "supabase_admin", db):
+            self.assertEqual(academic.academic_year(date(2027, 2, 1)), 2569)
+            db.table.side_effect = RuntimeError("no terms table")
+            self.assertEqual(academic.academic_year(date(2027, 2, 1)), 2569)
+            self.assertEqual(academic.academic_year(date(2027, 6, 1)), 2570)
 
 
 if __name__ == "__main__":

@@ -99,7 +99,10 @@ def _close_expired_sessions(sb, now):
 
 
 def auto_manage_sessions():
+    """One tick. Returns the titles of the sessions it created (an admin adding
+    today's schedule runs a tick at once, so the class appears without waiting)."""
     opened = []   # sessions this tick opened by itself
+    created_titles = []
     try:
         config    = _get_config()
         sb        = _get_supabase()
@@ -171,6 +174,7 @@ def auto_manage_sessions():
                         **fields,
                     }).execute().data or []
                     _log.info(f"[SCHEDULER] Auto-created: {title}")
+                    created_titles.append(title)
                     if auto_opened:
                         opened.extend(row["id"] for row in created)
                 except Exception as insert_err:
@@ -208,6 +212,7 @@ def auto_manage_sessions():
         class_push.catch_up(config, now)
     except Exception as e:
         _log.error(f"[SCHEDULER] Push error: {e}", exc_info=True)
+    return created_titles
 
 
 def _parse_time(time_str: str):

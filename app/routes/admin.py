@@ -1152,10 +1152,19 @@ def schedule_add(course_id):
             "end_time":    end_time,
             "beacon_id":   beacon_id,
         }).execute()
-        flash("เพิ่มตารางเรียนสำเร็จ", "success")
     except Exception as e:
         flash(f"เพิ่มไม่สำเร็จ: {_friendly_error(e)}", "danger")
+        return redirect(url_for("admin.course_detail", course_id=course_id))
 
+    message = "เพิ่มตารางเรียนสำเร็จ"
+    from datetime import datetime
+    from app import scheduler
+    if int(day_of_week) == datetime.now(scheduler.TZ_THAI).weekday():
+        # Today's class: create it now instead of on the scheduler's next minute
+        # (2026-12-01: the admin saw nothing on the teacher's page for up to a minute).
+        if scheduler.auto_manage_sessions():
+            message += " — สร้างคาบของวันนี้แล้ว"
+    flash(message, "success")
     return redirect(url_for("admin.course_detail", course_id=course_id))
 
 

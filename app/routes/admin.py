@@ -1007,10 +1007,14 @@ def courses():
         .execute()
         .data or []
     ))
+    # Teachers for the add-course picker, filtered by faculty and major in the
+    # browser. A retired teacher gets no new course. A teacher without a major
+    # belongs to the faculty in their code (01SJ -> faculty 01).
     teachers = (
         supabase_admin.table("users")
-        .select("id, full_name")
+        .select("id, full_name, teacher_code, major_id")
         .eq("role", "teacher")
+        .eq("is_active", True)
         .order("full_name")
         .execute()
         .data or []
@@ -1057,6 +1061,12 @@ def courses():
             m["course_groups"] = sorted(by_major.get(m["id"], []), key=lambda g: g["code"])
             seen.update(id(g) for g in m["course_groups"])
         f["course_count"] = len(seen)
+    from app.services import academic
+    for t in teachers:
+        major = majors_by_id.get(t.get("major_id"))
+        faculty = (major or {}).get("faculty") or academic.teacher_faculty(t, faculties) or {}
+        t["faculty_id"] = faculty.get("id") or ""
+        t["where"] = " · ".join(x for x in (faculty.get("code"), (major or {}).get("code")) if x)
 
     return render_template("admin/courses.html", faculties=faculties, unassigned=unassigned,
                            total=len(groups), teachers=teachers)

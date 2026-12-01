@@ -222,7 +222,36 @@
 #addModal.flex { animation: cc-fade .18s ease-out; }
 #addModal.flex > div { animation: cc-pop .22s cubic-bezier(.2,.7,.3,1); }
 .course-card details[open] > form { animation: cc-drop .15s ease-out; }
+/* Teacher picker in the add-course form */
+.tp { border: 0; padding: 0; margin: 0; min-width: 0; }
+.tp-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tp-search { position: relative; margin-top: 8px; }
+.tp-search svg { position: absolute; left: 11px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%); color: var(--sc-text-3); pointer-events: none; }
+.tp-search input { width: 100%; padding: 8px 12px 8px 34px; font-size: 14px; color: var(--sc-text);
+    background: #fff; border: 1px solid var(--sc-line); border-radius: 8px; }
+.tp-search input::placeholder { color: var(--sc-text-3); }
+.tp-search input:focus { outline: none; border-color: var(--sc-primary); box-shadow: 0 0 0 3px var(--sc-primary-lt2); }
+.tp-list { margin-top: 8px; max-height: 13.5rem; overflow-y: auto; overscroll-behavior: contain;
+    border: 1px solid var(--sc-line); border-radius: 10px; background: #fff;
+    scrollbar-width: thin; scrollbar-color: var(--sc-line) transparent; }
+.tp-row { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "dot name" "dot meta";
+    column-gap: 10px; align-items: center; padding: 9px 12px; cursor: pointer; border-top: 1px solid var(--sc-line);
+    transition: background-color .12s ease-out; }
+.tp-row:first-child { border-top: 0; }
+.tp-row[hidden] { display: none; }
+.tp-row:not([hidden]) ~ .tp-row:not([hidden]) { border-top: 1px solid var(--sc-line); }
+.tp-row:hover { background: var(--sc-bg, #F6F7F9); }
+.tp-row:has(input:checked) { background: var(--sc-primary-lt); }
+.tp-row input { grid-area: dot; width: 16px; height: 16px; margin: 0; accent-color: var(--sc-primary); }
+.tp-row:has(input:focus-visible) { outline: 2px solid var(--sc-primary); outline-offset: -2px; }
+.tp-name { grid-area: name; font-size: 14px; font-weight: 500; color: var(--sc-text); overflow-wrap: anywhere; }
+.tp-meta { grid-area: meta; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 12px; color: var(--sc-text-3); }
+.tp-code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-weight: 600; color: var(--sc-text-2); letter-spacing: .02em; }
+.tp-empty { padding: 20px 12px; text-align: center; font-size: 13px; color: var(--sc-text-3); }
+.tp-empty button { margin-left: 4px; font-weight: 500; color: var(--sc-primary-h); text-decoration: underline; text-underline-offset: 3px; }
+.tp-count { margin-top: 6px; font-size: 12px; color: var(--sc-text-3); }
 @media (prefers-reduced-motion: reduce) {
+    .tp-row { transition: none; }
     .fac-tabs [role="tab"], .major-chips [role="tab"], .course-card { transition: none; }
     .course-card:hover, [role="tab"]:active { transform: none; }
     .is-entering *, .is-entering, #addModal.flex, #addModal.flex > div, details[open] > form { animation: none !important; }
@@ -231,7 +260,8 @@
 
 <!-- Add Course Modal -->
 <div class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4" id="addModal">
-    <div class="bg-white rounded-2xl shadow-xl w-full max-w-md">
+    {# The teacher list makes the form tall: it scrolls inside the screen. #}
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-md" style="max-height:calc(100vh - 2rem);overflow-y:auto">
         <div class="px-6 py-5 border-b border-slate-100">
             <h2 class="text-base font-semibold text-slate-900">เพิ่มวิชาใหม่</h2>
         </div>
@@ -276,16 +306,45 @@
                        class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                        placeholder="เช่น Introduction to Computer Science" required>
             </div>
-            <div>
-                <label class="block text-xs font-medium text-slate-600 mb-1.5">อาจารย์ผู้สอน</label>
-                <select name="teacher_id"
-                        class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
-                    <option value="">— เลือกอาจารย์ —</option>
+            {# Teacher picker (2026-12-02): narrow by faculty and major, or search by
+               name or code, then pick one. It follows the course's major until the
+               admin changes the filter. A teacher with no major counts for every
+               major of their faculty. #}
+            <fieldset class="tp" id="teacherPicker">
+                <legend class="block text-xs font-medium text-slate-600 mb-1.5">อาจารย์ผู้สอน</legend>
+                <div class="tp-filters">
+                    <select id="tpFaculty" aria-label="กรองตามคณะ"
+                            class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="">ทุกคณะ</option>
+                        {% for f in faculties %}<option value="{{ f.id }}">{{ f.code }}</option>{% endfor %}
+                    </select>
+                    <select id="tpMajor" aria-label="กรองตามสาขา"
+                            class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="">ทุกสาขา</option>
+                        {% for f in faculties %}{% for m in f.majors %}<option value="{{ m.id }}" data-faculty="{{ f.id }}">{{ m.code }}</option>{% endfor %}{% endfor %}
+                    </select>
+                </div>
+                <div class="tp-search">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    <input type="search" id="tpSearch" placeholder="ค้นหาชื่อหรือรหัสอาจารย์" aria-label="ค้นหาชื่อหรือรหัสอาจารย์"
+                           autocomplete="off" spellcheck="false">
+                </div>
+                <div class="tp-list" role="radiogroup" aria-label="อาจารย์" id="tpList">
                     {% for t in teachers %}
-                    <option value="{{ t.id }}">{{ t.full_name }}</option>
+                    <label class="tp-row" data-faculty="{{ t.faculty_id }}" data-major="{{ t.major_id or '' }}"
+                           data-search="{{ (t.full_name ~ ' ' ~ (t.teacher_code or '')) | lower }}">
+                        <input type="radio" name="teacher_id" value="{{ t.id }}" required>
+                        <span class="tp-name">{{ t.full_name }}</span>
+                        <span class="tp-meta">
+                            {% if t.teacher_code %}<span class="tp-code">{{ t.teacher_code }}</span>{% endif %}
+                            <span>{{ t.where or 'ยังไม่ระบุคณะ' }}{% if t.faculty_id and not t.major_id %} · ทั้งคณะ{% endif %}</span>
+                        </span>
+                    </label>
                     {% endfor %}
-                </select>
-            </div>
+                    <p class="tp-empty" id="tpEmpty" hidden>ไม่มีอาจารย์ตามตัวกรองนี้ <button type="button" id="tpClear">ดูทุกคณะ</button></p>
+                </div>
+                <p class="tp-count" id="tpCount" aria-live="polite"></p>
+            </fieldset>
             <p class="text-xs text-slate-400">วิชาใหม่เริ่มที่ sec 1 · เพิ่ม sec ได้หลังบันทึก</p>
             <div class="flex gap-2.5 pt-1">
                 <button type="button" onclick="hideModal('addModal')"
@@ -317,9 +376,60 @@ function hideModal(id) {
 document.querySelectorAll('[id$="Modal"]').forEach(o =>
     o.addEventListener('click', e => { if (e.target === o) hideModal(o.id) }));
 
+// Teacher picker: faculty + major filters and a search over the radio list.
+// The filters follow the course's major until the admin sets them by hand.
+const teacherPicker = (function () {
+    const fac = document.getElementById('tpFaculty');
+    const maj = document.getElementById('tpMajor');
+    const search = document.getElementById('tpSearch');
+    const rows = [...document.querySelectorAll('#tpList .tp-row')];
+    const empty = document.getElementById('tpEmpty');
+    const count = document.getElementById('tpCount');
+    const majorOpts = [...maj.options].slice(1);
+    let followCourse = true;
+
+    function render() {
+        majorOpts.forEach(o => { o.hidden = !!fac.value && o.dataset.faculty !== fac.value; });
+        if (maj.selectedOptions[0] && maj.selectedOptions[0].hidden) maj.value = '';
+        maj.disabled = !fac.value;
+        const q = search.value.trim().toLowerCase();
+        let shown = 0;
+        rows.forEach(r => {
+            const picked = r.querySelector('input').checked;
+            const ok = (!fac.value || r.dataset.faculty === fac.value)
+                && (!maj.value || r.dataset.major === maj.value || !r.dataset.major)
+                && (!q || r.dataset.search.includes(q));
+            r.hidden = !(ok || picked);        // the chosen teacher never disappears
+            if (ok) shown++;
+        });
+        empty.hidden = shown > 0;
+        count.textContent = rows.length ? `แสดง ${shown} จาก ${rows.length} คน` : 'ยังไม่มีอาจารย์ในระบบ';
+    }
+    function follow(majorId) {
+        if (!followCourse) return;
+        const opt = majorOpts.find(o => o.value === majorId);
+        fac.value = opt ? opt.dataset.faculty : '';
+        maj.value = opt ? majorId : '';
+        render();
+    }
+    fac.addEventListener('change', () => { followCourse = false; maj.value = ''; render(); });
+    maj.addEventListener('change', () => { followCourse = false; render(); });
+    search.addEventListener('input', render);
+    document.getElementById('tpList').addEventListener('change', render);
+    document.getElementById('tpClear').addEventListener('click', () => {
+        followCourse = false; fac.value = ''; maj.value = ''; search.value = ''; render(); search.focus();
+    });
+    document.getElementById('addMajor').addEventListener('change', e => follow(e.target.value));
+    render();
+    return {
+        reset(majorId) { followCourse = true; search.value = ''; follow(majorId || ''); },
+    };
+})();
+
 // "+ เพิ่มวิชาในสาขานี้" opens the form with that major chosen.
 function openAddCourse(majorId) {
     document.getElementById('addMajor').value = majorId;
+    teacherPicker.reset(majorId);
     showModal('addModal');
 }
 document.querySelectorAll('[data-add-course]').forEach(b =>

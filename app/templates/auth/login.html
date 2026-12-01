@@ -27,11 +27,11 @@
 
         <form method="POST" action="{{ url_for('auth.login') }}" id="loginForm" class="flex flex-col gap-4">
             <div class="sc-field">
-                <label for="email">อีเมล หรือ รหัสนักศึกษา</label>
+                <label for="email">รหัสนักศึกษา หรือ รหัสอาจารย์</label>
                 <div class="with-icon">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
                     <input type="text" id="email" name="email" required autocomplete="username" autocapitalize="none" spellcheck="false"
-                           class="sc-input" placeholder="เช่น 6630613029">
+                           class="sc-input" placeholder="เช่น 660105001 หรือ 05SJ">
                 </div>
             </div>
             <div class="sc-field">

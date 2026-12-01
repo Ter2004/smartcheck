@@ -124,14 +124,23 @@ def _login_email(raw):
     elif re.fullmatch(r"\d{9}", email):
         # A nine-digit student ID (2026-12-01) signs in as that student's account email.
         # Unknown IDs fall through to an address that fails like a wrong password.
-        email = _email_for_student_id(email) or f"{email}@smartcheck.local"
+        email = _account_email("student_id", email, "student") or f"{email}@smartcheck.local"
+    elif TEACHER_CODE.fullmatch(email):
+        # A teacher code (2026-12-02): major number + initials, e.g. 05SJ, any case.
+        code = email.upper()
+        email = _account_email("teacher_code", code, "teacher") or f"{code.lower()}@smartcheck.local"
     return email
 
 
-def _email_for_student_id(student_id):
+# Major number + initials of the English first and last name (+ a number on a clash).
+TEACHER_CODE = re.compile(r"\d{2}[A-Za-z]{2}\d{0,2}")
+
+
+def _account_email(column, value, role):
+    """The account email of the user with this student ID or teacher code; None if none."""
     try:
-        res = (supabase_admin.table("users").select("email").eq("student_id", student_id)
-               .eq("role", "student").limit(1).execute())
+        res = (supabase_admin.table("users").select("email").eq(column, value)
+               .eq("role", role).limit(1).execute())
         rows = res.data or []
         return rows[0]["email"] if rows else None
     except Exception:
@@ -193,7 +202,7 @@ def login():
         return _redirect_by_role(user["role"], app_start=True)
 
     except Exception as e:
-        flash("อีเมล / ID หรือรหัสผ่านไม่ถูกต้อง", "danger")
+        flash("รหัสหรือรหัสผ่านไม่ถูกต้อง", "danger")
         return redirect(url_for("auth.login"))
 
 

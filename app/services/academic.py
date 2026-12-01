@@ -269,3 +269,38 @@ def parse_update(form, majors_by_id):
     if year and not (year.isdigit() and int(year) in YEARS):
         return None, "ชั้นปีต้องเป็น 1–8"
     return {"major_id": major_id, "year_level": int(year) if year else None}, None
+
+
+# Teacher codes (2026-12-02): major number + initials of the English first and last
+# name, e.g. 05SJ = major 05, Somchai Jaidee. A clash gets a number: 05SJ2, 05SJ3...
+TEACHER_CODE = re.compile(r"^\d{2}[A-Z]{2}\d{0,2}$")
+
+
+def teacher_initials(name_en):
+    """(initials, error) from an English name: first letters of the first and last word."""
+    words = (name_en or "").split()
+    if len(words) < 2:
+        return None, "กรุณาใส่ชื่อและนามสกุลภาษาอังกฤษ เช่น Somchai Jaidee"
+    initials = (words[0][0] + words[-1][0]).upper()
+    if not re.fullmatch(r"[A-Z]{2}", initials):
+        return None, "ชื่อภาษาอังกฤษต้องขึ้นต้นด้วยตัวอักษร A–Z"
+    return initials, None
+
+
+def new_teacher_code(name_en, major, taken):
+    """(code, error): the first free code for this name and major.
+
+    taken is the set of codes already used; the new code is added to it.
+    """
+    if not major or not major.get("number"):
+        return None, "ยังไม่มีเลขสาขา (ตั้งที่หน้าคณะและสาขา)"
+    initials, error = teacher_initials(name_en)
+    if error:
+        return None, error
+    base = f"{major['number']:02d}{initials}"
+    for n in range(1, 100):
+        code = base if n == 1 else f"{base}{n}"
+        if code not in taken:
+            taken.add(code)
+            return code, None
+    return None, f"รหัส {base} ถูกใช้ครบแล้ว"

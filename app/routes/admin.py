@@ -1011,7 +1011,10 @@ def course_detail(course_id):
         major = majors_by_id.get(s.get("major_id"))
         s["faculty_id"] = major["faculty_id"] if major else ""   # for the add-students dropdowns
 
-    sessions_coming, sessions_past = split_course_sessions(sessions_read.result(), schedules)
+    sessions_all = sessions_read.result()
+    for s in schedules:   # the delete button says how many classes go with it
+        s["class_count"] = len(schedule_sessions(sessions_all, s))
+    sessions_coming, sessions_past = split_course_sessions(sessions_all, schedules)
     return render_template("admin/course_detail.html",
                            course=course, enrolled=enrolled, enrolled_total=enrolled_total,
                            available=available, schedules=schedules,
@@ -1189,13 +1192,49 @@ def schedule_add(course_id):
 @role_required("admin")
 @csrf_protect_form
 def schedule_delete(course_id, schedule_id):
+    """Delete a weekly time and every class made from it, past ones too (owner decision
+    2026-12-01): their check-ins go with them. A class whose time another schedule of the
+    course still has is kept."""
     try:
+        sch = (supabase_admin.table("schedules").select("id, course_id, day_of_week, start_time")
+               .eq("id", schedule_id).eq("course_id", course_id).maybe_single().execute())
+        sch = sch.data if sch else None
+        if not sch:
+            flash("ไม่พบตารางเรียนนี้", "danger")
+            return redirect(url_for("admin.course_detail", course_id=course_id))
+        others = (supabase_admin.table("schedules").select("day_of_week, start_time")
+                  .eq("course_id", course_id).neq("id", schedule_id).execute().data or [])
+        rows = (supabase_admin.table("sessions").select("id, start_time")
+                .eq("course_id", course_id).execute().data or [])
+        doomed = [] if _slot(sch) in {_slot(o) for o in others} else schedule_sessions(rows, sch)
+        # The schedule first: the scheduler cannot make today's class again meanwhile.
         supabase_admin.table("schedules").delete().eq("id", schedule_id).execute()
-        flash("ลบตารางเรียนสำเร็จ", "success")
+        if doomed:
+            supabase_admin.table("sessions").delete().in_("id", [r["id"] for r in doomed]).execute()
+        flash(f"ลบตารางเรียนและคาบของเวลานี้ {len(doomed)} คาบแล้ว" if doomed else "ลบตารางเรียนแล้ว", "success")
     except Exception as e:
         flash(f"ลบไม่สำเร็จ: {_friendly_error(e)}", "danger")
 
     return redirect(url_for("admin.course_detail", course_id=course_id))
+
+
+def _slot(sch):
+    return sch.get("day_of_week"), str(sch.get("start_time") or "")[:5]
+
+
+def schedule_sessions(rows, sch):
+    """The classes of a course made from this weekly time: same weekday and start (Bangkok)."""
+    from datetime import datetime, timezone, timedelta
+    thai = timezone(timedelta(hours=7))
+    found = []
+    for row in rows:
+        try:
+            local = datetime.fromisoformat(str(row.get("start_time")).replace("Z", "+00:00")).astimezone(thai)
+        except (TypeError, ValueError):
+            continue
+        if (local.weekday(), local.strftime("%H:%M")) == _slot(sch):
+            found.append(row)
+    return found
 
 
 # ─── Term (whole-term Excel export) ───────────────────────────

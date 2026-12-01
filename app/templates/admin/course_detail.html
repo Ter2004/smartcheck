@@ -43,7 +43,9 @@
                 <td class="px-4 py-3 text-sm text-slate-600">{{ s.beacons.room_name if s.beacons else '—' }}</td>
                 <td class="px-4 py-3 text-right">
                     <form method="POST" action="{{ url_for('admin.schedule_delete', course_id=course.id, schedule_id=s.id) }}"
-                          data-confirm="ลบตารางเรียนนี้?" data-confirm-ok="ลบ" data-confirm-tone="danger">
+                          data-confirm="ลบตารางเรียน{{ day_names[s.day_of_week] }} {{ s.start_time[:5] }}?"
+                          data-confirm-body="{% if s.class_count %}คาบของเวลานี้ทั้งหมด {{ s.class_count }} คาบจะถูกลบด้วย รวมผลเช็คชื่อของคาบเหล่านั้น — กู้คืนไม่ได้{% else %}ยังไม่มีคาบของเวลานี้{% endif %}"
+                          data-confirm-ok="ลบ" data-confirm-tone="danger">
                         <button type="submit"
                                 class="sc-act danger">
                             ลบ

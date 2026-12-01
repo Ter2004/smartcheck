@@ -91,6 +91,84 @@ class ScheduleAddTests(unittest.TestCase):
         self.assertEqual(message, 'เพิ่มตารางเรียนสำเร็จ')
 
 
+class Rows:
+    """Tables as lists, with the filters schedule_delete uses; delete() removes rows."""
+
+    def __init__(self, **tables):
+        self.tables = tables
+
+    def table(self, name):
+        db, tests, state = self, [], {}
+
+        class Q:
+            def select(self, *_):
+                return self
+
+            def eq(self, k, v):
+                tests.append(lambda r: r.get(k) == v)
+                return self
+
+            def neq(self, k, v):
+                tests.append(lambda r: r.get(k) != v)
+                return self
+
+            def in_(self, k, vs):
+                tests.append(lambda r: r.get(k) in vs)
+                return self
+
+            def maybe_single(self):
+                state['one'] = True
+                return self
+
+            def delete(self):
+                state['delete'] = True
+                return self
+
+            def execute(self):
+                rows = db.tables.setdefault(name, [])
+                hits = [r for r in rows if all(t(r) for t in tests)]
+                if state.get('delete'):
+                    db.tables[name] = [r for r in rows if r not in hits]
+                if state.get('one'):
+                    return SimpleNamespace(data=hits[0] if hits else None)
+                return SimpleNamespace(data=hits)
+        return Q()
+
+
+class ScheduleDeleteTests(unittest.TestCase):
+    """Deleting a weekly time deletes every class made from it (owner decision 2026-12-01)."""
+    TUE_1632 = {'id': 'sch1', 'course_id': 'c1', 'day_of_week': 1, 'start_time': '16:32:00'}
+
+    def delete(self, schedules, sessions):
+        self.db = Rows(schedules=schedules, sessions=sessions, audit_logs=[])
+        web = Flask(__name__)
+        web.secret_key = 'test'
+        with web.test_request_context('/admin/courses/c1/schedules/sch1/delete', method='POST'), \
+                patch.object(admin, 'supabase_admin', self.db), \
+                patch.object(admin, 'url_for', return_value='/x'), \
+                patch.object(admin, 'log_audit_event'), \
+                patch.object(admin, 'session', {'user_id': 'admin-1'}), \
+                patch.object(admin, 'flash') as flash:
+            admin.schedule_delete.__wrapped__.__wrapped__.__wrapped__('c1', 'sch1')
+        return flash.call_args[0][0]
+
+    def test_every_class_of_that_time_goes_too(self):
+        sessions = [{'id': 'a', 'course_id': 'c1', 'start_time': '2026-12-01T09:32:00+00:00'},   # Tue 16:32 today
+                    {'id': 'b', 'course_id': 'c1', 'start_time': '2026-11-24T09:32:00+00:00'},   # last week
+                    {'id': 'c', 'course_id': 'c1', 'start_time': '2026-12-01T09:53:00+00:00'},   # Tue 16:53: another time
+                    {'id': 'd', 'course_id': 'c2', 'start_time': '2026-12-01T09:32:00+00:00'}]   # another course
+        message = self.delete([dict(self.TUE_1632)], sessions)
+        self.assertEqual([s['id'] for s in self.db.tables['sessions']], ['c', 'd'])
+        self.assertEqual(self.db.tables['schedules'], [])
+        self.assertIn('2 คาบ', message)
+
+    def test_a_time_another_schedule_still_has_keeps_its_classes(self):
+        twin = dict(self.TUE_1632, id='sch2')
+        sessions = [{'id': 'a', 'course_id': 'c1', 'start_time': '2026-12-01T09:32:00+00:00'}]
+        self.delete([dict(self.TUE_1632), twin], sessions)
+        self.assertEqual([s['id'] for s in self.db.tables['sessions']], ['a'])
+
+
 class CourseSessionsSplitTests(unittest.TestCase):
     NOW = datetime.fromisoformat('2026-12-01T05:00:00+00:00')
 

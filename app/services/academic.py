@@ -10,10 +10,14 @@ YEARS = range(1, 9)
 
 
 def catalog():
-    """(faculties, majors_by_id). Each faculty dict gets a 'majors' list, sorted by code."""
-    faculties = (supabase_admin.table("faculties").select("id, code, name")
+    """(faculties, majors_by_id). Each faculty dict gets a 'majors' list, sorted by code.
+
+    Rows are read with '*' so the page still works before the 'number' column
+    exists (migration 20261201f); 'number' is then None.
+    """
+    faculties = (supabase_admin.table("faculties").select("*")
                  .order("code").execute().data or [])
-    majors = (supabase_admin.table("majors").select("id, faculty_id, code, name")
+    majors = (supabase_admin.table("majors").select("*")
               .order("code").execute().data or [])
     by_faculty = {f["id"]: f for f in faculties}
     for f in faculties:
@@ -131,6 +135,22 @@ def parse_code_name(form):
     if len(code) > 20 or " " in code:
         return None, None, "รหัสต้องไม่มีช่องว่าง และยาวไม่เกิน 20 ตัว"
     return code, name, None
+
+
+def parse_number(form):
+    """(number, error) for the optional two-digit number field; (None, None) when blank."""
+    raw = (form.get("number") or "").strip()
+    if not raw:
+        return None, None
+    if not raw.isdigit() or not 1 <= int(raw) <= 99:
+        return None, "เลขต้องเป็น 1–99"
+    return int(raw), None
+
+
+def next_number(rows):
+    """The first free number 1–99 among rows' 'number' values (for a new faculty or major)."""
+    used = {r.get("number") for r in rows}
+    return next((n for n in range(1, 100) if n not in used), None)
 
 
 def parse_update(form, majors_by_id):

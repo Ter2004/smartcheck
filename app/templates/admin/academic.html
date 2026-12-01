@@ -7,6 +7,7 @@
 <div class="mb-8">
     <h1 class="text-xl font-semibold text-slate-900">คณะและสาขา</h1>
     <p class="text-sm text-slate-500 mt-0.5">
+        เลขคณะและเลขสาขาใช้ในรหัสนักศึกษา (ปีที่เข้า · คณะ · สาขา · ลำดับ เช่น 66 01 05 001)<br>
         {{ faculties|length }} คณะ · {{ faculties | map(attribute='majors') | map('length') | sum }} สาขา
         · นักศึกษาที่ยังไม่ได้ระบุสาขา {{ unassigned }} คน
     </p>
@@ -18,12 +19,14 @@
     {% for f in faculties %}
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center gap-3">
+                {% if f.number %}<span class="font-mono text-xs text-slate-400 tabular-nums" title="เลขคณะในรหัสนักศึกษา">{{ '%02d' % f.number }}</span>{% endif %}
                 <span class="font-mono text-xs font-semibold bg-indigo-50 text-indigo-700 px-2 py-1 rounded-md">{{ f.code }}</span>
                 <h2 class="text-sm font-semibold text-slate-800 flex-1">{{ f.name }}</h2>
                 <details class="text-xs">
                     <summary class="sc-act link">แก้ไขคณะ</summary>
                     <div class="mt-2 flex flex-wrap items-center gap-2">
                         <form method="POST" action="{{ url_for('admin.faculty_edit', faculty_id=f.id) }}" class="flex flex-wrap gap-2">
+                            <input name="number" value="{{ f.number or '' }}" inputmode="numeric" maxlength="2" aria-label="เลขคณะ" title="เลขคณะในรหัสนักศึกษา" class="{{ input_cls }} w-16">
                             <input name="code" value="{{ f.code }}" aria-label="รหัสคณะ" required class="{{ input_cls }} w-24">
                             <input name="name" value="{{ f.name }}" aria-label="ชื่อคณะ" required class="{{ input_cls }} w-64">
                             <button type="submit" class="{{ btn_cls }}">บันทึก</button>
@@ -41,7 +44,8 @@
                 <tbody class="divide-y divide-slate-100">
                 {% for m in f.majors %}
                     <tr>
-                        <td class="px-5 py-3 w-28"><span class="font-mono text-xs text-slate-600">{{ m.code }}</span></td>
+                        <td class="px-5 py-3 w-12 font-mono text-xs text-slate-400 tabular-nums" title="เลขสาขาในรหัสนักศึกษา">{{ '%02d' % m.number if m.number else '' }}</td>
+                        <td class="px-4 py-3 w-28"><span class="font-mono text-xs text-slate-600">{{ m.code }}</span></td>
                         <td class="px-4 py-3 text-sm text-slate-800">{{ m.name }}</td>
                         <td class="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">{{ counts.get(m.id, 0) }} คน</td>
                         <td class="px-4 py-3 text-right">
@@ -49,6 +53,7 @@
                                 <summary class="sc-act link">แก้ไข</summary>
                                 <div class="mt-2 flex flex-wrap items-center gap-2">
                                     <form method="POST" action="{{ url_for('admin.major_edit', major_id=m.id) }}" class="flex flex-wrap gap-2">
+                                        <input name="number" value="{{ m.number or '' }}" inputmode="numeric" maxlength="2" aria-label="เลขสาขา" title="เลขสาขาในรหัสนักศึกษา" class="{{ input_cls }} w-16">
                                         <input name="code" value="{{ m.code }}" aria-label="รหัสสาขา" required class="{{ input_cls }} w-24">
                                         <input name="name" value="{{ m.name }}" aria-label="ชื่อสาขา" required class="{{ input_cls }} w-56">
                                         <button type="submit" class="{{ btn_cls }}">บันทึก</button>
@@ -63,7 +68,7 @@
                         </td>
                     </tr>
                 {% else %}
-                    <tr><td class="px-5 py-6 text-center text-sm text-slate-400">ยังไม่มีสาขา</td></tr>
+                    <tr><td colspan="5" class="px-5 py-6 text-center text-sm text-slate-400">ยังไม่มีสาขา</td></tr>
                 {% endfor %}
                 </tbody>
             </table>
@@ -83,6 +88,7 @@
                     {% for f in faculties %}<option value="{{ f.id }}">{{ f.code }} — {{ f.name }}</option>{% endfor %}
                 </select>
                 <input name="code" placeholder="รหัส เช่น COMP" required class="{{ input_cls }} w-full">
+                <input name="number" inputmode="numeric" maxlength="2" placeholder="เลขสาขา (เว้นว่าง = เลขถัดไป)" class="{{ input_cls }} w-full">
                 <input name="name" placeholder="ชื่อสาขา" required class="{{ input_cls }} w-full">
                 <button type="submit" class="{{ btn_cls }} w-full">เพิ่มสาขา</button>
             </form>
@@ -92,6 +98,7 @@
             <h2 class="text-sm font-semibold text-slate-800 mb-3">เพิ่มคณะ</h2>
             <form method="POST" action="{{ url_for('admin.faculty_add') }}" class="space-y-2">
                 <input name="code" placeholder="รหัส เช่น CoC" required class="{{ input_cls }} w-full">
+                <input name="number" inputmode="numeric" maxlength="2" placeholder="เลขคณะ (เว้นว่าง = เลขถัดไป)" class="{{ input_cls }} w-full">
                 <input name="name" placeholder="ชื่อคณะ" required class="{{ input_cls }} w-full">
                 <button type="submit" class="{{ btn_cls }} w-full">เพิ่มคณะ</button>
             </form>

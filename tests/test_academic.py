@@ -105,5 +105,23 @@ class CsvFieldTests(unittest.TestCase):
         self.assertIsNotNone(academic.parse_code_name({"code": "", "name": "x"})[2])
 
 
+class NumberTests(unittest.TestCase):
+    """Two-digit faculty / major numbers for the new student ID (2026-12-01)."""
+
+    def test_blank_number_means_next_free(self):
+        self.assertEqual(academic.parse_number({"number": " "}), (None, None))
+
+    def test_number_range(self):
+        self.assertEqual(academic.parse_number({"number": "05"}), (5, None))
+        self.assertIsNotNone(academic.parse_number({"number": "0"})[1])
+        self.assertIsNotNone(academic.parse_number({"number": "100"})[1])
+        self.assertIsNotNone(academic.parse_number({"number": "a1"})[1])
+
+    def test_next_number_fills_the_first_gap(self):
+        self.assertEqual(academic.next_number([]), 1)
+        self.assertEqual(academic.next_number([{"number": 1}, {"number": 3}]), 2)
+        self.assertEqual(academic.next_number([{"number": n} for n in range(1, 100)]), None)
+
+
 if __name__ == "__main__":
     unittest.main()

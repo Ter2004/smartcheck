@@ -245,7 +245,7 @@ def _academic_write(action, done_message):
     except Exception as e:
         text = str(e)
         if "23505" in text or "duplicate" in text.lower():
-            flash("รหัสนี้มีอยู่แล้ว", "danger")
+            flash("รหัสหรือเลขนี้มีอยู่แล้ว", "danger")
         elif "23503" in text or "foreign key" in text.lower():
             flash("ลบคณะไม่ได้ เพราะยังมีสาขาอยู่ — ลบสาขาก่อน", "danger")
         else:
@@ -260,11 +260,14 @@ def _academic_write(action, done_message):
 def faculty_add():
     from app.services import academic
     code, name, error = academic.parse_code_name(request.form)
-    if error:
-        flash(error, "danger")
+    number, number_error = academic.parse_number(request.form)
+    if error or number_error:
+        flash(error or number_error, "danger")
         return redirect(url_for("admin.academic_page"))
+    if number is None:   # blank: the next free number
+        number = academic.next_number(academic.catalog()[0])
     return _academic_write(lambda: supabase_admin.table("faculties").insert(
-        {"code": code, "name": name}).execute(), f"เพิ่มคณะ {code} แล้ว")
+        {"code": code, "name": name, "number": number}).execute(), f"เพิ่มคณะ {code} แล้ว")
 
 
 @admin_bp.route("/academic/faculties/<faculty_id>/edit", methods=["POST"])
@@ -274,11 +277,15 @@ def faculty_add():
 def faculty_edit(faculty_id):
     from app.services import academic
     code, name, error = academic.parse_code_name(request.form)
-    if error:
-        flash(error, "danger")
+    number, number_error = academic.parse_number(request.form)
+    if error or number_error:
+        flash(error or number_error, "danger")
         return redirect(url_for("admin.academic_page"))
+    fields = {"code": code, "name": name}
+    if number is not None:   # blank keeps the current number
+        fields["number"] = number
     return _academic_write(lambda: supabase_admin.table("faculties").update(
-        {"code": code, "name": name}).eq("id", faculty_id).execute(), f"แก้คณะ {code} แล้ว")
+        fields).eq("id", faculty_id).execute(), f"แก้คณะ {code} แล้ว")
 
 
 @admin_bp.route("/academic/faculties/<faculty_id>/delete", methods=["POST"])
@@ -297,12 +304,17 @@ def faculty_delete(faculty_id):
 def major_add():
     from app.services import academic
     code, name, error = academic.parse_code_name(request.form)
+    number, number_error = academic.parse_number(request.form)
     faculty_id = request.form.get("faculty_id", "")
-    if error or not faculty_id:
-        flash(error or "กรุณาเลือกคณะ", "danger")
+    if error or number_error or not faculty_id:
+        flash(error or number_error or "กรุณาเลือกคณะ", "danger")
         return redirect(url_for("admin.academic_page"))
+    if number is None:   # blank: the next free number inside this faculty
+        faculty = next((f for f in academic.catalog()[0] if f["id"] == faculty_id), None)
+        number = academic.next_number(faculty["majors"] if faculty else [])
     return _academic_write(lambda: supabase_admin.table("majors").insert(
-        {"faculty_id": faculty_id, "code": code, "name": name}).execute(), f"เพิ่มสาขา {code} แล้ว")
+        {"faculty_id": faculty_id, "code": code, "name": name, "number": number}).execute(),
+        f"เพิ่มสาขา {code} แล้ว")
 
 
 @admin_bp.route("/academic/majors/<major_id>/edit", methods=["POST"])
@@ -312,11 +324,15 @@ def major_add():
 def major_edit(major_id):
     from app.services import academic
     code, name, error = academic.parse_code_name(request.form)
-    if error:
-        flash(error, "danger")
+    number, number_error = academic.parse_number(request.form)
+    if error or number_error:
+        flash(error or number_error, "danger")
         return redirect(url_for("admin.academic_page"))
+    fields = {"code": code, "name": name}
+    if number is not None:   # blank keeps the current number
+        fields["number"] = number
     return _academic_write(lambda: supabase_admin.table("majors").update(
-        {"code": code, "name": name}).eq("id", major_id).execute(), f"แก้สาขา {code} แล้ว")
+        fields).eq("id", major_id).execute(), f"แก้สาขา {code} แล้ว")
 
 
 @admin_bp.route("/academic/majors/<major_id>/delete", methods=["POST"])

@@ -121,7 +121,21 @@ def _login_email(raw):
     # Supabase still verifies passwords.
     if re.fullmatch(r"(?:\d{3}|t[1-5]|admin)", email, flags=re.IGNORECASE):
         email = f"{email.lower()}@smartcheck.local"
+    elif re.fullmatch(r"\d{9}", email):
+        # A nine-digit student ID (2026-12-01) signs in as that student's account email.
+        # Unknown IDs fall through to an address that fails like a wrong password.
+        email = _email_for_student_id(email) or f"{email}@smartcheck.local"
     return email
+
+
+def _email_for_student_id(student_id):
+    try:
+        res = (supabase_admin.table("users").select("email").eq("student_id", student_id)
+               .eq("role", "student").limit(1).execute())
+        rows = res.data or []
+        return rows[0]["email"] if rows else None
+    except Exception:
+        return None
 
 
 # A whole class signs in from one campus Wi-Fi address (NAT), so the per-address

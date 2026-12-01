@@ -31,6 +31,18 @@ class ShortLoginTests(unittest.TestCase):
                 self.backend.auth.sign_in_with_password.assert_called_with(
                     {'email': f'{alias}@smartcheck.local', 'password': 'test-password'})
 
+    def test_nine_digit_student_id_signs_in_as_that_student(self):
+        """New IDs (660105001) map to the account's email (2026-12-01)."""
+        with patch.object(auth, '_email_for_student_id', return_value='001@smartcheck.local') as find:
+            self.assertEqual(self.login(' 660105001 '), 'logged-in')
+        find.assert_called_with('660105001')
+        self.backend.auth.sign_in_with_password.assert_called_with(
+            {'email': '001@smartcheck.local', 'password': 'test-password'})
+
+    def test_unknown_nine_digit_id_fails_like_a_wrong_password(self):
+        with patch.object(auth, '_email_for_student_id', return_value=None):
+            self.assertEqual(auth._login_email('123456789'), '123456789@smartcheck.local')
+
     def test_email_login_is_preserved(self):
         self.assertEqual(self.login('person@example.com'), 'logged-in')
         self.backend.auth.sign_in_with_password.assert_called_with(

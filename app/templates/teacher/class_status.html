@@ -79,7 +79,7 @@
                     {% if s.pct is none %}—{% else %}{{ s.pct }}%{% if s.at_risk %}<span class="sr-only"> เสี่ยงไม่ถึง {{ min_pct }}%</span>{% endif %}{% endif %}
                 </td>
                 {% for n in (s.present, s.late, s.absent, s.excused) %}
-                <td class="cs-num{{ ' cs-last' if loop.last }}{{ ' cs-zero' if not n }}">{{ n }}</td>
+                <td class="cs-num{{ ' cs-last' if loop.last }}{{ ' cs-zero' if not n }}">{% if n %}{{ n }}{% else %}<span aria-hidden="true">–</span><span class="sr-only">0</span>{% endif %}</td>
                 {% endfor %}
                 {% for col in dates %}
                 {% set code = s.codes[loop.index0] %}
@@ -136,7 +136,10 @@
 /* Row headers are <th>: beat the global "main th" grey (!important) so the sticky name column reads as part of the row. */
 .cs-table tbody th.cs-name { background:var(--sc-surface) !important; }
 .cs-table tbody tr:hover th.cs-name { background:var(--sc-bg) !important; }
-.cs-id { font-variant-numeric:tabular-nums; color:var(--sc-text-3); font-size:12px; margin-right:4px; }
+/* The student ID anchors the row; the name follows at regular weight. */
+.cs-id { font-family:'JetBrains Mono', ui-monospace, monospace; font-variant-numeric:tabular-nums; font-size:14px; font-weight:600;
+    letter-spacing:.02em; color:var(--sc-text); margin-right:10px; }
+.cs-table tbody th.cs-name { font-weight:400; color:var(--sc-text-2); }
 .cs-retired { display:inline-block; margin-left:6px; font-size:11px; font-weight:500; padding:1px 7px; border-radius:999px;
     color:var(--sc-text-3); background:var(--sc-bg); border:1px solid var(--sc-line); }
 .cs-date { text-align:center !important; font-variant-numeric:tabular-nums; min-width:44px; }
@@ -152,10 +155,12 @@
 .cs-h-noclass { color:var(--sc-text-3); font-weight:400; opacity:.45; min-width:34px; }
 .cs-cell { text-align:center; }
 .is-today { background:var(--sc-primary-lt); }
-.cs-num { text-align:right !important; font-variant-numeric:tabular-nums; padding-right:12px !important; color:var(--sc-text); font-weight:500; }
-.cs-num.cs-zero { color:var(--sc-text-3); font-weight:400; }
+/* Counts are reference figures: regular weight, and a zero is a faint dash, not another digit. */
+.cs-num { text-align:right !important; font-variant-numeric:tabular-nums; padding-right:12px !important; color:var(--sc-text-2); font-weight:400; }
+.cs-num.cs-zero { color:var(--sc-text-3); }
 .cs-table .cs-last { box-shadow: inset -1px 0 0 var(--sc-line); padding-right:14px !important; }
-.cs-pct { font-weight:600; min-width:64px; color:var(--sc-text) !important; }
+.cs-pct { font-weight:600; font-size:15px; min-width:64px; padding-right:18px !important; color:var(--sc-text) !important; }
+.cs-table thead .cs-pct { font-size:12px; }
 .is-risk .cs-pct { color:var(--sc-err) !important; }
 .cs-note { margin-top:10px; font-size:12px; color:var(--sc-text-3); }
 @media (max-width: 639px) {

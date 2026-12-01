@@ -14,8 +14,9 @@
     <div class="pass-head-row">
         <h1>สวัสดี {{ session.get('user_name', '').split()[0] }}</h1>
         {% if hero and hero.state == 'boarding' and enrolled and hero.board %}
-        <span class="sc-badge range" id="roomRange" role="status" hidden data-state="idle"
-              data-room="{{ hero.board }}" data-until="{{ hero.on_time_until or '' }}"><span data-range-label>กำลังหาห้อง…</span></span>
+        {# A button only when tapping fixes something (Bluetooth / Location off, no permission). #}
+        <button type="button" class="sc-badge range" id="roomRange" hidden disabled data-state="idle"
+                data-room="{{ hero.board }}" data-until="{{ hero.on_time_until or '' }}"><span data-range-label aria-live="polite">กำลังหาห้อง…</span></button>
         {% endif %}
     </div>
 </header>
@@ -137,14 +138,28 @@
     const label = pill.querySelector('[data-range-label]');
     const IN_RANGE_MS = 10000;    // the board sends every 0.1 s; the saving mode still hears it every few s
     const FAST_MS = 120000;
-    let lastHeard = 0, note = '', run = 0, scanner = null;
+    const ble = BroadcastRoomScanner.plugin();
+    // Something the phone has to fix first: the words, and what a tap on the pill does.
+    const BLOCKERS = {
+        off:          {text: 'แตะเพื่อเปิดบลูทูธ',      fix: () => ble.requestEnable()},
+        location_off: {text: 'แตะเพื่อเปิดตำแหน่ง',     fix: () => ble.openLocationSettings()},
+        denied:       {text: 'แตะเพื่อให้สิทธิ์บลูทูธ',   fix: () => ble.openAppSettings()},
+        error:        {text: 'สแกนไม่ได้ · ลองใหม่อยู่', fix: null},
+    };
+    let lastHeard = 0, blocker = null, run = 0, scanner = null, lastLocationCheck = 0;
     const shownAt = Date.now();
     pill.hidden = false;
+    pill.addEventListener('click', async () => {
+        if (!blocker || !blocker.fix) return;
+        try { await blocker.fix(); } catch { /* dismissed: the next try says the same */ }
+        stop(); blocker = null; render(); start();   // Bluetooth turned on in place: scan again now
+    });
 
     function render() {
         const now = Date.now();
         let state = 'idle', text;
-        if (note) text = note;
+        pill.disabled = !(blocker && blocker.fix);
+        if (blocker) text = blocker.text;
         else if (lastHeard && now - lastHeard <= IN_RANGE_MS) { state = 'boarding'; text = 'อยู่ในห้องแล้ว'; }
         else if (!lastHeard && now - shownAt < 3000) text = 'กำลังหาห้อง…';
         else {
@@ -167,23 +182,34 @@
                 scanner = new BroadcastRoomScanner();
                 const status = await scanner.watch(fast ? FAST_MS : 30 * 60 * 1000, {
                     scanMode: fast ? BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY : BroadcastRoomScanner.SCAN_MODE_BALANCED,
-                    onRoom: found => { if (found.room === room) { lastHeard = Date.now(); note = ''; render(); } },
+                    onRoom: found => { if (found.room === room) { lastHeard = Date.now(); blocker = null; render(); } },
                 });
                 if (mine !== run) return;
-                if (status !== 'done') {   // Bluetooth off or no permission: say so, try again in 5 s
-                    note = status === 'off' ? 'บลูทูธปิดอยู่' : 'สแกนไม่ได้';
+                if (status !== 'done') {   // something to fix first: say so (tap fixes it), try again in 5 s
+                    blocker = BLOCKERS[status] || BLOCKERS.error;
                     render();
                     await new Promise(r => setTimeout(r, 5000));
-                    note = '';
+                    blocker = null;   // fixed meanwhile: the next scan runs; still not: it says so again at once
                 } else fast = false;
             }
         })();
     }
     function stop() { run++; if (scanner) scanner.cancel(); }
 
-    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' ? start() : stop());
+    // Location switched off while scanning: the scan goes quiet and the pill would say
+    // "outside" in the room. While the board is not heard, check every 5 s and say so.
+    async function watchLocation() {
+        const now = Date.now();
+        if (blocker || (lastHeard && now - lastHeard <= IN_RANGE_MS) || now - lastLocationCheck < 5000) return;
+        lastLocationCheck = now;
+        if (await BroadcastRoomScanner.locationOff()) { stop(); blocker = BLOCKERS.location_off; render(); start(); }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') { blocker = null; start(); } else stop();   // back from Settings
+    });
     addEventListener('pagehide', stop);
-    setInterval(render, 1000);
+    setInterval(() => { render(); watchLocation(); }, 1000);
     render();
     start();
 })();

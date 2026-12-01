@@ -95,8 +95,19 @@ class BroadcastRoomScanner {
         try { sessionStorage.removeItem(BroadcastRoomScanner.RECENT_KEY); } catch { /* storage unavailable */ }
     }
 
+    /** True if Location is known to be off. Android finds nothing with it off and says nothing. */
+    static async locationOff() {
+        try {
+            const location = await BroadcastRoomScanner.plugin()?.isLocationEnabled?.();
+            return !!location && location.value === false;
+        } catch {
+            return false;   // unknown: assume on, the scan still runs
+        }
+    }
+
     /** Scan while a page is open and remember every board heard; ends on cancel() or timeout.
-     *  onRoom(found) runs for every board heard. Returns 'done', 'off' (Bluetooth off) or 'error'. */
+     *  onRoom(found) runs for every board heard. Returns 'done', 'off' (Bluetooth off),
+     *  'location_off', 'denied' (no Bluetooth/Location permission) or 'error'. */
     async watch(timeoutMs, {onRoom = null, scanMode = BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY} = {}) {
         const ble = BroadcastRoomScanner.plugin();
         if (!ble) return 'error';
@@ -104,9 +115,14 @@ class BroadcastRoomScanner {
         const done = new Promise(resolve => { settle = resolve; });
         this._settle = settle;
         try {
-            await ble.initialize({androidNeverForLocation: false});
+            try {
+                await ble.initialize({androidNeverForLocation: false});
+            } catch {
+                return 'denied';
+            }
             const enabled = await ble.isEnabled().catch(() => null);
             if (enabled && enabled.value === false) return 'off';
+            if (await BroadcastRoomScanner.locationOff()) return 'location_off';
             listener = await ble.addListener('onScanResult', result => {
                 const hex = result && result.manufacturerData && result.manufacturerData[BroadcastRoomScanner.COMPANY_ID];
                 const found = BroadcastRoomScanner.parsePayload(hex);

@@ -45,7 +45,8 @@ function fakeBle({adverts = [], enabled = true, location = true, denied = false,
 function scannerContext(ble) {
     const stored = new Map();
     const context = vm.createContext({console, setTimeout, clearTimeout, performance,
-        sessionStorage: {getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, String(value))},
+        sessionStorage: {getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, String(value)),
+                         removeItem: key => stored.delete(key)},
         Capacitor: ble ? {isNativePlatform: () => true, Plugins: {BluetoothLe: ble.plugin}} : undefined});
     vm.runInContext(load('broadcast_room_scanner.js') + '\nglobalThis.Scanner = BroadcastRoomScanner;', context);
     return context.Scanner;
@@ -181,6 +182,28 @@ const same = (actual, expected, message) => assert.equal(JSON.stringify(actual),
     same(ble.calls.find(c => c[0] === 'requestLEScan')[1].manufacturerData, Watcher.FILTER);
     assert.equal(Watcher.takeRecent('TEST-101').payload, VECTOR);
     assert.equal(ble.scanning(), false);
+
+    // ── home-page pill: each board heard reaches onRoom; a blocker is named, not a silent scan ──
+    ble = fakeBle({adverts: [VECTOR]});
+    const Pill = scannerContext(ble);
+    const heard = [];
+    const pillScan = new Pill();
+    const pillWatching = pillScan.watch(1000, {onRoom: found => heard.push(found.room), scanMode: Pill.SCAN_MODE_BALANCED});
+    await settle();
+    pillScan.cancel();
+    assert.equal(await pillWatching, 'done');
+    same(heard, ['TEST-101']);
+    assert.equal(ble.calls.find(c => c[0] === 'requestLEScan')[1].scanMode, Pill.SCAN_MODE_BALANCED);
+    for (const [options, expected] of [[{enabled: false}, 'off'], [{location: false}, 'location_off'], [{denied: true}, 'denied']]) {
+        const blocked = fakeBle({adverts: [VECTOR], ...options});
+        const Blocked = scannerContext(blocked);
+        assert.equal(await new Blocked().watch(1000), expected, JSON.stringify(options));
+        assert.equal(blocked.calls.some(c => c[0] === 'requestLEScan'), false, 'no scan that cannot find anything');
+    }
+    // After a recorded check-in no board code is kept.
+    Watcher.remember({room: 'TEST-101', payload: VECTOR});
+    Watcher.forget();
+    assert.equal(Watcher.takeRecent('TEST-101'), null);
 
     // ── flow in the app: scans by itself, no tap-to-start guide ──
     let h = flowHarness({ble: fakeBle({adverts: [VECTOR]})});

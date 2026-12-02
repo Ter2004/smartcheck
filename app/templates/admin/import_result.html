@@ -47,6 +47,9 @@
             <tr class="hover:bg-slate-50 transition-colors">
                 <td class="px-5 py-3.5">
                     <span class="text-sm font-medium text-slate-800">{{ u.full_name }}</span>
+                    {% if u.same_name %}
+                    <span class="block text-xs text-amber-700 mt-1">ชื่อซ้ำกับ {{ u.same_name|join(', ') }} · ตรวจว่าเป็นคนละคน</span>
+                    {% endif %}
                 </td>
                 <td class="px-4 py-3.5">
                     <span class="font-mono text-sm text-slate-700">{{ u.login }}</span>

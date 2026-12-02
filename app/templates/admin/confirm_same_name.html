@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}ชื่อซ้ำ — SmartCheck{% endblock %}
+
+{% block content %}
+{# Add one user (2026-12-02): this full name is already in the system. Two people
+   may share a name, so the admin decides; the form is sent again unchanged. #}
+<div class="max-w-lg">
+    <h1 class="text-xl font-semibold text-slate-900">มีชื่อนี้ในระบบแล้ว</h1>
+    <p class="text-sm text-slate-500 mt-1">ตรวจว่าเป็นคนละคนก่อนเพิ่ม ถ้าเป็นคนเดิมให้ใช้บัญชีที่มีอยู่</p>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm px-5 py-4 mt-6">
+        <p class="text-sm text-slate-700">กำลังเพิ่ม{{ 'อาจารย์' if role == 'teacher' else 'นักศึกษา' }}
+            <span class="font-medium">{{ full_name }}</span></p>
+        <p class="text-xs font-medium text-slate-500 mt-4 mb-2">บัญชีที่มีชื่อเดียวกัน</p>
+        <ul class="space-y-1">
+            {% for who in same %}<li class="text-sm font-mono text-slate-700">{{ who }}</li>{% endfor %}
+        </ul>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-3 mt-6">
+        <form method="POST" action="{{ url_for('admin.user_add') }}">
+            {% for key, values in fields.items() if key not in ('csrf_token', 'same_name_ok') %}
+            {% for v in values %}<input type="hidden" name="{{ key }}" value="{{ v }}">{% endfor %}
+            {% endfor %}
+            <input type="hidden" name="same_name_ok" value="1">
+            <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
+            <button type="submit"
+                    class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-colors">
+                ใช่ เป็นคนละคน เพิ่มบัญชีใหม่
+            </button>
+        </form>
+        <a href="{{ (fields.get('next') or ['/admin/users'])[0] if (fields.get('next') or ['/admin/users'])[0].startswith('/admin/users') else '/admin/users' }}"
+           class="sc-act">ยกเลิก</a>
+    </div>
+</div>
+{% endblock %}

@@ -35,6 +35,7 @@ class ImportIdTests(unittest.TestCase):
                 patch.object(admin, "url_for", return_value="/x"), \
                 patch.object(admin, "flash") as flash:
             admin.import_csv.__wrapped__.__wrapped__.__wrapped__()
+        self.render = render
         users = [r for r in inserted if "email" in r]
         errors = render.call_args.kwargs.get("error_rows") if render.called else \
             [c[0][0] for c in flash.call_args_list]
@@ -86,6 +87,19 @@ class ImportIdTests(unittest.TestCase):
         self.assertEqual(users, [])
         self.assertIn("ต้องมี faculty", errors[0])
         self.assertIn("ภาษาอังกฤษ", errors[1])
+
+
+    def test_same_names_are_noted_not_blocked(self):
+        """2026-12-02: a name already there, or twice in the file, is a warning."""
+        with patch.object(admin, "_same_names", return_value={"somchai jaidee": ["somchai.jaidee (อาจารย์)"]}):
+            users, errors = self.run_import(
+                "full_name,role,student_id,faculty,major,entry_year\n"
+                "Somchai Jaidee,student,,CoC,DE,2566\n"
+                "Ab Cd,student,,CoC,DE,2566\n"
+                "AB  cd,student,,CoC,DE,2566\n")
+        self.assertEqual((len(users), errors), (3, []))
+        notes = [u["same_name"] for u in self.render.call_args.kwargs["created_users"]]
+        self.assertEqual(notes, [["somchai.jaidee (อาจารย์)"], None, ["660105002 (นักศึกษา)"]])
 
 
 if __name__ == "__main__":

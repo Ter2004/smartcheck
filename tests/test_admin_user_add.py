@@ -86,5 +86,35 @@ class UserAddTests(unittest.TestCase):
                 self.assertEqual(flash.call_args[0][1], "danger")
 
 
+class SameNameTests(unittest.TestCase):
+    """A full name already in the system: ask first, never block (2026-12-02)."""
+    FORM = {"role": "teacher", "full_name": "thanin   THONGDEE", "faculty_id": "f-coc"}
+    EXISTING = {"thanin thongdee": ["thanin.thongdee (อาจารย์)"]}
+
+    def add(self, form):
+        return UserAddTests.add(self, form, taken={"thanin.thongdee"})
+
+    def test_asks_before_a_second_account(self):
+        with patch.object(admin, "_same_names", return_value=self.EXISTING):
+            users, render, _, db = self.add(self.FORM)
+        self.assertEqual(users, [])
+        db.auth.admin.create_user.assert_not_called()
+        self.assertEqual(render.call_args[0][0], "admin/confirm_same_name.html")
+        self.assertEqual(render.call_args.kwargs["same"], ["thanin.thongdee (อาจารย์)"])
+
+    def test_confirmed_adds_with_a_note(self):
+        with patch.object(admin, "_same_names", return_value=self.EXISTING):
+            users, render, *_ = self.add({**self.FORM, "same_name_ok": "1"})
+        self.assertEqual(users[0]["teacher_code"], "thanin.thongdee2")
+        shown = render.call_args.kwargs["created_users"][0]
+        self.assertEqual(shown["same_name"], ["thanin.thongdee (อาจารย์)"])
+
+    def test_new_name_needs_no_question(self):
+        with patch.object(admin, "_same_names", return_value={}):
+            users, render, *_ = self.add({**self.FORM, "full_name": "Thitinan Thaisiam"})
+        self.assertEqual(users[0]["teacher_code"], "thitinan.thaisiam")
+        self.assertIsNone(render.call_args.kwargs["created_users"][0]["same_name"])
+
+
 if __name__ == "__main__":
     unittest.main()

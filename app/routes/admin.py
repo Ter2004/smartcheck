@@ -145,6 +145,27 @@ def create_account(full_name, role, login, email=None, **fields):
     return password
 
 
+def _name_key(name):
+    """A name compared without case or extra spaces."""
+    return " ".join((name or "").split()).lower()
+
+
+def _same_names():
+    """{name key: ["thanin.thongdee (อาจารย์)", ...]} of every student and teacher.
+
+    Two people may really share a name, so a match is a warning, never a block
+    (2026-12-02): it catches the admin adding the same person twice.
+    """
+    rows = (supabase_admin.table("users").select("full_name, role, student_id, teacher_code")
+            .in_("role", ["student", "teacher"]).execute().data or [])
+    found = {}
+    for r in rows:
+        who = r.get("student_id") or r.get("teacher_code") or "—"
+        found.setdefault(_name_key(r.get("full_name")), []).append(
+            f"{who} ({'อาจารย์' if r['role'] == 'teacher' else 'นักศึกษา'})")
+    return found
+
+
 def _taken(column):
     """Every student ID or teacher code in use (one campus: a small read)."""
     return {u.get(column) for u in (supabase_admin.table("users").select(column)
@@ -200,6 +221,11 @@ def user_add():
     if error:
         flash(f"เพิ่มผู้ใช้ไม่สำเร็จ: {error}", "danger")
         return redirect(back)
+    # Same full name already there: ask before making a second account (2026-12-02).
+    same = _same_names().get(_name_key(full_name))
+    if same and form.get("same_name_ok") != "1":
+        return render_template("admin/confirm_same_name.html", full_name=full_name,
+                               role=role, same=same, fields=form.to_dict(flat=False))
     try:
         password = create_account(full_name, role, login, **fields)
     except Exception as e:
@@ -208,6 +234,7 @@ def user_add():
     _log.info("[ADMIN] user added role=%s login=%s by=%s", role, login, session["user_id"])
     return render_template("admin/import_result.html", added=True, error_rows=[], created_users=[{
         "full_name": full_name, "login": login, "role": role, "temp_password": password,
+        "same_name": same,
     }])
 
 
@@ -573,6 +600,8 @@ def import_csv():
     taken_codes = {u.get("teacher_code") for u in (supabase_admin.table("users").select("teacher_code")
                    .not_.is_("teacher_code", "null").execute().data or [])} - {None}
     year_be = academic.academic_year()
+    # Names already in the system, and the ones this file adds: shown as a warning.
+    names_seen = _same_names()
 
     for i, row in enumerate(reader, start=2):
         full_name, name_error = academic.clean_name(row.get("full_name"))
@@ -638,11 +667,15 @@ def import_csv():
                 student_id=student_id, teacher_code=teacher_code, name_en=name_en,
                 **academic_fields)
             success_count += 1
+            same = list(names_seen.get(_name_key(full_name), []))
+            names_seen.setdefault(_name_key(full_name), []).append(
+                f"{login} ({'อาจารย์' if role == 'teacher' else 'นักศึกษา'})")
             created_users.append({
                 "full_name":     full_name,
                 "login":         login,
                 "role":          role,
                 "temp_password": temp_password,
+                "same_name":     same or None,
             })
 
         except Exception as e:

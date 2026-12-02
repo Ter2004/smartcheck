@@ -130,7 +130,7 @@
                 <td class="px-4 py-3.5 u-namecell">
                     <div class="u-name">
                         <span>{{ u.full_name }}</span>
-                        {% if not u.is_active %}<span class="u-retired-tag">ปลดออกแล้ว</span>{% endif %}
+                        {% if not u.is_active %}<span class="u-retired-tag">{{ 'จบการศึกษา' if u.role == 'student' and u.year_from_id and (u.year_level or 0) > 4 else 'ปลดออกแล้ว' }}</span>{% endif %}
                     </div>
                 </td>
                 <td class="px-4 py-3.5" data-label="คณะ · สาขา · ปี">

@@ -68,4 +68,30 @@
         </div>
     </form>
 </div>
+{% if graduates %}
+{# Graduation (2026-12-02): past year 4 by the ID. Untick anyone not finished yet. #}
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm px-5 py-5 mt-6">
+    <h2 class="text-sm font-semibold text-slate-800">จบการศึกษา · {{ graduates|length }} คน</h2>
+    <p class="text-sm text-slate-500 mt-1 mb-4">นักศึกษาที่เลยปี 4 แล้วในปีการศึกษา {{ year_be }} เอาเครื่องหมายออกถ้ายังเรียนไม่จบ
+        บัญชีที่บันทึกจบจะเข้าระบบไม่ได้ แต่ประวัติยังอยู่ครบ และคืนสถานะได้ที่หน้าผู้ใช้</p>
+    <form method="POST" action="{{ url_for('admin.term_graduate') }}"
+          data-confirm="บันทึกจบการศึกษา?" data-confirm-body="นักศึกษาที่เลือกจะเข้าระบบไม่ได้ ประวัติยังอยู่ และคืนสถานะได้ภายหลัง" data-confirm-ok="บันทึกจบ">
+        <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
+        <ul class="border border-slate-200 rounded-lg divide-y divide-slate-100 mb-4">
+            {% for g in graduates %}
+            <li><label class="flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 cursor-pointer hover:bg-slate-50">
+                <input type="checkbox" name="student_ids" value="{{ g.id }}" checked>
+                <span class="font-mono text-slate-500">{{ g.student_id }}</span>
+                <span>{{ g.full_name }}</span>
+                <span class="ml-auto text-xs text-slate-400">ปี {{ g.year_level }}</span>
+            </label></li>
+            {% endfor %}
+        </ul>
+        <button type="submit"
+                class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-colors">
+            บันทึกจบการศึกษาคนที่เลือก
+        </button>
+    </form>
+</div>
+{% endif %}
 {% endblock %}

@@ -1617,7 +1617,52 @@ def term():
     except Exception:
         terms = None  # migration 20260929_terms.sql not applied yet
     current = academic.pick_current(terms or [])
-    return render_template("admin/term.html", terms=terms, current=current)
+    try:
+        graduates = _graduates()
+    except Exception:
+        graduates = []
+    return render_template("admin/term.html", terms=terms, current=current,
+                           graduates=graduates, year_be=academic.academic_year())
+
+
+GRADUATE_AFTER = 4      # a four-year degree: past year 4 a student has finished (2026-12-02)
+
+
+def _graduates():
+    """Active students whose year level from the ID is past year 4, e.g. ID 66...
+    once term 1/2570 has started. The admin confirms who has really finished."""
+    from app.services import academic
+    rows = (supabase_admin.table("users")
+            .select("id, full_name, student_id, major_id, year_level")
+            .eq("role", "student").eq("is_active", True).order("student_id")
+            .execute().data or [])
+    academic.apply_years(rows)
+    return [r for r in rows if r.get("year_from_id") and (r.get("year_level") or 0) > GRADUATE_AFTER]
+
+
+@admin_bp.route("/term/graduate", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect_form
+def term_graduate():
+    """Close the accounts of the ticked students who have finished year 4. They
+    show as graduated and the admin can restore one on the users page."""
+    ticked = set(request.form.getlist("student_ids"))
+    try:
+        ids = [g["id"] for g in _graduates() if g["id"] in ticked]
+        if not ids:
+            flash("ยังไม่ได้เลือกนักศึกษา", "warning")
+            return redirect(url_for("admin.term"))
+        supabase_admin.table("users").update({"is_active": False}).in_("id", ids).execute()
+    except Exception as e:
+        flash(f"บันทึกไม่สำเร็จ: {_friendly_error(e)}", "danger")
+        return redirect(url_for("admin.term"))
+    for user_id in ids:
+        log_audit_event(supabase_admin, actor_id=session["user_id"], actor_role="admin",
+                        event_type="user_retired", target_id=user_id, new_value="graduated")
+    flash(f"บันทึกจบการศึกษา {len(ids)} คนแล้ว เข้าระบบไม่ได้ แต่ประวัติยังอยู่ครบ "
+          "คืนสถานะได้ที่หน้าผู้ใช้", "success")
+    return redirect(url_for("admin.term"))
 
 
 _TERM_NAME = re.compile(r"[123]/\d{4}")

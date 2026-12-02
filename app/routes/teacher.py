@@ -33,13 +33,25 @@ def history():
 
     courses = (
         supabase_admin.table("courses")
-        .select("id, code, name, section")
+        .select("id, code, name, section, term_id")
         .eq("teacher_id", teacher_id)
         .eq("is_active", True)
         .order("code")
         .execute()
         .data or []
     )
+    # Every term's courses, grouped under the term, newest first (2026-12-02): a
+    # course copied into a new term no longer looks like the old one.
+    terms = (supabase_admin.table("terms").select("id, name, start_date")
+             .order("start_date", desc=True).execute().data or [])
+    names = {t["id"]: t["name"] for t in terms}
+    course_groups = [{"name": t["name"], "courses": [c for c in courses if c.get("term_id") == t["id"]]}
+                     for t in terms]
+    loose = [c for c in courses if c.get("term_id") not in names]
+    course_groups = [g for g in course_groups if g["courses"]] + (
+        [{"name": "ยังไม่ผูกเทอม", "courses": loose}] if loose else [])
+    for c in courses:
+        c["term_name"] = names.get(c.get("term_id"), "")
 
     course_ids = [c["id"] for c in courses] or ["00000000-0000-0000-0000-000000000000"]
     # A course_id from the query string is only a filter over the teacher's own
@@ -83,6 +95,7 @@ def history():
     return render_template(
         "teacher/history.html",
         courses=courses,
+        course_groups=course_groups,
         sessions=sessions_data,
         shown_count=sum(1 for s in sessions_data if s["shown"]),
         course_filter=course_filter,
@@ -100,18 +113,24 @@ from app.services.attendance_summary import MIN_ATTENDANCE_PCT   # noqa: E402
 @login_required
 @role_required("teacher")
 def class_status(course_id=None):
-    """Whole-term attendance of one course: a dot per student per class date."""
+    """Whole-term attendance of one course: a dot per student per class date.
+
+    ?term=<id> looks back at a past term (2026-12-02); a course link opens in the
+    course's own term. Otherwise the current term."""
     from app.services import academic
-    term = academic.current_term(supabase_admin)
-    courses = [c for c in (
-        supabase_admin.table("courses")
-        .select("id, code, name, section, semester, term_id")
-        .eq("teacher_id", session["user_id"])
-        .eq("is_active", True)
-        .order("code")
-        .execute()
-        .data or []
-    ) if academic.in_term(c, term)]       # this term's courses (2026-12-02)
+    today = datetime.now(attendance_export.TZ).date()
+    started = academic.started_terms(supabase_admin, today)
+    for t in started:
+        t["finished"] = academic.term_finished(t, today)
+    mine = (supabase_admin.table("courses")
+            .select("id, code, name, section, semester, term_id")
+            .eq("teacher_id", session["user_id"]).eq("is_active", True)
+            .order("code").execute().data or [])
+    wanted = request.args.get("term") or next(
+        (c.get("term_id") for c in mine if c["id"] == course_id), None)
+    term = next((t for t in started if t["id"] == wanted), None) or (started[0] if started else None)
+    past = bool(started) and term["id"] != started[0]["id"]
+    courses = [c for c in mine if academic.in_term(c, term, strict=past)]
     course = next((c for c in courses if c["id"] == course_id), None)
     if course_id and not course:
         flash("ไม่มีสิทธิ์ดูวิชานี้", "warning")
@@ -120,9 +139,9 @@ def class_status(course_id=None):
     terms = [term] if term else []
     if not course or not terms:
         return render_template("teacher/class_status.html", courses=courses, course=course,
-                               term=terms[0] if terms else None, dates=[], students=[])
+                               term=terms[0] if terms else None, dates=[], students=[],
+                               terms=started)
 
-    today = datetime.now(attendance_export.TZ).date()
     dates, by_date, students = attendance_export.collect_codes(
         supabase_admin, course["id"], terms[0], today)
     # Each class date is one of three kinds, so the page can play down the ones that
@@ -154,7 +173,7 @@ def class_status(course_id=None):
         best_case = attended + remaining
         s["at_risk"] = total_rule > 0 and 100 * best_case / total_rule < MIN_ATTENDANCE_PCT
     return render_template("teacher/class_status.html", courses=courses, course=course,
-                           term=terms[0], dates=columns, students=students,
+                           term=terms[0], dates=columns, students=students, terms=started,
                            held_classes=held_classes, min_pct=MIN_ATTENDANCE_PCT,
                            last_held=last_held, at_risk=sum(1 for s in students if s["at_risk"]))
 

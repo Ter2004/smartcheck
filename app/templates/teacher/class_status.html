@@ -7,7 +7,7 @@
 <div class="sc-page-head">
     <div>
         <h1>สถานะรายวิชา</h1>
-        <p>{% if term %}ภาคเรียน {{ term.name }} · {{ term.weeks }} สัปดาห์{% else %}การเข้าเรียนทั้งเทอมของนักศึกษาแต่ละคน{% endif %}</p>
+        <p>{% if term %}ภาคเรียน {{ term.name }} · {{ term.weeks }} สัปดาห์{% if term.finished %} · จบแล้ว ดูย้อนหลัง{% endif %}{% else %}การเข้าเรียนทั้งเทอมของนักศึกษาแต่ละคน{% endif %}</p>
     </div>
     {% if course and term %}
     <div class="actions">
@@ -20,13 +20,22 @@
 </div>
 
 {% if not courses %}
-<div class="sc-panel cs-empty">ยังไม่มีวิชาที่สอน</div>
+<div class="sc-panel cs-empty">{% if term and term.finished %}ไม่มีวิชาที่สอนในเทอม {{ term.name }} · <a href="{{ url_for('teacher.class_status') }}" class="sc-link">กลับเทอมปัจจุบัน</a>{% else %}ยังไม่มีวิชาที่สอน{% endif %}</div>
 {% else %}
 <form method="GET" class="cs-pick" data-course-pick>
+    {% if terms and terms|length > 1 %}
+    {# Look back at a past term (2026-12-02). #}
+    <label for="cs-term">เทอม</label>
+    <select id="cs-term" class="sc-input">
+        {% for t in terms %}
+        <option value="{{ url_for('teacher.class_status', term=t.id) }}" {% if term and t.id == term.id %}selected{% endif %}>{{ t.name }}{{ ' (จบแล้ว)' if t.finished else ' (ปัจจุบัน)' }}</option>
+        {% endfor %}
+    </select>
+    {% endif %}
     <label for="cs-course">วิชา</label>
     <select id="cs-course" class="sc-input">
         {% for c in courses %}
-        <option value="{{ url_for('teacher.class_status', course_id=c.id) }}" {% if course and c.id == course.id %}selected{% endif %}>
+        <option value="{{ url_for('teacher.class_status', course_id=c.id, term=term.id if term else None) }}" {% if course and c.id == course.id %}selected{% endif %}>
             {{ c.code }}{% if c.section %} sec {{ c.section }}{% endif %} — {{ c.name }}
         </option>
         {% endfor %}

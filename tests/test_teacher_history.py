@@ -13,8 +13,9 @@ OWN_COURSE = {"id": "own-course", "code": "DE101", "name": "Mine", "section": "1
 class Database:
     """Answers courses/sessions/attendance and records each sessions .in_() filter."""
 
-    def __init__(self):
+    def __init__(self, terms=()):
         self.session_filters = []
+        self.terms = list(terms)
 
     def table(self, name):
         query = Mock()
@@ -28,7 +29,8 @@ class Database:
         query.in_.side_effect = in_
         data = {"courses": [OWN_COURSE],
                 "sessions": [{"id": "s1", "course_id": "own-course"}],
-                "attendance": []}[name]
+                "attendance": [],
+                "terms": self.terms}[name]
         query.execute.return_value = SimpleNamespace(data=data)
         return query
 
@@ -68,6 +70,21 @@ class TeacherHistoryTests(unittest.TestCase):
     def test_no_filter_lists_all_own_courses(self):
         self.client.get("/teacher/history")
         self.assertEqual(self.db.session_filters, [["own-course"]])
+
+
+    def test_courses_are_grouped_by_term(self):
+        """2026-12-02: a course copied into a new term is told apart by its term."""
+        self.db.terms = [{"id": "t1", "name": "1/2569", "start_date": "2026-09-01"}]
+        OWN_COURSE["term_id"] = "t1"
+        self.addCleanup(OWN_COURSE.pop, "term_id")
+        self.client.get("/teacher/history")
+        groups = self.rendered()["course_groups"]
+        self.assertEqual([(g["name"], [c["id"] for c in g["courses"]]) for g in groups],
+                         [("1/2569", ["own-course"])])
+
+    def test_course_without_term_is_listed_apart(self):
+        self.client.get("/teacher/history")
+        self.assertEqual([g["name"] for g in self.rendered()["course_groups"]], ["ยังไม่ผูกเทอม"])
 
 
 if __name__ == "__main__":

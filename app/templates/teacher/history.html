@@ -22,11 +22,13 @@
         <label for="course_id">วิชา</label>
         <select name="course_id" id="course_id" class="sc-input">
             <option value="">ทุกวิชา</option>
-            {% for c in courses %}
+            {% for g in course_groups %}<optgroup label="ภาคเรียน {{ g.name }}">
+            {% for c in g.courses %}
             <option value="{{ c.id }}" {% if course_filter == c.id %}selected{% endif %}>
-                {{ c.code }}{% if c.section %} sec {{ c.section }}{% endif %}
+                {{ c.code }}{% if c.section %} sec {{ c.section }}{% endif %}{% if c.term_name %} · {{ c.term_name }}{% endif %}
             </option>
             {% endfor %}
+            </optgroup>{% endfor %}
         </select>
     </div>
     <div class="sc-field" style="flex:0 1 180px">

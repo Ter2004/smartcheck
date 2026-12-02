@@ -10,6 +10,7 @@
 <div class="mb-6">
     <h1 class="text-xl font-semibold text-slate-900">บันทึกการสแกน</h1>
     <p class="text-sm text-slate-500 mt-0.5">ทุกครั้งที่แอปนักศึกษาหาสัญญาณบอร์ดในห้อง: ตอนแจ้งเตือนมาถึง ตอนเปิดแอป และในหน้าเช็คชื่อ</p>
+    <p class="mt-2"><a href="{{ url_for('admin.signal_survey') }}" class="sc-btn-sm">ทดสอบสัญญาณทีละจุดในห้อง</a></p>
 </div>
 
 <form method="GET" action="{{ url_for('admin.scan_logs') }}" class="sc-panel sc-filters mb-6">

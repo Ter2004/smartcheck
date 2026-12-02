@@ -1,0 +1,273 @@
+{% extends "base.html" %}
+{% block title %}ทดสอบสัญญาณห้อง {{ room }} — SmartCheck{% endblock %}
+
+{% block content %}
+{# Phase 24 (2026-12-02): one-off survey. Tap a seat, the phone listens for the boards,
+   the result is kept in instance/signal_survey.jsonl. Scanning works only inside the Android app. #}
+<style>
+.sv-grid{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:1000px){.sv-grid{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
+.sv-map{position:relative;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#fff;touch-action:manipulation}
+.sv-map img{display:block;width:100%;height:auto}
+.sv-pin{position:absolute;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;border:2px solid #fff;
+  font:700 12px/1 system-ui,sans-serif;color:#fff;background:#8a8a8a;box-shadow:0 1px 3px rgba(0,0,0,.4);padding:0;cursor:pointer}
+.sv-pin[data-s=ok]{background:#1a8f4a}.sv-pin[data-s=slow]{background:#d99a15}.sv-pin[data-s=no]{background:#d23a2a}.sv-pin[data-s=error]{background:#475569}
+.sv-pin[data-busy]{background:#2563eb;animation:sv-pulse 1s ease-in-out infinite}
+.sv-pin[aria-pressed=true]{outline:3px solid #2563eb;outline-offset:2px}
+@keyframes sv-pulse{50%{transform:translate(-50%,-50%) scale(1.25)}}
+@media (prefers-reduced-motion:reduce){.sv-pin[data-busy]{animation:none}}
+.sv-board{position:absolute;transform:translate(-50%,-50%);padding:2px 8px;border-radius:99px;background:#1f4fbf;color:#fff;
+  font:700 12px system-ui,sans-serif;white-space:nowrap;pointer-events:none}
+.sv-tally{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;text-align:center}
+.sv-tally b{display:block;font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}
+.sv-tally span{font-size:12px;color:#64748b}
+.sv-now table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:6px}
+.sv-now td,.sv-now th{padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:left;font-size:14px}
+.sv-warn{background:#fff7ed;border:1px solid #fdba74;color:#9a3412;border-radius:8px;padding:10px 12px;font-size:14px;margin-bottom:16px}
+.sv-list{font-size:14px;max-height:420px;overflow:auto}
+.sv-list div{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #f1f5f9}
+.sv-card{padding:14px 16px}
+.sv-side{display:grid;gap:14px;align-content:start}
+</style>
+
+<div class="mb-4">
+    <h1 class="text-xl font-semibold text-slate-900">ทดสอบสัญญาณห้อง {{ room }}</h1>
+    <p class="text-sm text-slate-500 mt-0.5">เปิดหน้านี้ในแอป SmartCheck บนมือถือ Android เดินไปยืนที่จุดไหน ก็แตะเลขจุดนั้น
+       มือถือจะฟังบอร์ด {{ (scan_ms / 1000)|int }} วินาทีแล้วบันทึกผลให้เอง แตะจุดที่ทดสอบแล้วเพื่อดูผล สแกนใหม่ หรือลบผลเฉพาะจุดนั้น</p>
+</div>
+
+<div id="sv-notapp" class="sv-warn" hidden>หน้านี้ไม่ได้เปิดในแอป SmartCheck จึงดูผลได้อย่างเดียว ถ้าจะสแกน ให้เปิดหน้านี้ในแอปบนมือถือ Android</div>
+
+<div class="sv-grid">
+    <div class="sv-map" id="sv-map">
+        <img src="{{ url_for('static', filename='survey/room-6601.jpg') }}" alt="ผังห้อง {{ room }} พร้อมจุดทดสอบ" width="{{ image_w }}" height="{{ image_h }}">
+    </div>
+    <div class="sv-side">
+        <div class="sc-panel sv-card">
+            <div class="sv-tally">
+                <div><b id="n-ok" style="color:#1a8f4a">0</b><span>เจอใน {{ (fast_ms / 1000)|int }} วิ</span></div>
+                <div><b id="n-slow" style="color:#d99a15">0</b><span>เจอช้า</span></div>
+                <div><b id="n-no" style="color:#d23a2a">0</b><span>ไม่เจอ</span></div>
+                <div><b id="n-un">0</b><span>ยังไม่ทดสอบ</span></div>
+            </div>
+        </div>
+        <div class="sc-panel sv-card sv-now" aria-live="polite">
+            <h2 class="text-base font-semibold text-slate-900" id="now-title">แตะจุดบนผังเพื่อเริ่ม</h2>
+            <p class="text-sm text-slate-500" id="now-sub">ถือมือถือตามปกติเหมือนนักศึกษานั่งเช็คชื่อ ระหว่างสแกนอย่าเดิน ปิด nRF Connect ก่อน</p>
+            <div id="now-body"></div>
+            <p id="now-actions" style="display:none;gap:8px;flex-wrap:wrap;margin-top:10px">
+                <button type="button" id="act-rescan" class="sc-btn-sm primary">สแกนจุดนี้ใหม่</button>
+                <button type="button" id="act-delete" class="sc-btn-sm">ลบผลจุดนี้</button>
+            </p>
+        </div>
+        <div class="sc-panel sv-card">
+            <h2 class="text-base font-semibold text-slate-900">ผลแต่ละจุด</h2>
+            <div class="sv-list" id="sv-list"></div>
+            <p style="margin-top:12px"><button type="button" id="sv-new" class="sc-btn-sm">เริ่มรอบใหม่</button></p>
+            <p class="text-xs text-slate-500 mt-1" id="sv-new-msg">ล้างผังเพื่อทดสอบรอบใหม่ ผลรอบนี้ยังเก็บไว้ในไฟล์</p>
+        </div>
+    </div>
+</div>
+
+<script src="{{ url_for('static', filename='js/broadcast_room_scanner.js') }}"></script>
+<script>
+{
+const POINTS = {{ points|tojson }}, BOARDS = {{ boards|tojson }};
+let results = {{ results|tojson }};
+const ROOM = {{ room|tojson }}, SCAN_MS = {{ scan_ms }}, IW = {{ image_w }}, IH = {{ image_h }};
+const WORD = {ok: 'เจอ', slow: 'เจอช้า', no: 'ไม่เจอ', error: 'สแกนไม่ได้'};
+const COLOR = {ok: '#1a8f4a', slow: '#d99a15', no: '#d23a2a', error: '#475569'};
+const ERR = {not_app: 'ไม่ได้เปิดในแอป', denied: 'แอปไม่ได้รับสิทธิ์ Bluetooth/ตำแหน่ง', bluetooth_off: 'Bluetooth ปิดอยู่',
+             location_off: 'ตำแหน่ง (Location) ปิดอยู่', error: 'สแกนผิดพลาด'};
+const csrf = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
+const map = document.getElementById('sv-map');
+const pct = (v, t) => (v / t * 100).toFixed(3) + '%';
+const sec = ms => (ms / 1000).toFixed(1) + ' วิ';
+let busy = false;
+
+for (const b of BOARDS) {
+    const el = document.createElement('span');
+    el.className = 'sv-board'; el.textContent = b.t;
+    el.style.left = pct(b.x, IW); el.style.top = pct(b.y, IH);
+    map.appendChild(el);
+}
+for (const p of POINTS) {
+    const el = document.createElement('button');
+    el.type = 'button'; el.className = 'sv-pin'; el.id = 'pin-' + p.id; el.textContent = p.id;
+    el.style.left = pct(p.x, IW); el.style.top = pct(p.y, IH);
+    el.addEventListener('click', () => pick(p));
+    map.appendChild(el);
+}
+if (!BroadcastRoomScanner.available()) document.getElementById('sv-notapp').hidden = false;
+
+// Board codes come from the advert (A-Z, 0-9, printable only, checked by parsePayload) or
+// from the server's cleaned row ([A-Za-z0-9_-]), so they are safe to put in the table.
+function table(boards) {
+    if (!boards.length) return '<p style="color:#d23a2a;margin-top:6px">ไม่ได้ยินบอร์ดเลย</p>';
+    const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+    return '<table><tr><th>บอร์ด</th><th>ได้ยินครั้งแรก</th><th>จำนวน</th><th>แรงสุด</th></tr>' +
+        boards.map(b => `<tr><td><b>${esc(b.code)}</b>${b.code.startsWith(ROOM) ? '' : ' <span style="color:#9a3412">(ห้องอื่น)</span>'}</td>` +
+            `<td>${b.first_ms == null ? '—' : sec(b.first_ms)}</td><td>${b.n} ครั้ง</td>` +
+            `<td>${b.best == null ? '—' : b.best + ' dBm'}</td></tr>`).join('') + '</table>';
+}
+
+function render() {
+    const n = {ok: 0, slow: 0, no: 0, un: 0};
+    for (const p of POINTS) {
+        const r = results[p.id], s = r ? r.status : 'un';
+        n[s === 'error' ? 'un' : s]++;
+        const el = document.getElementById('pin-' + p.id);
+        el.dataset.s = s;
+        el.setAttribute('aria-label', `จุด ${p.id} ${p.name}: ${r ? WORD[s] : 'ยังไม่ทดสอบ'}`);
+    }
+    for (const k of ['ok', 'slow', 'no', 'un']) document.getElementById('n-' + k).textContent = n[k];
+    const list = document.getElementById('sv-list');
+    const done = POINTS.filter(p => results[p.id]);
+    list.replaceChildren();
+    if (!done.length) { const e = document.createElement('p'); e.textContent = 'ยังไม่มี'; e.style.color = '#64748b'; list.appendChild(e); }
+    for (const p of done) {
+        const r = results[p.id];
+        const heard = r.boards.filter(b => b.code.startsWith(ROOM)).map(b => `${b.code} ${b.best ?? '?'} dBm`).join(', ');
+        const row = document.createElement('div');
+        row.style.cursor = 'pointer'; row.title = 'แตะเพื่อดู แก้ หรือลบผลจุดนี้';
+        row.addEventListener('click', () => pick(p));
+        const a = document.createElement('span'); a.textContent = `${p.id} · ${heard || (r.error ? ERR[r.error] : 'ไม่ได้ยิน')}`;
+        const b = document.createElement('b'); b.textContent = WORD[r.status]; b.style.color = COLOR[r.status];
+        row.append(a, b); list.appendChild(row);
+    }
+}
+
+// Listen the way the student dashboard does (LOW_LATENCY, board filter, no filter after 3 s
+// with nothing heard) for SCAN_MS, counting every board advert with its signal strength.
+async function listen(onUpdate) {
+    const ble = BroadcastRoomScanner.plugin();
+    if (!ble) return {error: 'not_app', boards: []};
+    try { await ble.initialize({androidNeverForLocation: false}); } catch { return {error: 'denied', boards: []}; }
+    const enabled = await ble.isEnabled().catch(() => null);
+    if (enabled && enabled.value === false) return {error: 'bluetooth_off', boards: []};
+    if (await BroadcastRoomScanner.locationOff()) return {error: 'location_off', boards: []};
+    const seen = {}, t0 = performance.now(), mode = BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY;
+    let listener = null, fallbackTimer = null, unfiltered = false, error = null;
+    try {
+        listener = await ble.addListener('onScanResult', r => {
+            const hex = r && r.manufacturerData && r.manufacturerData[BroadcastRoomScanner.COMPANY_ID];
+            const f = BroadcastRoomScanner.parsePayload(hex);
+            if (!f) return;
+            const b = seen[f.room] || (seen[f.room] = {code: f.room, n: 0, first_ms: Math.round(performance.now() - t0), best: null, sum: 0, cnt: 0});
+            b.n++;
+            if (typeof r.rssi === 'number' && r.rssi < 0) { b.best = b.best == null ? r.rssi : Math.max(b.best, r.rssi); b.sum += r.rssi; b.cnt++; }
+            onUpdate(Object.values(seen));
+        });
+        await ble.requestLEScan({allowDuplicates: true, scanMode: mode, manufacturerData: BroadcastRoomScanner.FILTER});
+        fallbackTimer = setTimeout(async () => {
+            if (Object.keys(seen).length) return;
+            unfiltered = true;
+            try { await ble.stopLEScan(); await ble.requestLEScan({allowDuplicates: true, scanMode: mode}); }
+            catch { /* the scan still ends on time */ }
+        }, BroadcastRoomScanner.FILTER_FALLBACK_MS);
+        await new Promise(res => setTimeout(res, SCAN_MS));
+    } catch {
+        error = 'error';
+    } finally {
+        clearTimeout(fallbackTimer);
+        try { await ble.stopLEScan(); } catch { /* already stopped */ }
+        try { if (listener) await listener.remove(); } catch { /* ignore */ }
+    }
+    const boards = Object.values(seen).map(b => ({code: b.code, n: b.n, first_ms: b.first_ms, best: b.best,
+        avg: b.cnt ? Math.round(b.sum / b.cnt) : null}));
+    return {error, boards, unfiltered, scan_ms: Math.round(performance.now() - t0)};
+}
+
+// Tap a point: no result yet -> scan it; a result already -> show it with "scan again" and
+// "delete", so one wrong tap is fixed on that point alone.
+let picked = null;
+const actions = document.getElementById('now-actions');
+function select(p) {
+    picked = p;
+    document.querySelectorAll('.sv-pin').forEach(el => el.setAttribute('aria-pressed', 'false'));
+    document.getElementById('pin-' + p.id).setAttribute('aria-pressed', 'true');
+}
+function pick(p) {
+    const title = document.getElementById('now-title'), sub = document.getElementById('now-sub'), body = document.getElementById('now-body');
+    if (busy) { sub.textContent = 'กำลังสแกนจุดก่อนหน้าอยู่ รอให้เสร็จก่อน'; return; }
+    const r = results[p.id];
+    if (!r) { scanAt(p); return; }
+    select(p);
+    title.textContent = `จุด ${p.id} · ${p.name}`;
+    sub.textContent = `ผลล่าสุด: ${WORD[r.status]}${r.error ? ' (' + ERR[r.error] + ')' : ''} · เวลา ${String(r.at || '').slice(11, 16)} น. · ทดสอบแล้ว ${r.tries || 1} ครั้ง`;
+    body.innerHTML = r.error ? '' : table(r.boards);
+    actions.style.display = 'flex';
+}
+document.getElementById('act-rescan').addEventListener('click', () => { if (picked && !busy) scanAt(picked); });
+document.getElementById('act-delete').addEventListener('click', async () => {
+    if (!picked || busy) return;
+    const p = picked, sub = document.getElementById('now-sub');
+    try {
+        const res = await fetch('/admin/signal-survey/delete', {method: 'POST', credentials: 'same-origin',
+            headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf()}, body: JSON.stringify({point: p.id})});
+        if (!res.ok) throw new Error();
+        delete results[p.id];
+        actions.style.display = 'none';
+        document.getElementById('now-body').replaceChildren();
+        sub.textContent = `ลบผลจุด ${p.id} แล้ว แตะจุดนี้อีกครั้งเมื่อพร้อมสแกนใหม่`;
+        render();
+    } catch { sub.textContent = 'ลบไม่สำเร็จ ลองอีกครั้ง'; }
+});
+
+async function scanAt(p) {
+    const title = document.getElementById('now-title'), sub = document.getElementById('now-sub'), body = document.getElementById('now-body');
+    if (busy) { sub.textContent = 'กำลังสแกนจุดก่อนหน้าอยู่ รอให้เสร็จก่อน'; return; }
+    actions.style.display = 'none';
+    title.textContent = `จุด ${p.id} · ${p.name}`;
+    if (!BroadcastRoomScanner.available()) { sub.textContent = 'สแกนได้เฉพาะในแอป SmartCheck บน Android'; return; }
+    busy = true;
+    select(p);
+    const pin = document.getElementById('pin-' + p.id);
+    pin.dataset.busy = '1';
+    body.replaceChildren();
+    const started = Date.now();
+    const show = () => { sub.textContent = `กำลังฟังบอร์ด… เหลือ ${Math.max(0, Math.ceil((SCAN_MS - (Date.now() - started)) / 1000))} วิ อย่าเดิน`; };
+    show();
+    const tick = setInterval(show, 250);
+    const got = await listen(boards => { body.innerHTML = table(boards); });
+    clearInterval(tick);
+    try {
+        const res = await fetch('/admin/signal-survey/result', {method: 'POST', credentials: 'same-origin',
+            headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf()},
+            body: JSON.stringify({point: p.id, ...got})});
+        if (!res.ok) throw new Error(String(res.status));
+        const row = await res.json();
+        row.tries = ((results[p.id] || {}).tries || 0) + 1;
+        results[p.id] = row;
+        sub.textContent = row.error ? `${WORD.error}: ${ERR[row.error]}` :
+            `${WORD[row.status]} · บันทึกแล้ว (จุดนี้ทดสอบ ${row.tries} ครั้ง)${row.unfiltered ? ' · ใช้การสแกนแบบไม่กรอง' : ''}`;
+        body.innerHTML = row.error ? '' : table(row.boards);
+    } catch {
+        sub.textContent = 'สแกนเสร็จแต่บันทึกไม่สำเร็จ ลองแตะจุดนี้ใหม่';
+        body.innerHTML = table(got.boards);
+    }
+    delete pin.dataset.busy;
+    busy = false;
+    if (results[p.id]) actions.style.display = 'flex';   // wrong seat? delete or scan again right here
+    render();
+}
+
+document.getElementById('sv-new').addEventListener('click', async e => {
+    const btn = e.currentTarget, msg = document.getElementById('sv-new-msg');
+    if (!btn.dataset.armed) {
+        btn.dataset.armed = '1'; btn.textContent = 'แตะอีกครั้งเพื่อยืนยัน';
+        setTimeout(() => { delete btn.dataset.armed; btn.textContent = 'เริ่มรอบใหม่'; }, 4000);
+        return;
+    }
+    delete btn.dataset.armed; btn.textContent = 'เริ่มรอบใหม่';
+    try {
+        const res = await fetch('/admin/signal-survey/new-round', {method: 'POST', credentials: 'same-origin',
+            headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf()}, body: '{}'});
+        if (!res.ok) throw new Error();
+        results = {}; actions.style.display = 'none'; render(); msg.textContent = 'เริ่มรอบใหม่แล้ว ผลรอบก่อนเก็บไว้ในไฟล์';
+    } catch { msg.textContent = 'เริ่มรอบใหม่ไม่สำเร็จ ลองอีกครั้ง'; }
+});
+render();
+}
+</script>
+{% endblock %}

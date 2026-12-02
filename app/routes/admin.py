@@ -1855,6 +1855,64 @@ def scan_logs():
                            source_th=scan_log.SOURCE_TH, result_th=scan_log.RESULT_TH)
 
 
+# ─── Signal survey (Phase 24, 2026-12-02, one-off test of room 6601) ───
+
+@admin_bp.route("/signal-survey")
+@login_required
+@role_required("admin")
+def signal_survey():
+    """Floor plan of the test room: tap a seat and the phone listens for the boards there."""
+    from app.services import signal_survey as survey
+    return render_template("admin/signal_survey.html", points=survey.POINTS, boards=survey.BOARDS,
+                           results=survey.latest(current_app.instance_path), room=survey.ROOM,
+                           scan_ms=survey.SCAN_MS, fast_ms=survey.FAST_MS,
+                           image_w=survey.IMAGE_W, image_h=survey.IMAGE_H)
+
+
+@admin_bp.route("/signal-survey/result", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect
+def signal_survey_result():
+    from app.services import signal_survey as survey
+    row = survey.clean(request.get_json(silent=True))
+    if row is None:
+        return jsonify({"error": "bad report"}), 400
+    try:
+        survey.append(current_app.instance_path, row)
+    except OSError as e:
+        _log.warning("[SURVEY] write failed: %s", type(e).__name__)
+        return jsonify({"error": "save failed"}), 500
+    return jsonify(row)
+
+
+@admin_bp.route("/signal-survey/delete", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect
+def signal_survey_delete():
+    """Take one point's result off the plan, e.g. after tapping the wrong seat."""
+    from app.services import signal_survey as survey
+    row = survey.deleted((request.get_json(silent=True) or {}).get("point"))
+    if row is None:
+        return jsonify({"error": "bad point"}), 400
+    try:
+        survey.append(current_app.instance_path, row)
+    except OSError as e:
+        _log.warning("[SURVEY] write failed: %s", type(e).__name__)
+        return jsonify({"error": "save failed"}), 500
+    return jsonify(row)
+
+
+@admin_bp.route("/signal-survey/new-round", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect
+def signal_survey_new_round():
+    from app.services import signal_survey as survey
+    return jsonify({"archived": survey.archive(current_app.instance_path)})
+
+
 # ─── Biometrics ───────────────────────────────────────────────
 
 @admin_bp.route("/biometrics")

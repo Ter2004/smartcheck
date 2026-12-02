@@ -107,11 +107,12 @@ def users():
     filtering = academic.is_active(flt)
     for u in users_data:
         u["academic"] = academic.label(u, majors_by_id)
-        u["faculty_id"] = (majors_by_id.get(u.get("major_id")) or {}).get("faculty_id") or ""
-        if u.get("role") == "teacher" and not u["faculty_id"]:
+        major_faculty = (majors_by_id.get(u.get("major_id")) or {}).get("faculty_id")
+        if u.get("role") == "teacher" and not major_faculty:
             faculty = academic.teacher_faculty(u, faculties)
             if faculty:
-                u["faculty_id"], u["academic"] = faculty["id"], faculty["code"]
+                u["academic"] = faculty["code"]
+        u["faculty_id"] = major_faculty or u.get("faculty_id") or ""
         u["shown"] = ((not role_filter or u.get("role") == role_filter)
                       and (not filtering or academic.matches(u, flt, majors_by_id)))
     return render_template("admin/users.html", users=users_data, role_filter=role_filter,
@@ -159,7 +160,7 @@ def user_add():
 
     Student: name, major and year level; the ID is the next free YY FF MM NNN, where
     YY is this academic year minus the year level plus one (year 4 in 2569 -> 66).
-    Teacher: name, English name and major; the code is major number + initials.
+    Teacher: English name, faculty and an optional major; the code is firstname.lastname.
     """
     from app.services import academic
     back = _users_back()
@@ -191,9 +192,10 @@ def user_add():
                 fields["student_id"], error = academic.new_student_id(entry_be, major, _taken("student_id"))
         login = fields.get("student_id")
     else:
-        # The code's initials come from the (English) name.
-        fields["teacher_code"], error = academic.new_teacher_code(full_name, faculty, _taken("teacher_code"))
+        # The code is firstname.lastname from the (English) name.
+        fields["teacher_code"], error = academic.new_teacher_code(full_name, _taken("teacher_code"))
         fields["name_en"] = full_name
+        fields["faculty_id"] = faculty["id"]
         login = fields.get("teacher_code")
     if error:
         flash(f"เพิ่มผู้ใช้ไม่สำเร็จ: {error}", "danger")
@@ -232,6 +234,8 @@ def user_academic_update(user_id):
         if target:
             if target["role"] == "teacher":
                 fields["year_level"] = None      # a teacher has no year level
+                if fields.get("major_id"):       # the faculty follows the major
+                    fields["faculty_id"] = majors_by_id[fields["major_id"]]["faculty_id"]
             updated = (supabase_admin.table("users").update(fields)
                        .eq("id", user_id).eq("role", target["role"]).execute().data or [])
         if updated:
@@ -565,7 +569,7 @@ def import_csv():
     # A student row without student_id gets a new nine-digit ID (YY FF MM NNN, 2026-12-01).
     taken = {u["student_id"] for u in (supabase_admin.table("users").select("student_id")
              .not_.is_("student_id", "null").execute().data or [])}
-    # A teacher row gets a teacher code: faculty number + English initials (2026-12-02).
+    # A teacher row gets a teacher code: firstname.lastname (2026-12-02).
     taken_codes = {u.get("teacher_code") for u in (supabase_admin.table("users").select("teacher_code")
                    .not_.is_("teacher_code", "null").execute().data or [])} - {None}
     year_be = academic.academic_year()
@@ -581,8 +585,8 @@ def import_csv():
         if name_error:
             error_rows.append(f"{where}: {name_error}")
             continue
-        # The teacher code's initials come from the English name; an older file's
-        # name_en column is still read.
+        # The teacher code comes from the English name; an older file's name_en
+        # column is still read.
         name_en = " ".join((row.get("name_en") or "").split()) or full_name
 
         if role not in ("student", "teacher"):
@@ -615,9 +619,10 @@ def import_csv():
         else:
             student_id = None
             academic_fields.pop("year_level", None)
-            error = None if teacher_faculty else "อาจารย์ต้องมี faculty เพื่อออกรหัสอาจารย์"
+            error = None if teacher_faculty else "อาจารย์ต้องมี faculty"
             if not error:
-                teacher_code, error = academic.new_teacher_code(name_en, teacher_faculty, taken_codes)
+                teacher_code, error = academic.new_teacher_code(name_en, taken_codes)
+                academic_fields["faculty_id"] = teacher_faculty["id"]
             if error:
                 error_rows.append(f"{where}: {error}")
                 continue
@@ -1010,10 +1015,10 @@ def courses():
     ))
     # Teachers for the add-course picker, filtered by faculty and major in the
     # browser. A retired teacher gets no new course. A teacher without a major
-    # belongs to the faculty in their code (01SJ -> faculty 01).
+    # belongs to their stored faculty.
     teachers = (
         supabase_admin.table("users")
-        .select("id, full_name, teacher_code, major_id")
+        .select("id, full_name, teacher_code, major_id, faculty_id")
         .eq("role", "teacher")
         .eq("is_active", True)
         .order("full_name")

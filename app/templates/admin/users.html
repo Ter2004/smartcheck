@@ -324,13 +324,14 @@
             b.textContent = yy + fac + maj + '…';
             preview.append('รหัสนักศึกษาจะขึ้นต้นด้วย ', b, ' (เข้าปี 25' + yy + ')');
         } else {
-            if (!facOpt || !facOpt.dataset.fac) return;
+            // Same rule as the server: firstname.lastname, titles and middle names left out.
             const titles = ['dr', 'mr', 'mrs', 'ms', 'miss', 'prof', 'asst', 'assoc', 'aj', 'ajarn', 'ajahn'];
             const words = form.elements.full_name.value.trim().split(/\s+/)
-                .filter(w => w && !titles.includes(w.toLowerCase().replace(/\./g, '')));
-            const ini = words.length > 1 ? (words[0][0] + words[words.length - 1][0]).toUpperCase() : '??';
-            b.textContent = facOpt.dataset.fac + ini;
-            preview.append('รหัสอาจารย์จะเป็น ', b, ' (ถ้าซ้ำจะต่อเลขท้าย)');
+                .filter(w => w && !titles.includes(w.toLowerCase().replace(/\./g, '')))
+                .map(w => w.toLowerCase().replace(/[^a-z]/g, '')).filter(Boolean);
+            if (words.length < 2) return;
+            b.textContent = words[0] + '.' + words[words.length - 1];
+            preview.append('รหัสอาจารย์จะเป็น ', b, ' (ถ้าชื่อ-นามสกุลซ้ำจะต่อเลขท้าย)');
         }
     }
     form.addEventListener('input', update);

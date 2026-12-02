@@ -44,17 +44,17 @@ class ShortLoginTests(unittest.TestCase):
             self.assertEqual(auth._login_email('123456789'), '123456789@smartcheck.local')
 
     def test_teacher_code_signs_in_as_that_teacher_in_any_case(self):
-        """Teacher codes (05SJ) map to the account's email (2026-12-02)."""
+        """Teacher codes (somchai.jaidee) map to the account's email (2026-12-02)."""
         with patch.object(auth, '_account_email', return_value='t1@smartcheck.local') as find:
-            self.assertEqual(self.login(' 05sj '), 'logged-in')
-        find.assert_called_with('teacher_code', '05SJ', 'teacher')
+            self.assertEqual(self.login(' Somchai.Jaidee '), 'logged-in')
+        find.assert_called_with('teacher_code', 'somchai.jaidee', 'teacher')
         self.backend.auth.sign_in_with_password.assert_called_with(
             {'email': 't1@smartcheck.local', 'password': 'test-password'})
 
     def test_teacher_code_with_clash_number(self):
         with patch.object(auth, '_account_email', return_value=None) as find:
-            self.assertEqual(auth._login_email('05SJ2'), '05sj2@smartcheck.local')
-        find.assert_called_with('teacher_code', '05SJ2', 'teacher')
+            self.assertEqual(auth._login_email('THANIN.THONGDEE2'), 'thanin.thongdee2@smartcheck.local')
+        find.assert_called_with('teacher_code', 'thanin.thongdee2', 'teacher')
 
     def test_email_login_is_preserved(self):
         self.assertEqual(self.login('person@example.com'), 'logged-in')

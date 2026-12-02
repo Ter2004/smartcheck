@@ -54,12 +54,13 @@ class UserAddTests(unittest.TestCase):
     def test_teacher_gets_a_code(self):
         users, render, *_ = self.add(
             {"role": "teacher", "full_name": "Dr. Somporn Sondee", "faculty_id": "f-coc"},
-            taken={"01SS"})
-        self.assertEqual(users[0]["teacher_code"], "01SS2")
+            taken={"somporn.sondee"})
+        self.assertEqual(users[0]["teacher_code"], "somporn.sondee2")
+        self.assertEqual(users[0]["faculty_id"], "f-coc")
         self.assertEqual(users[0]["name_en"], "Dr. Somporn Sondee")
         self.assertNotIn("student_id", users[0])
         self.assertNotIn("major_id", users[0])
-        self.assertEqual(render.call_args.kwargs["created_users"][0]["login"], "01SS2")
+        self.assertEqual(render.call_args.kwargs["created_users"][0]["login"], "somporn.sondee2")
 
     def test_teacher_major_must_be_in_the_faculty(self):
         users, *_ = self.add({"role": "teacher", "full_name": "Ab Cd", "faculty_id": "f-other",
@@ -67,7 +68,7 @@ class UserAddTests(unittest.TestCase):
         self.assertEqual(users, [])
         users, *_ = self.add({"role": "teacher", "full_name": "Ab Cd", "faculty_id": "f-coc",
                               "major_id": "m-de"})
-        self.assertEqual((users[0]["teacher_code"], users[0]["major_id"]), ("01AC", "m-de"))
+        self.assertEqual((users[0]["teacher_code"], users[0]["major_id"]), ("ab.cd", "m-de"))
 
     def test_missing_fields_create_nothing(self):
         for form in ({"role": "student", "full_name": "", "major_id": "m-de", "year_level": "1"},

@@ -258,11 +258,9 @@ def find_faculty(faculties, faculty_code):
 
 
 def teacher_faculty(user, faculties):
-    """A teacher's faculty: from the major if set, else from the code's number (01SJ -> 01)."""
-    code = (user or {}).get("teacher_code") or ""
-    if not TEACHER_CODE.match(code):
-        return None
-    return next((f for f in faculties if f.get("number") == int(code[:2])), None)
+    """A teacher's stored faculty (users.faculty_id, 2026-12-02); None if not set."""
+    fid = (user or {}).get("faculty_id")
+    return next((f for f in faculties if f["id"] == fid), None) if fid else None
 
 
 def find_major(faculties, faculty_code, major_code):
@@ -377,10 +375,11 @@ def parse_update(form, majors_by_id):
     return {"major_id": major_id, "year_level": int(year) if year else None}, None
 
 
-# Teacher codes (2026-12-02): faculty number + initials of the English first and last
-# name, e.g. 01SJ = faculty 01 (CoC), Somchai Jaidee. A clash gets a number: 01SJ2...
-# A teacher belongs to a faculty; a major is optional.
-TEACHER_CODE = re.compile(r"^\d{2}[A-Z]{2}\d{0,2}$")
+# Teacher codes (2026-12-02): firstname.lastname from the English name, lower case,
+# e.g. Thanin Thongdee -> thanin.thongdee. The same full name gets a number
+# (thanin.thongdee2). The faculty is stored on the user (users.faculty_id); a major
+# is optional. Replaced faculty number + initials (01SJ), which clashed too often.
+TEACHER_CODE = re.compile(r"^[a-z]+\.[a-z]+\d{0,2}$")
 
 
 # Names are typed in English only (2026-12-02): no switching the keyboard to Thai.
@@ -401,34 +400,35 @@ def clean_name(value):
     return name, None
 
 
-def teacher_initials(name_en):
-    """(initials, error) from an English name: first letters of the first and last word.
+def teacher_username(name_en):
+    """(base code, error) from an English name: first and last word, letters only.
 
-    Titles (Dr., Asst. Prof., Aj.) are skipped: "Dr. Somchai Jaidee" -> SJ.
+    Titles (Dr., Asst. Prof., Aj.) are skipped; a middle name is left out:
+    "Dr. Mary Ann O'Neil" -> mary.oneil.
     """
     words = [w for w in (name_en or "").split() if w.lower().strip(".") not in _TITLES]
+    words = [re.sub(r"[^a-z]", "", w.lower()) for w in words]
+    words = [w for w in words if w]
     if len(words) < 2:
         return None, "กรุณาใส่ชื่อและนามสกุลภาษาอังกฤษ เช่น Somchai Jaidee"
-    initials = (words[0][0] + words[-1][0]).upper()
-    if not re.fullmatch(r"[A-Z]{2}", initials):
-        return None, "ชื่อภาษาอังกฤษต้องขึ้นต้นด้วยตัวอักษร A–Z"
-    return initials, None
+    base = f"{words[0]}.{words[-1]}"
+    if len(base) > 58:
+        return None, "ชื่อและนามสกุลยาวเกินไปสำหรับรหัส"
+    return base, None
 
 
-def new_teacher_code(name_en, faculty, taken):
-    """(code, error): the first free code for this name and faculty.
+def new_teacher_code(name_en, taken):
+    """(code, error): firstname.lastname, or with a number when that is taken.
 
-    taken is the set of codes already used; the new code is added to it.
+    taken is the set of codes already used (any case); the new code is added to it.
     """
-    if not faculty or not faculty.get("number"):
-        return None, "ยังไม่มีเลขคณะ (ตั้งที่หน้าคณะและสาขา)"
-    initials, error = teacher_initials(name_en)
+    base, error = teacher_username(name_en)
     if error:
         return None, error
-    base = f"{faculty['number']:02d}{initials}"
+    used = {str(t).lower() for t in taken if t}
     for n in range(1, 100):
         code = base if n == 1 else f"{base}{n}"
-        if code not in taken:
+        if code not in used:
             taken.add(code)
             return code, None
     return None, f"รหัส {base} ถูกใช้ครบแล้ว"

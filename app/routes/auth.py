@@ -126,14 +126,14 @@ def _login_email(raw):
         # Unknown IDs fall through to an address that fails like a wrong password.
         email = _account_email("student_id", email, "student") or f"{email}@smartcheck.local"
     elif TEACHER_CODE.fullmatch(email):
-        # A teacher code (2026-12-02): faculty number + initials, e.g. 01SJ, any case.
-        code = email.upper()
-        email = _account_email("teacher_code", code, "teacher") or f"{code.lower()}@smartcheck.local"
+        # A teacher code (2026-12-02): firstname.lastname, e.g. thanin.thongdee, any case.
+        code = email.lower()
+        email = _account_email("teacher_code", code, "teacher") or f"{code}@smartcheck.local"
     return email
 
 
-# Faculty number + initials of the English first and last name (+ a number on a clash).
-TEACHER_CODE = re.compile(r"\d{2}[A-Za-z]{2}\d{0,2}")
+# firstname.lastname (+ a number when the same full name is taken), any case.
+TEACHER_CODE = re.compile(r"[A-Za-z]+\.[A-Za-z]+\d{0,2}")
 
 
 def _account_email(column, value, role):

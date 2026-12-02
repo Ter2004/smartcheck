@@ -85,6 +85,23 @@ def term_finished(term, today=None):
     return bool(term) and today >= term_span(term)[1]
 
 
+# A teacher may fix a finished term's attendance for this many days after its
+# last class day; then it is locked (owner decision 2026-12-02).
+EDIT_GRACE_DAYS = 14
+
+
+def edit_deadline(day, terms):
+    """Last day a class on this date may be edited: its term's last class day plus
+    EDIT_GRACE_DAYS. None when the date is in no term (nothing is locked)."""
+    for t in terms or []:
+        if not t.get("start_date"):
+            continue
+        first, after = term_span(t)
+        if first <= day < after:
+            return after - timedelta(days=1) + timedelta(days=EDIT_GRACE_DAYS)
+    return None
+
+
 def pick_current(rows, today=None):
     """The current term among rows (newest first): the latest one that has started.
 

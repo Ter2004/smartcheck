@@ -85,6 +85,13 @@
 <p class="ahead-done mb-6">บันทึกครบทุกคนแล้ว — วันนั้นคาบนี้จะไม่เปิดเองและไม่ส่งแจ้งเตือน</p>
 {% endif %}
 
+{# Past-term lock (2026-12-02): fixes allowed until 14 days after the last class day. #}
+{% if sess.locked %}
+<p class="ahead-done mb-6">เทอมนี้จบเกิน 14 วันแล้ว ดูได้อย่างเดียว แก้การเช็คชื่อไม่ได้ ติดต่อแอดมินถ้าจำเป็น</p>
+{% elif sess.edit_deadline %}
+<p class="ahead-done mb-6">เทอมนี้จบแล้ว แก้การเช็คชื่อได้ถึง {{ sess.edit_deadline | thai_date }} หลังจากนั้นจะล็อก</p>
+{% endif %}
+
 <!-- Attendance table -->
 <div class="sc-table">
     <div class="sc-toolbar">
@@ -111,7 +118,7 @@
         <table id="attendTable">
             <thead>
                 <tr>
-                    <th style="width:44px"><input type="checkbox" id="checkAll" aria-label="เลือกทุกคน" class="w-5 h-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"></th>
+                    <th style="width:44px"><input type="checkbox" id="checkAll" aria-label="เลือกทุกคน"{{ ' disabled' if sess.locked }} class="w-5 h-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"></th>
                     <th>รหัสนักศึกษา</th>
                     <th>ชื่อ-นามสกุล</th>
                     <th>สถานะ</th>
@@ -126,7 +133,7 @@
                 {% set a = att_map.get(u.id) %}
                 <tr data-student="{{ u.id }}" data-status="{{ a.status if a else 'none' }}" data-search="{{ u.full_name|lower }} {{ u.student_id or '' }}">
                     <td class="c-check">
-                        <label class="ck-hit"><input type="checkbox" class="row-check w-5 h-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        <label class="ck-hit"><input type="checkbox"{{ ' disabled' if sess.locked }} class="row-check w-5 h-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                                value="{{ u.id }}" aria-label="เลือก {{ u.full_name }}"></label>
                     </td>
                     <td class="c-id"><span class="mono">{{ u.student_id or '—' }}</span></td>
@@ -164,7 +171,7 @@
                         {% else %}<span class="mono">—</span>{% endif %}
                     </td>
                     <td class="c-act text-right">
-                        <button data-id="{{ u.id }}" data-name="{{ u.full_name }}" onclick="openOverride(this.dataset.id, this.dataset.name)" class="sc-btn-sm">แก้ไข</button>
+                        {% if not sess.locked %}<button data-id="{{ u.id }}" data-name="{{ u.full_name }}" onclick="openOverride(this.dataset.id, this.dataset.name)" class="sc-btn-sm">แก้ไข</button>{% endif %}
                     </td>
                 </tr>
             {% else %}

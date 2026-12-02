@@ -340,6 +340,10 @@ def session_view(session_id):
     all_students = order_roster(all_students, att_map, bool(sess.get("is_open")))
     sess["on_time_until"] = _iso(class_open.on_time_until(sess, current_app.config)) if sess.get("is_open") else None
     sess["ahead"] = class_plan.is_ahead(sess, _now())   # not started: statuses set now are set ahead
+    locked, deadline = _edit_lock(sess.get("start_time"))
+    sess["locked"] = locked
+    # Shown from the term's last class day: "you may fix this until ...".
+    sess["edit_deadline"] = deadline if deadline and not locked and         datetime.now(attendance_export.TZ).date() > deadline - timedelta(days=academic_grace()) else None
 
     return render_template(
         "teacher/session_view.html",
@@ -553,10 +557,38 @@ def mark_all_present(session_id):
     return redirect(url_for("teacher.session_view", session_id=session_id))
 
 
+def _edit_lock(start_time):
+    """(locked, deadline) for a class: a finished term's classes are locked
+    EDIT_GRACE_DAYS after its last class day (2026-12-02)."""
+    from app.services import academic
+    try:
+        day = datetime.fromisoformat(str(start_time)).astimezone(attendance_export.TZ).date()
+    except (TypeError, ValueError):
+        return False, None
+    try:
+        terms = (supabase_admin.table("terms").select("id, name, start_date, weeks")
+                 .execute().data or [])
+    except Exception as e:
+        # The class page must still open; the lock is skipped and logged.
+        _log.warning("[EDIT_LOCK] terms read failed: %s", type(e).__name__)
+        return False, None
+    deadline = academic.edit_deadline(day, terms)
+    today = datetime.now(attendance_export.TZ).date()
+    return bool(deadline and today > deadline), deadline
+
+
+def academic_grace():
+    from app.services import academic
+    return academic.EDIT_GRACE_DAYS
+
+
+LOCKED_MSG = "เทอมนี้จบเกิน 14 วันแล้ว แก้การเช็คชื่อไม่ได้ ติดต่อแอดมินถ้าจำเป็น"
+
+
 def _owned_session(session_id, teacher_id):
     """The session row if this teacher owns its course, else None."""
     res = (supabase_admin.table("sessions")
-           .select("id, title, is_open, course_id, courses(code, name, teacher_id), beacons(room_name)")
+           .select("id, title, is_open, course_id, start_time, courses(code, name, teacher_id), beacons(room_name)")
            .eq("id", session_id).maybe_single().execute())
     sess = res.data if res else None
     if not sess or not sess.get("courses") or sess["courses"]["teacher_id"] != teacher_id:
@@ -658,7 +690,7 @@ def override_attendance(session_id):
     # ตรวจสอบสิทธิ์
     sess = (
         supabase_admin.table("sessions")
-        .select("course_id, courses(teacher_id)")
+        .select("course_id, start_time, courses(teacher_id)")
         .eq("id", session_id)
         .maybe_single()
         .execute()
@@ -667,6 +699,9 @@ def override_attendance(session_id):
     if not sess or not sess.get("courses") or sess["courses"]["teacher_id"] != teacher_id:
         flash("ไม่มีสิทธิ์", "danger")
         return redirect(url_for("teacher.dashboard"))
+    if _edit_lock(sess.get("start_time"))[0]:
+        flash(LOCKED_MSG, "warning")
+        return redirect(url_for("teacher.session_view", session_id=session_id))
 
     # Owning the session is not enough: the student must belong to its course.
     enrolled = (

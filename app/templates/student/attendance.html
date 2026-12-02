@@ -12,15 +12,26 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
         </a>
         <h1>สถานะการเข้าเรียน
-            {% if term %}<small>ภาคเรียน {{ term.name }} · ต้องเข้าเรียนอย่างน้อย {{ min_pct }}% <span class="nowrap">จึงมีสิทธิ์สอบ</span></small>{% endif %}</h1>
+            {% if term %}<small>ภาคเรียน {{ term.name }}{% if finished %} · จบแล้ว สรุปผลทั้งเทอม{% else %} · ต้องเข้าเรียนอย่างน้อย {{ min_pct }}% <span class="nowrap">จึงมีสิทธิ์สอบ</span>{% endif %}</small>{% endif %}</h1>
     </div>
+
+    {% if terms | length > 1 %}
+    {# Look back at a past term (2026-12-02). #}
+    <form method="GET" class="sc-field att-search">
+        <label for="attTerm" class="sr-only">เลือกภาคเรียน</label>
+        <select id="attTerm" name="term" class="sc-input" onchange="this.form.submit()">
+            {% for t in terms %}<option value="{{ t.id }}" {{ 'selected' if term and t.id == term.id }}>ภาคเรียน {{ t.name }}{{ ' (จบแล้ว)' if t.finished else ' (ปัจจุบัน)' }}</option>{% endfor %}
+        </select>
+        <noscript><button class="sc-btn-sm">ดู</button></noscript>
+    </form>
+    {% endif %}
 
     {% if failed %}
     <div class="sc-banner late" role="status"><span>อ่านข้อมูลการเข้าเรียนไม่ได้ ลองโหลดหน้าใหม่</span></div>
     {% elif not term %}
     <p class="att-empty">ยังไม่ได้ตั้งภาคเรียน จึงยังนับคาบทั้งเทอมไม่ได้ ติดต่อผู้ดูแลระบบ</p>
     {% elif not courses %}
-    <p class="att-empty">ยังไม่ได้ลงทะเบียนวิชาใด</p>
+    <p class="att-empty">{{ 'ไม่มีวิชาที่เรียนในภาคเรียนนี้' if finished else 'ยังไม่ได้ลงทะเบียนวิชาใด' }}</p>
     {% else %}
 
     {% if courses | length > 1 %}

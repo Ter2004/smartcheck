@@ -202,16 +202,25 @@ def attendance():
     from datetime import datetime
     from app.services import attendance_summary
     from app.services.attendance_export import TZ
+    # ?term=<id> looks back at a past term (2026-12-02); the current term by default.
+    terms, finished = [], False
     try:
         from app.services import academic
-        term = academic.current_term(supabase_admin)
-        courses = (attendance_summary.student_overview(supabase_admin, session["user_id"], term,
-                                                       datetime.now(TZ).date()) if term else [])
+        today = datetime.now(TZ).date()
+        terms = academic.started_terms(supabase_admin, today)
+        for t in terms:
+            t["finished"] = academic.term_finished(t, today)
+        term = next((t for t in terms if t["id"] == request.args.get("term")), None)             or (terms[0] if terms else None)
+        finished = academic.term_finished(term, today)
+        courses = (attendance_summary.student_overview(
+            supabase_admin, session["user_id"], term, today,
+            strict=bool(terms) and term["id"] != terms[0]["id"]) if term else [])
         failed = False
     except Exception as e:
         _audit.warning("[ATTENDANCE] summary read failed: %s", type(e).__name__)
         term, courses, failed = None, [], True
     return render_template("student/attendance.html", term=term, courses=courses, failed=failed,
+                           terms=terms, finished=finished,
                            min_pct=attendance_summary.MIN_ATTENDANCE_PCT)
 
 

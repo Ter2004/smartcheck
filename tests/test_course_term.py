@@ -80,5 +80,25 @@ class SectionAddTests(unittest.TestCase):
                       db.table.return_value.select.return_value.eq.return_value.eq.return_value.eq.call_args_list)
 
 
+class PastTermTests(unittest.TestCase):
+    """Looking back at past terms (Phase 22a, 2026-12-02)."""
+    def test_started_terms_leave_out_one_set_ahead(self):
+        with patch.object(academic, "_read_terms", return_value=[T2, T1]):
+            self.assertEqual([t["id"] for t in academic.started_terms(None, date(2026, 12, 2))], ["t1"])
+            self.assertEqual([t["id"] for t in academic.started_terms(None, date(2027, 1, 4))], ["t2", "t1"])
+
+    def test_finished_after_the_last_class_day(self):
+        self.assertFalse(academic.term_finished(T1, date(2026, 12, 21)))   # last class day
+        self.assertTrue(academic.term_finished(T1, date(2026, 12, 22)))
+        self.assertFalse(academic.term_finished(None, date(2026, 12, 22)))
+
+    def test_past_term_shows_only_its_own_courses(self):
+        loose = {"semester": 2, "term_id": None}           # not in any term yet
+        past = {"id": "old", "name": "2/2568"}
+        self.assertTrue(academic.in_term(loose, past))      # the scheduler's fallback
+        self.assertFalse(academic.in_term(loose, past, strict=True))
+        self.assertTrue(academic.in_term({"term_id": "old"}, past, strict=True))
+
+
 if __name__ == "__main__":
     unittest.main()

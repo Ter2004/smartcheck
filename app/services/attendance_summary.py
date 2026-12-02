@@ -60,14 +60,16 @@ def course_summary(dates, by_date, marks, today, pct=MIN_ATTENDANCE_PCT):
             "pct_rule": pct, "classes": classes}
 
 
-def student_overview(db, student_id, term, today):
-    """[{course, summary}] for every active course the student is enrolled in, by code."""
+def student_overview(db, student_id, term, today, strict=False):
+    """[{course, summary}] for every active course the student is enrolled in, by code.
+
+    strict: only courses linked to this term (a look back at a past term)."""
     enrolled = read_all(lambda: db.table("course_enrollments")
                         .select("course_id, courses(id, code, name, section, is_active, semester, term_id)")
                         .eq("student_id", student_id).order("id"))
     from app.services.academic import in_term
     courses = [e["courses"] for e in enrolled
-               if (e.get("courses") or {}).get("is_active") and in_term(e["courses"], term)]
+               if (e.get("courses") or {}).get("is_active") and in_term(e["courses"], term, strict)]
     if not courses:
         return []
     ids = [c["id"] for c in courses]

@@ -70,6 +70,21 @@ def _read_terms(db):
             .order("start_date", desc=True).limit(12).execute().data or [])
 
 
+def started_terms(db, today=None):
+    """Terms that have started, newest first: the current one and the past ones
+    a page can look back at (2026-12-02). A term set ahead is left out."""
+    today = today or datetime.now(_BANGKOK).date()
+    return [t for t in _read_terms(db)
+            if t.get("name") and t.get("start_date")
+            and date.fromisoformat(str(t["start_date"])[:10]) <= today]
+
+
+def term_finished(term, today=None):
+    """True once the term's last class day has passed."""
+    today = today or datetime.now(_BANGKOK).date()
+    return bool(term) and today >= term_span(term)[1]
+
+
 def pick_current(rows, today=None):
     """The current term among rows (newest first): the latest one that has started.
 
@@ -128,7 +143,7 @@ def term_span(term):
     return start, start + timedelta(weeks=int(term.get("weeks") or 16))
 
 
-def in_term(course, term):
+def in_term(course, term, strict=False):
     """True if the course belongs to this term (2026-12-02).
 
     A course with a term_id runs only in that term. One without (made before
@@ -137,7 +152,8 @@ def in_term(course, term):
     if not term:
         return True
     term_id = (course or {}).get("term_id")
-    if term_id:
+    if term_id or strict:
+        # strict: a look back at a past term shows only the courses linked to it.
         return term_id == term.get("id")
     return in_semester(course, term_semester(term.get("name")))
 

@@ -122,7 +122,9 @@ class SchedulerTickTests(unittest.TestCase):
             self.queries.append((name, q))
             return q
         db.table.side_effect = table
+        from app.services import academic
         with patch.object(scheduler, "_close_expired_sessions"), \
+                patch.object(academic, "current_term", return_value=getattr(self, "term", None)), \
                 patch.object(scheduler, "_get_config", return_value=CONFIG), \
                 patch.object(scheduler, "_get_supabase", return_value=db), \
                 patch.object(scheduler, "datetime") as clock:
@@ -157,15 +159,32 @@ class SchedulerTickTests(unittest.TestCase):
         (row, _), = self.written("insert")
         self.assertEqual(row["course_id"], "Y")
 
-    def test_only_courses_of_the_current_semester_get_a_class(self):
-        """2026-12-02: a semester-2 course opened a class in term 1/2569."""
-        from app.services import academic
-        course = lambda code, sem: dict(id=code, code=code, name=code, is_active=True, semester=sem)
+    TERM = {"id": "t1", "name": "1/2569", "start_date": "2026-09-01", "weeks": 16}
+
+    def term_tick(self, term):
+        """Courses: S1 in term t1, OTHER in another term, LOOSE1/LOOSE2 without a term."""
+        course = lambda code, sem, term_id: dict(id=code, code=code, name=code, is_active=True,
+                                                 semester=sem, term_id=term_id)
         self.schedules = [dict(id=c, course_id=c, day_of_week=1, start_time="08:00:00", end_time="11:00:00",
-                               courses=course(c, sem)) for c, sem in (("S1", "1"), ("S2", "2"), ("NONE", None))]
-        with patch.object(academic, "current_semester", return_value="1"):
-            self.tick(0, existing=[])
-        self.assertEqual([row["course_id"] for row, _ in self.written("insert")], ["S1", "NONE"])
+                               courses=course(c, sem, tid))
+                          for c, sem, tid in (("S1", "1", "t1"), ("OTHER", "1", "t0"),
+                                              ("LOOSE1", "1", None), ("LOOSE2", "2", None))]
+        self.term = term
+        self.tick(0, existing=[])
+        return [row["course_id"] for row, _ in self.written("insert")]
+
+    def test_only_the_current_terms_courses_get_a_class(self):
+        """2026-12-02: a semester-2 course opened a class in term 1/2569."""
+        self.assertEqual(self.term_tick(self.TERM), ["S1", "LOOSE1"])
+
+    def test_no_classes_outside_the_term(self):
+        ended = dict(self.TERM, start_date="2026-06-01", weeks=16)     # ended in September
+        self.assertEqual(self.term_tick(ended), [])
+        not_started = dict(self.TERM, start_date="2026-11-04")         # starts the day after
+        self.assertEqual(self.term_tick(not_started), [])
+
+    def test_no_term_set_filters_nothing(self):
+        self.assertEqual(self.term_tick(None), ["S1", "OTHER", "LOOSE1", "LOOSE2"])
 
     def test_one_failed_insert_does_not_stop_the_others(self):
         course = lambda code: dict(id=code, code=code, name=code, is_active=True)

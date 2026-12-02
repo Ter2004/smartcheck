@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 from flask import Flask
 
 import app
+from app.services import academic as _academic
 from app import scheduler
 from app.routes import teacher
 from app.services import class_plan
@@ -160,7 +161,7 @@ class SchedulerSkipsTests(unittest.TestCase):
         d.rows["schedules"] = [dict(TUE, courses=COURSE)]
         config = {"SESSION_OPEN_MODE": "teacher", "CLASS_ON_TIME_MINUTES": 5,
                   "CLASS_AUTO_OPEN_AFTER_MINUTES": 15, "CLASS_EARLY_OPEN_MINUTES": 15}
-        with patch.object(scheduler, "_get_supabase", return_value=d), \
+        with patch.object(scheduler, "_get_supabase", return_value=d), patch.object(_academic, 'current_term', return_value=None), \
                 patch.object(scheduler, "_get_config", return_value=config), \
                 patch.object(scheduler, "class_push") as push, \
                 patch.object(scheduler, "datetime", wraps=datetime) as clock:

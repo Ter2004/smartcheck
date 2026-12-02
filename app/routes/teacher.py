@@ -248,7 +248,7 @@ def dashboard():
 
     # Every class still to come this term, so a teacher away on duty can mark it ahead.
     try:
-        terms = (supabase_admin.table("terms").select("name, start_date, weeks")
+        terms = (supabase_admin.table("terms").select("id, name, start_date, weeks")
                  .order("start_date", desc=True).limit(1).execute().data or [])
         upcoming = class_plan.upcoming(supabase_admin, courses, terms[0] if terms else None, _today_th)
     except Exception as e:

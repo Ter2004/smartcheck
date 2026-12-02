@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from flask import Flask
 import app
+from app.services import academic as _academic
 from app import scheduler
 from app.routes import student, teacher
 
@@ -111,7 +112,7 @@ class SchedulerTests(unittest.TestCase):
         # The old open-for-the-whole-schedule rule; teacher mode is in test_class_open.py.
         config = {'SESSION_OPEN_MODE': 'schedule'}
         with patch.object(scheduler, '_close_expired_sessions'), patch.object(scheduler, '_get_config', return_value=config), \
-                patch.object(scheduler, '_get_supabase', return_value=db), patch.object(scheduler, 'datetime') as clock:
+                patch.object(scheduler, '_get_supabase', return_value=db), patch.object(_academic, 'current_term', return_value=None), patch.object(scheduler, 'datetime') as clock:
             clock.now.return_value = now
             scheduler.auto_manage_sessions()
         return calls

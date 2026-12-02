@@ -7,7 +7,7 @@ Lists are small (one campus), so rows are filtered in Python after one read.
 import re
 import threading
 import time
-from datetime import date
+from datetime import date, timedelta
 
 from app import supabase_admin
 
@@ -52,7 +52,7 @@ def academic_year(today=None):
 
 
 _SEMESTER_TTL = 60                   # seconds; a new term starts its courses within a minute
-_semester_cache = {"at": 0.0, "value": None, "read": False}
+_term_cache = {"at": 0.0, "value": None, "read": False}
 
 
 def term_semester(name):
@@ -61,31 +61,56 @@ def term_semester(name):
     return found.group(1) if found else None
 
 
-def current_semester():
-    """The current term's semester ("1", "2" or "3"), or None when no term is set.
+def current_term():
+    """The current term row (latest start_date: id, name, start_date, weeks) or None.
 
-    Only courses of this semester get classes (2026-12-02: a semester-2 course
-    opened a class in term 1/2569). Cached for a minute; a read error gives None,
-    which filters nothing.
+    Cached for a minute. A read error gives None, which filters nothing, so a
+    database hiccup never stops every class.
     """
     now = time.monotonic()
     with _year_lock:
-        if _semester_cache["read"] and now - _semester_cache["at"] < _SEMESTER_TTL:
-            return _semester_cache["value"]
+        if _term_cache["read"] and now - _term_cache["at"] < _SEMESTER_TTL:
+            return _term_cache["value"]
     try:
-        rows = (supabase_admin.table("terms").select("name").order("start_date", desc=True)
-                .limit(1).execute().data or [])
-        value = term_semester(rows[0]["name"]) if rows else None
+        rows = (supabase_admin.table("terms").select("id, name, start_date, weeks")
+                .order("start_date", desc=True).limit(1).execute().data or [])
     except Exception:
         return None
+    value = rows[0] if rows and rows[0].get("start_date") and rows[0].get("name") else None
     with _year_lock:
-        _semester_cache.update(at=now, value=value, read=True)
+        _term_cache.update(at=now, value=value, read=True)
     return value
+
+
+def current_semester():
+    """The current term's semester ("1", "2" or "3"), or None when no term is set."""
+    term = current_term()
+    return term_semester(term["name"]) if term else None
 
 
 def in_semester(course, semester):
     """True if the course runs in this semester (no semester known: every course does)."""
     return not semester or str((course or {}).get("semester") or "").strip() in ("", semester)
+
+
+def term_span(term):
+    """(first day, day after the last) of a term: start_date + weeks."""
+    start = date.fromisoformat(str(term["start_date"])[:10])
+    return start, start + timedelta(weeks=int(term.get("weeks") or 16))
+
+
+def in_term(course, term):
+    """True if the course belongs to this term (2026-12-02).
+
+    A course with a term_id runs only in that term. One without (made before
+    terms were linked) runs when its semester matches the term's.
+    """
+    if not term:
+        return True
+    term_id = (course or {}).get("term_id")
+    if term_id:
+        return term_id == term.get("id")
+    return in_semester(course, term_semester(term.get("name")))
 
 
 def year_of(user, year_be=None):

@@ -118,14 +118,19 @@ def auto_manage_sessions():
         # ─── ดึง schedules ที่ตรงกับวันนี้ ─────────────────────────────
         schedules = (
             sb.table("schedules")
-            .select("*, courses(id, code, name, teacher_id, is_active, semester)")
+            .select("*, courses(id, code, name, teacher_id, is_active, semester, term_id)")
             .eq("day_of_week", today_dow)
             .execute()
             .data or []
         )
-        # Only courses of the current term's semester get classes (2026-12-02).
-        from app.services.academic import current_semester, in_semester
-        semester = current_semester()
+        # Only the current term's courses get classes, and only while the term
+        # runs (start_date + weeks); between terms there are none (2026-12-02).
+        from app.services.academic import current_term, in_term, term_span
+        term = current_term()
+        if term:
+            first, after = term_span(term)
+            if not first <= local_now.date() < after:
+                schedules = []
 
         # ดึง beacon แรกที่ active ไว้เป็น default
         beacons = sb.table("beacons").select("id").eq("is_active", True).limit(1).execute().data or []
@@ -133,7 +138,7 @@ def auto_manage_sessions():
 
         for sch in schedules:
             course = sch.get("courses") or {}
-            if not course.get("is_active") or not in_semester(course, semester):
+            if not course.get("is_active") or not in_term(course, term):
                 continue
 
             course_id  = course["id"]

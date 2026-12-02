@@ -3,6 +3,7 @@ from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from app.services import academic as _academic
 from app import scheduler
 
 
@@ -125,7 +126,7 @@ class ExpiryTests(unittest.TestCase):
     def test_tick_recovers_old_session_without_todays_schedule(self):
         row = session()
         db = MemoryDB([row], [schedule()])
-        with patch.object(scheduler, '_get_supabase', return_value=db), \
+        with patch.object(scheduler, '_get_supabase', return_value=db), patch.object(_academic, 'current_term', return_value=None), \
                 patch.object(scheduler, 'datetime', wraps=datetime) as clock:
             clock.now.return_value = datetime.fromisoformat('2026-09-24T01:00:00+00:00')
             scheduler.auto_manage_sessions()
@@ -156,7 +157,7 @@ class ExpiryTests(unittest.TestCase):
                 or db.rows['sessions'].append(inserted[-1]) or SimpleNamespace(execute=lambda: SimpleNamespace(data=[]))
             return query
         db.table = table
-        with patch.object(scheduler, '_get_supabase', return_value=db), \
+        with patch.object(scheduler, '_get_supabase', return_value=db), patch.object(_academic, 'current_term', return_value=None), \
                 patch.object(scheduler, 'class_push'), \
                 patch.object(scheduler, 'datetime', wraps=datetime) as clock:
             clock.now.return_value = datetime.fromisoformat('2026-09-21T05:10:00+00:00')   # Monday 12:10 Thai

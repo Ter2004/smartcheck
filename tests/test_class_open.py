@@ -157,6 +157,16 @@ class SchedulerTickTests(unittest.TestCase):
         (row, _), = self.written("insert")
         self.assertEqual(row["course_id"], "Y")
 
+    def test_only_courses_of_the_current_semester_get_a_class(self):
+        """2026-12-02: a semester-2 course opened a class in term 1/2569."""
+        from app.services import academic
+        course = lambda code, sem: dict(id=code, code=code, name=code, is_active=True, semester=sem)
+        self.schedules = [dict(id=c, course_id=c, day_of_week=1, start_time="08:00:00", end_time="11:00:00",
+                               courses=course(c, sem)) for c, sem in (("S1", "1"), ("S2", "2"), ("NONE", None))]
+        with patch.object(academic, "current_semester", return_value="1"):
+            self.tick(0, existing=[])
+        self.assertEqual([row["course_id"] for row, _ in self.written("insert")], ["S1", "NONE"])
+
     def test_one_failed_insert_does_not_stop_the_others(self):
         course = lambda code: dict(id=code, code=code, name=code, is_active=True)
         self.schedules = [dict(id=c, course_id=c, day_of_week=1, start_time="08:00:00", end_time="11:00:00",

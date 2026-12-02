@@ -40,6 +40,12 @@ def upcoming(db, courses, term, today):
     """
     if not courses or not term:
         return []
+    # Only courses of this term's semester have classes in it (2026-12-02).
+    from app.services.academic import in_semester, term_semester
+    semester = term_semester(term.get("name"))
+    courses = [c for c in courses if in_semester(c, semester)]
+    if not courses:
+        return []
     ids = [c["id"] for c in courses]
     by_id = {c["id"]: c for c in courses}
     start = date.fromisoformat(str(term["start_date"]))

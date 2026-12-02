@@ -51,6 +51,43 @@ def academic_year(today=None):
     return value
 
 
+_SEMESTER_TTL = 60                   # seconds; a new term starts its courses within a minute
+_semester_cache = {"at": 0.0, "value": None, "read": False}
+
+
+def term_semester(name):
+    """The semester number in a term name ("2/2569" -> "2"); None when the name has none."""
+    found = re.match(r"\s*([123])\s*/", name or "")
+    return found.group(1) if found else None
+
+
+def current_semester():
+    """The current term's semester ("1", "2" or "3"), or None when no term is set.
+
+    Only courses of this semester get classes (2026-12-02: a semester-2 course
+    opened a class in term 1/2569). Cached for a minute; a read error gives None,
+    which filters nothing.
+    """
+    now = time.monotonic()
+    with _year_lock:
+        if _semester_cache["read"] and now - _semester_cache["at"] < _SEMESTER_TTL:
+            return _semester_cache["value"]
+    try:
+        rows = (supabase_admin.table("terms").select("name").order("start_date", desc=True)
+                .limit(1).execute().data or [])
+        value = term_semester(rows[0]["name"]) if rows else None
+    except Exception:
+        return None
+    with _year_lock:
+        _semester_cache.update(at=now, value=value, read=True)
+    return value
+
+
+def in_semester(course, semester):
+    """True if the course runs in this semester (no semester known: every course does)."""
+    return not semester or str((course or {}).get("semester") or "").strip() in ("", semester)
+
+
 def year_of(user, year_be=None):
     """A student's year level: from a new nine-digit ID, else the stored year_level.
 

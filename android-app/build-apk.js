@@ -49,7 +49,9 @@ const config = {
     webDir: 'www',
     // The server sends the app straight to the class open now (app/routes/auth.py APP_USER_AGENT).
     // SmartCheckPush: this build can receive notifications (app/routes/push.py).
-    appendUserAgent: push ? 'SmartCheckApp SmartCheckPush' : 'SmartCheckApp',
+    // The whole User-Agent is replaced (2026-12-02): ngrok's free plan puts a
+    // "Visit Site" page in front of browser User-Agents; this one is let through.
+    overrideUserAgent: (push ? 'SmartCheckApp/1.0 SmartCheckPush' : 'SmartCheckApp/1.0') + ' (Android)',
     server: {url, errorPath: 'error.html'},
     android: {allowMixedContent: false},
     // Show a notification in the bar even while the app is open.

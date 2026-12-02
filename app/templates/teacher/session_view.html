@@ -123,7 +123,7 @@
                     <th>ชื่อ-นามสกุล</th>
                     <th>สถานะ</th>
                     <th>เวลา</th>
-                    <th class="hidden md:table-cell" title="ความเหมือนกับใบหน้าที่ลงทะเบียน (ยิ่งสูงยิ่งเหมือน)">คะแนนใบหน้า</th>
+                    <th class="hidden md:table-cell" title="บอร์ดในห้องที่มือถือนักศึกษาได้ยินตอนเช็คชื่อ">บอร์ดที่เจอ</th>
                     <th></th>
                 </tr>
             </thead>
@@ -165,11 +165,7 @@
                         {% else %}<span class="sc-badge err">ขาด</span>{% endif %}
                     </td>
                     <td class="c-time"><span class="mono">{{ a.check_in_at | thai_time('%H:%M') if a and a.check_in_at else '—' }}</span></td>
-                    <td class="c-score hidden md:table-cell">
-                        {% if a and a.face_score %}
-                        <span class="mono" style="color:{{ 'var(--sc-ok)' if a.face_score >= 0.75 else 'var(--sc-err)' }}">{{ "%.3f"|format(a.face_score) }}</span>
-                        {% else %}<span class="mono">—</span>{% endif %}
-                    </td>
+                    <td class="c-score hidden md:table-cell"><span class="mono">{{ a.board_code if a and a.board_code else '—' }}</span></td>
                     <td class="c-act text-right">
                         {% if not sess.locked %}<button data-id="{{ u.id }}" data-name="{{ u.full_name }}" onclick="openOverride(this.dataset.id, this.dataset.name)" class="sc-btn-sm">แก้ไข</button>{% endif %}
                     </td>
@@ -376,6 +372,8 @@ async function submitBulk() {
                 if (status.innerHTML.trim() !== html) status.innerHTML = html;
                 const t = row && row.check_in_at ? fmt.format(new Date(row.check_in_at)) : '—';
                 if (time && time.textContent !== t) time.textContent = t;
+                const board = tr.querySelector('.c-score span'), b = (row && row.board) || '—';
+                if (board && board.textContent !== b) board.textContent = b;
             });
             set('liveUpdated', 'อัปเดตเองทุก 10 วินาที · ล่าสุด ' + fmt.format(new Date()));
             applyFilters();

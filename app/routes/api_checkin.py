@@ -140,6 +140,9 @@ def checkin():
     receipt_error = _verify_receipt(data)
     if receipt_error is not None:
         return receipt_error
+    # Which board of the room this check-in used (6601A / 6601B), shown to the teacher
+    # (2026-12-02). The receipt is bound to room_code, so it is the board the server checked.
+    g.checkin_board = _receipt_board(data)
 
     # M7: whitelist liveness_action — reject arbitrary strings. Check-in liveness is
     # passive: the anti-spoof models on the face frame (no gesture).
@@ -441,6 +444,8 @@ def _record_attendance(sess, session_id, student_id, score, antispoof_pass, live
             "status":          status,
             "check_in_at":     now.isoformat(),
             "device_id":       device_id or None,
+            # Migration 20261202e. None for code / LINE receipts.
+            "board_code":      getattr(g, "checkin_board", None),
         }).execute()
     except Exception as insert_err:
         err_str = str(insert_err)
@@ -570,6 +575,18 @@ def _receipt_message(reason):
     if reason == "proximity_verifier_error":
         return "ระบบตรวจสอบตำแหน่งห้องเรียนขัดข้องชั่วคราว กรุณาลองใหม่อีกครั้ง"
     return "กรุณายืนยันตำแหน่งห้องเรียนใหม่ก่อนเช็คชื่อ"
+
+
+_BOARD_CODE = re.compile(r"^[A-Za-z0-9_-]{1,8}$")
+
+
+def _receipt_board(data):
+    """The board code of a broadcast receipt, or None (teacher code, LINE, other methods)."""
+    method, _ = _receipt_method(data)
+    code = data.get("room_code")
+    if method != "broadcast" or not isinstance(code, str) or not _BOARD_CODE.match(code):
+        return None
+    return code
 
 
 def _receipt_method(data):

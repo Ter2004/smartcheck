@@ -1659,12 +1659,58 @@ def term():
     from datetime import timedelta
     for t in terms or []:
         t["last_day"] = (academic.term_span(t)[1] - timedelta(days=1)).isoformat()
+    # Courses per term, for the whole-term Excel buttons (one read).
+    if terms:
+        counts = {}
+        for c in (supabase_admin.table("courses").select("term_id").eq("is_active", True)
+                  .in_("term_id", [t["id"] for t in terms]).execute().data or []):
+            counts[c["term_id"]] = counts.get(c["term_id"], 0) + 1
+        for t in terms:
+            t["course_count"] = counts.get(t["id"], 0)
     try:
         graduates = _graduates()
     except Exception:
         graduates = []
     return render_template("admin/term.html", terms=terms, current=current,
                            graduates=graduates, year_be=academic.academic_year())
+
+
+@admin_bp.route("/term/<term_id>/export")
+@login_required
+@role_required("admin")
+def term_export(term_id):
+    """One Excel file for a whole term: a summary sheet and a sheet per course
+    (2026-12-02). Only courses linked to the term; no students are changed."""
+    import re as _re
+    from datetime import datetime
+    from flask import Response
+    from app.services import attendance_export
+    rows = (supabase_admin.table("terms").select("id, name, start_date, weeks")
+            .eq("id", term_id).execute().data or [])
+    if not rows:
+        flash("ไม่พบภาคเรียนนี้", "danger")
+        return redirect(url_for("admin.term"))
+    term = rows[0]
+    courses = (supabase_admin.table("courses")
+               .select("id, code, name, section, users(full_name)")
+               .eq("term_id", term_id).eq("is_active", True).order("code")
+               .execute().data or [])
+    courses.sort(key=lambda c: (c.get("code") or "", str(c.get("section") or "").zfill(4)))
+    if not courses:
+        flash(f"ภาคเรียน {term['name']} ยังไม่มีวิชา", "warning")
+        return redirect(url_for("admin.term"))
+    today = datetime.now(attendance_export.TZ).date()
+    items = []
+    for c in courses:
+        dates, students = attendance_export.collect(supabase_admin, c["id"], term, today)
+        items.append((c, (c.get("users") or {}).get("full_name"), dates, students))
+    content = attendance_export.build_term_workbook(term, items)
+    _log.info("[ADMIN] whole-term export %s (%d courses) by=%s", term["name"], len(items), session["user_id"])
+    name = _re.sub(r"[^0-9A-Za-z_-]+", "-", term["name"]).strip("-")
+    return Response(content,
+                    mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename=attendance_term_{name}.xlsx",
+                             "Cache-Control": "no-store"})
 
 
 GRADUATE_AFTER = 4      # a four-year degree: past year 4 a student has finished (2026-12-02)

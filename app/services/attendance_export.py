@@ -114,6 +114,14 @@ def build_workbook(course, term, dates, students):
     wb = Workbook()
     ws = wb.active
     ws.title = (course.get("code") or "attendance")[:31]
+    _fill_sheet(ws, course, term, dates, students)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def _fill_sheet(ws, course, term, dates, students):
+    """One course's whole-term grid on this sheet."""
     thin = Side(style="thin", color="BFBFBF")
     box = Border(left=thin, right=thin, top=thin, bottom=thin)
     center = Alignment(horizontal="center", vertical="center")
@@ -188,6 +196,69 @@ def build_workbook(course, term, dates, students):
     ws.sheet_view.showGridLines = False
     ws.page_setup.orientation = "landscape"
 
+
+MIN_PCT = 70   # same exam rule as attendance_summary.MIN_ATTENDANCE_PCT
+
+
+def course_stats(dates, students):
+    """Classes held, average attendance % and students below the rule, from the marks."""
+    held_cols = sum(1 for i in range(len(dates)) if any(s["marks"][i] for s in students))
+    pcts = []
+    for s in students:
+        held = sum(1 for m in s["marks"] if m)
+        if held:
+            pcts.append(100 * sum(1 for m in s["marks"] if m in (ON_TIME, LATE, EXCUSED)) / held)
+    return {"held": held_cols, "avg": round(sum(pcts) / len(pcts)) if pcts else None,
+            "below": sum(1 for p in pcts if p < MIN_PCT)}
+
+
+def _sheet_title(course, used):
+    """A unique sheet name (31 characters at most, no [ ] : * ? / or backslash), e.g. 977-101 s1."""
+    base = (course.get("code") or "course") + (f" s{course['section']}" if course.get("section") else "")
+    base = "".join("-" if ch in "[]:*?/\\" else ch for ch in base)[:28]
+    title, n = base, 2
+    while title in used:
+        title, n = f"{base}~{n}", n + 1
+    used.add(title)
+    return title
+
+
+def build_term_workbook(term, items):
+    """Every course of one term in one file (admin, 2026-12-02): a summary sheet,
+    then one sheet per course. items = [(course, teacher name, dates, students)]."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "สรุป"
+    _text(ws["A1"], f"สรุปการเข้าเรียน ภาคเรียน {term['name']}").font = Font(name=FONT, size=14, bold=True)
+    start = date.fromisoformat(str(term["start_date"]))
+    end = start + timedelta(weeks=int(term["weeks"])) - timedelta(days=1)
+    _text(ws["A2"], f"{start.day}/{start.month}/{start.year} – {end.day}/{end.month}/{end.year} · "
+                    f"{len(items)} วิชา · เกณฑ์มีสิทธิ์สอบ {MIN_PCT}%").font = Font(name=FONT, size=10, color="595959")
+    head = ["รหัสวิชา", "sec", "ชื่อวิชา", "อาจารย์", "นักศึกษา", "คาบที่สอน", "เข้าเรียนเฉลี่ย %",
+            f"ต่ำกว่า {MIN_PCT}%"]
+    header_fill = PatternFill("solid", fgColor="1F4E78")
+    for col, value in enumerate(head, start=1):
+        cell = ws.cell(row=4, column=col, value=value)
+        cell.font = Font(name=FONT, bold=True, color="FFFFFF")
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+    used = {"สรุป"}
+    for r, (course, teacher, dates, students) in enumerate(items, start=5):
+        stats = course_stats(dates, students)
+        row = [course.get("code") or "", course.get("section") or "", course.get("name") or "",
+               teacher or "", len(students), stats["held"], stats["avg"], stats["below"]]
+        for col, value in enumerate(row, start=1):
+            cell = ws.cell(row=r, column=col)
+            if isinstance(value, str):
+                _text(cell, value)
+            else:
+                cell.value = value
+            cell.font = Font(name=FONT, color="9C0006" if col == 8 and value else None)
+        sheet = wb.create_sheet(_sheet_title(course, used))
+        _fill_sheet(sheet, course, term, dates, students)
+    for col, width in zip("ABCDEFGH", (14, 6, 36, 24, 10, 10, 16, 12)):
+        ws.column_dimensions[col].width = width
+    ws.freeze_panes = "A5"
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()

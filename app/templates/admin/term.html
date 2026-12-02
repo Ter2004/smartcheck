@@ -21,6 +21,10 @@
         · คาบสุดท้าย <span>{{ current.last_day | thai_date }}</span>
         · {{ current.weeks }} สัปดาห์
     </p>
+    {% if current.course_count %}
+    <a data-no-progress href="{{ url_for('admin.term_export', term_id=current.id) }}" class="sc-act link mt-3">
+        ดาวน์โหลด Excel ทั้งเทอม ({{ current.course_count }} วิชา)</a>
+    {% endif %}
     {% elif terms %}
     <p class="text-sm text-slate-500">ยังไม่มีภาคเรียนที่เริ่มแล้ว</p>
     {% else %}
@@ -30,7 +34,10 @@
     <ul class="mt-3 pt-4 border-t border-slate-100 space-y-1 text-sm text-slate-600">
         {% for t in terms %}{% if not current or t.id != current.id %}
         <li><span class="font-medium">{{ t.name }}</span> · {{ t.start_date | thai_date }} – {{ t.last_day | thai_date }} · {{ t.weeks }} สัปดาห์
-            <span class="text-xs text-slate-400">· {{ 'ล่วงหน้า' if not current or t.start_date|string > current.start_date|string else 'จบแล้ว' }}</span></li>
+            <span class="text-xs text-slate-400">· {{ 'ล่วงหน้า' if not current or t.start_date|string > current.start_date|string else 'จบแล้ว' }}</span>
+            {% if t.course_count and current and t.start_date|string < current.start_date|string %}
+            · <a data-no-progress href="{{ url_for('admin.term_export', term_id=t.id) }}" class="sc-act link">Excel ทั้งเทอม ({{ t.course_count }} วิชา)</a>
+            {% endif %}</li>
         {% endif %}{% endfor %}
     </ul>
     {% endif %}

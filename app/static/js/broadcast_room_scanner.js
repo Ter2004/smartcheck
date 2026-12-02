@@ -105,6 +105,28 @@ class BroadcastRoomScanner {
         try { sessionStorage.removeItem(BroadcastRoomScanner.RECENT_KEY); } catch { /* storage unavailable */ }
     }
 
+    // Scan log (Phase 23, 2026-12-02): findRoom codes and watch() statuses as the
+    // server's results (app/services/scan_log.py).
+    static RESULT_OF = {permission_denied: 'denied', denied: 'denied', bluetooth_off: 'bluetooth_off', off: 'bluetooth_off',
+        location_off: 'location_off', not_found: 'not_found', wrong_room: 'wrong_room'};
+
+    /** Tell the server how a search went. Logging only: never awaited, errors ignored. */
+    static report(source, sessionId, result, ms = null, detail = null) {
+        try {
+            fetch('/api/scan-log', {
+                method: 'POST',
+                keepalive: true,
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '',
+                },
+                body: JSON.stringify({source, session_id: sessionId || null,
+                    result: BroadcastRoomScanner.RESULT_OF[result] || (result === 'found' || result === 'prescan' ? result : 'error'),
+                    ms: ms == null ? null : Math.max(0, Math.round(ms)), detail}),
+            }).catch(() => {});
+        } catch { /* logging never breaks the scan */ }
+    }
+
     /** True if Location is known to be off. Android finds nothing with it off and says nothing. */
     static async locationOff() {
         try {

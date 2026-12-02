@@ -255,6 +255,8 @@ def create_app():
     app.register_blueprint(line_bp)
     from app.routes.push import push_bp
     app.register_blueprint(push_bp)
+    from app.routes.scan_log import scan_log_bp
+    app.register_blueprint(scan_log_bp)
 
     # --- Jinja2 filter: แปลง UTC → Thai time (UTC+7) ---
     from datetime import datetime, timedelta

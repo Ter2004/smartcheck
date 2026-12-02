@@ -273,7 +273,9 @@ const same = (actual, expected, message) => assert.equal(JSON.stringify(actual),
     await new Promise(resolve => setTimeout(resolve, 150));
     assert.equal(h.cameras(), 0, 'no face scan outside the room');
     assert.equal(h.flow._proximity, null);
-    assert.ok(!h.requests.length, 'nothing sent without the board');
+    // Only the scan log (Phase 23) goes out: no check-in, no board check.
+    same(h.requests.map(r => r.url), ['/api/scan-log']);
+    same(h.requests[0].body.result, 'not_found');
     assert.equal(h.el('broadcastRetryBtn').style.display, 'block');
     assert.match(h.el('broadcastStatus').textContent, /กรุณาอยู่ภายในระยะสัญญาณของห้องเรียน/);
 

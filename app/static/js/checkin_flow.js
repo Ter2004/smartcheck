@@ -686,6 +686,12 @@ class CheckinFlow {
         // Plugin calls before the scan, and the stop after the board was heard (not on a pre-scan).
         if (scanner.askedAt != null) this._mark('ble_scan_asked', scanner.askedAt);
         if (scanner.heardAt != null) this._mark('ble_board_heard', scanner.heardAt);
+        // Scan log (Phase 23): every search on this page, found or not.
+        BroadcastRoomScanner.report('checkin', this.sessionId,
+            result.ok ? (this._timing.prescan_ms != null ? 'prescan' : 'found') : (result.code || 'error'),
+            performance.now() - scanStarted,
+            {results: scanner.results || 0, unfiltered: scanner.unfiltered ? 1 : 0,
+             ...(scanner.otherRoom ? {other_room: scanner.otherRoom} : {})});
         if (!result.ok) {
             this._dropPrewarmedCamera();   // not in the room: the camera goes off
             console.info('step=broadcast_scan result=reject details=' + JSON.stringify({code: result.code || 'scan_error'}));

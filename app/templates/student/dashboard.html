@@ -16,7 +16,7 @@
         {% if hero and hero.state == 'boarding' and enrolled and hero.board %}
         {# A button only when tapping fixes something (Bluetooth / Location off, no permission). #}
         <button type="button" class="sc-badge range" id="roomRange" hidden disabled data-state="idle"
-                data-room="{{ hero.board }}" data-until="{{ hero.on_time_until or '' }}"><span data-range-label aria-live="polite">กำลังหาห้อง…</span></button>
+                data-room="{{ hero.board }}" data-session="{{ hero.id }}" data-until="{{ hero.on_time_until or '' }}"><span data-range-label aria-live="polite">กำลังหาห้อง…</span></button>
         {% endif %}
     </div>
 </header>
@@ -151,6 +151,14 @@
     };
     let lastHeard = 0, blocker = null, run = 0, scanner = null, lastLocationCheck = 0;
     const shownAt = Date.now();
+    // Scan log (Phase 23): each outcome once per page view: first heard, what blocked
+    // the scan, or nothing heard in the fast first 2 minutes.
+    const reported = new Set();
+    function report(result, ms = null) {
+        if (reported.has(result)) return;
+        reported.add(result);
+        BroadcastRoomScanner.report('dashboard', pill.dataset.session, result, ms);
+    }
     pill.hidden = false;
     pill.addEventListener('click', async () => {
         if (!blocker || !blocker.fix) return;
@@ -185,10 +193,16 @@
                 scanner = new BroadcastRoomScanner();
                 const status = await scanner.watch(fast ? FAST_MS : 30 * 60 * 1000, {
                     scanMode: fast ? BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY : BroadcastRoomScanner.SCAN_MODE_BALANCED,
-                    onRoom: found => { if (rooms.includes(found.room)) { lastHeard = Date.now(); blocker = null; render(); } },
+                    onRoom: found => {
+                        if (!rooms.includes(found.room)) return;
+                        if (!lastHeard) report('found', Date.now() - shownAt);
+                        lastHeard = Date.now(); blocker = null; render();
+                    },
                 });
                 if (mine !== run) return;
+                if (status === 'done' && fast && !lastHeard) report('not_found', Date.now() - shownAt);
                 if (status !== 'done') {   // something to fix first: say so (tap fixes it), try again in 5 s
+                    report(status);
                     blocker = BLOCKERS[status] || BLOCKERS.error;
                     render();
                     await new Promise(r => setTimeout(r, 5000));
@@ -205,7 +219,7 @@
         const now = Date.now();
         if (blocker || (lastHeard && now - lastHeard <= IN_RANGE_MS) || now - lastLocationCheck < 5000) return;
         lastLocationCheck = now;
-        if (await BroadcastRoomScanner.locationOff()) { stop(); blocker = BLOCKERS.location_off; render(); start(); }
+        if (await BroadcastRoomScanner.locationOff()) { stop(); report('location_off'); blocker = BLOCKERS.location_off; render(); start(); }
     }
 
     document.addEventListener('visibilitychange', () => {

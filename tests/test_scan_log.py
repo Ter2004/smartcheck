@@ -13,9 +13,9 @@ SID = "6e1711a9-9b8e-4394-a6ff-9fb58895616a"
 class CleanTests(unittest.TestCase):
     def test_a_found_report_is_kept(self):
         row = scan_log.clean({"source": "checkin", "session_id": SID, "result": "found", "ms": 412.6,
-                              "detail": {"results": 3, "unfiltered": 0, "other_room": "6601B"}})
+                              "detail": {"results": 3, "unfiltered": 0, "other_room": "6601B", "board": "6601A"}})
         self.assertEqual(row, {"session_id": SID, "source": "checkin", "result": "found", "ms": 412,
-                               "detail": {"other_room": "6601B", "results": 3, "unfiltered": 0}})
+                               "detail": {"board": "6601A", "other_room": "6601B", "results": 3, "unfiltered": 0}})
 
     def test_unknown_source_or_result_is_refused(self):
         self.assertIsNone(scan_log.clean({"source": "web", "result": "found"}))
@@ -60,7 +60,7 @@ class AdminPageTests(unittest.TestCase):
     """GET /admin/scan-logs renders the real template (Phase 23b)."""
     ROWS = [
         {"created_at": "2026-12-02T08:01:02+00:00", "source": "dashboard", "result": "found", "ms": 640,
-         "detail": None, "users": {"full_name": "A", "student_id": "660105001"},
+         "detail": {"board": "6601A"}, "users": {"full_name": "A", "student_id": "660105001"},
          "sessions": {"start_time": "x", "courses": {"code": "977-909", "section": "1"}}},
         {"created_at": "2026-12-02T08:00:00+00:00", "source": "checkin", "result": "wrong_room", "ms": 8000,
          "detail": {"other_room": "6601B"}, "users": {"full_name": "B", "student_id": "660105002"},
@@ -98,6 +98,7 @@ class AdminPageTests(unittest.TestCase):
         self.assertIn("เจอบอร์ด 1", page)
         self.assertIn("เจอบอร์ดห้องอื่น 1", page)
         self.assertIn("ห้อง 6601B", page)
+        self.assertIn("เจอบอร์ด · 6601A", page)
         self.assertIn("0.6 วิ", page)
         # the day runs midnight to midnight in Thai time
         self.query.gte.assert_called_with("created_at", "2026-12-02T00:00:00+07:00")

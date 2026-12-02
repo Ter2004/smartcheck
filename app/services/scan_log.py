@@ -35,8 +35,9 @@ def clean(data):
     session_id = data.get("session_id")
     raw = data.get("detail") if isinstance(data.get("detail"), dict) else {}
     detail = {}
-    if isinstance(raw.get("other_room"), str) and _ROOM.match(raw["other_room"]):
-        detail["other_room"] = raw["other_room"]
+    for key in ("board", "other_room"):          # board: which of the room's boards was heard
+        if isinstance(raw.get(key), str) and _ROOM.match(raw[key]):
+            detail[key] = raw[key]
     for key, top in (("results", 100_000), ("unfiltered", 1)):
         if _int(raw.get(key), top) is not None:
             detail[key] = _int(raw.get(key), top)

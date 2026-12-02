@@ -691,6 +691,7 @@ class CheckinFlow {
             result.ok ? (this._timing.prescan_ms != null ? 'prescan' : 'found') : (result.code || 'error'),
             performance.now() - scanStarted,
             {results: scanner.results || 0, unfiltered: scanner.unfiltered ? 1 : 0,
+             ...(result.ok && result.room ? {board: result.room} : {}),
              ...(scanner.otherRoom ? {other_room: scanner.otherRoom} : {})});
         if (!result.ok) {
             this._dropPrewarmedCamera();   // not in the room: the camera goes off

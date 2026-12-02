@@ -154,10 +154,10 @@
     // Scan log (Phase 23): each outcome once per page view: first heard, what blocked
     // the scan, or nothing heard in the fast first 2 minutes.
     const reported = new Set();
-    function report(result, ms = null) {
+    function report(result, ms = null, detail = null) {
         if (reported.has(result)) return;
         reported.add(result);
-        BroadcastRoomScanner.report('dashboard', pill.dataset.session, result, ms);
+        BroadcastRoomScanner.report('dashboard', pill.dataset.session, result, ms, detail);
     }
     pill.hidden = false;
     pill.addEventListener('click', async () => {
@@ -195,7 +195,7 @@
                     scanMode: fast ? BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY : BroadcastRoomScanner.SCAN_MODE_BALANCED,
                     onRoom: found => {
                         if (!rooms.includes(found.room)) return;
-                        if (!lastHeard) report('found', Date.now() - shownAt);
+                        if (!lastHeard) report('found', Date.now() - shownAt, {board: found.room});
                         lastHeard = Date.now(); blocker = null; render();
                     },
                 });

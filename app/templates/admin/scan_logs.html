@@ -69,7 +69,7 @@
                     <td class="whitespace-nowrap">{{ source_th.get(r.source, r.source) }}</td>
                     <td class="whitespace-nowrap">{% if c.code %}{{ c.code }}{% if c.section %} sec {{ c.section }}{% endif %}{% else %}—{% endif %}</td>
                     <td class="whitespace-nowrap">
-                        <span class="sc-badge {{ badge.get(r.result, 'err') }}">{{ result_th.get(r.result, r.result) }}</span>
+                        <span class="sc-badge {{ badge.get(r.result, 'err') }}">{{ result_th.get(r.result, r.result) }}{% if r.detail and r.detail.board %} · {{ r.detail.board }}{% endif %}</span>
                         {% if r.detail and r.detail.other_room %}<span class="text-xs text-slate-500">ห้อง {{ r.detail.other_room }}</span>{% endif %}
                     </td>
                     <td class="whitespace-nowrap">{% if r.ms is not none %}{{ '%.1f' | format(r.ms / 1000) }} วิ{% else %}—{% endif %}</td>

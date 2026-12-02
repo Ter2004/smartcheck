@@ -1022,16 +1022,35 @@ def courses():
     courses_data = courses_read.result()
     faculties, majors_by_id = catalog_read.result()
 
-    # จัดกลุ่มโดย (code, name, teacher_id, major): one card per course, its rows are the secs
+    # Term filter (2026-12-02): the current term first; "none" = courses not yet
+    # in a term, "all" = every course. A term view shows what runs in that term.
+    terms = _term_rows()
+    current = academic.pick_current(terms)
+    term_names = {t["id"]: t["name"] for t in terms}
+    term_sel = request.args.get("term") or (current["id"] if current else "all")
+    if term_sel not in term_names and term_sel not in ("all", "none"):
+        term_sel = current["id"] if current else "all"
+    if term_sel == "none":
+        courses_data = [c for c in courses_data if not c.get("term_id")]
+    elif term_sel != "all":
+        chosen = next(t for t in terms if t["id"] == term_sel)
+        courses_data = [c for c in courses_data if academic.in_term(c, chosen)]
+    # The add form offers the current term and the ones set ahead.
+    add_terms = [t for t in terms
+                 if not current or str(t["start_date"]) >= str(current["start_date"])]
+    add_terms.reverse()                     # oldest (the current one) first
+
+    # จัดกลุ่มโดย (code, name, teacher_id, major, term): one card per course, its rows are the secs
     groups = {}
     for c in courses_data:
         # course_enrollments(count) comes back as [{"count": n}]
         c["enrollment_count"] = ((c.pop("course_enrollments", None) or [{}])[0]).get("count", 0)
         shared = {r["major_id"] for r in (c.pop("course_majors", None) or [])}
-        key = (c["code"], c["name"], c["teacher_id"], c.get("major_id"))
+        key = (c["code"], c["name"], c["teacher_id"], c.get("major_id"), c.get("term_id"))
         if key not in groups:
             groups[key] = {"code": c["code"], "name": c["name"], "major_id": c.get("major_id"),
                            "teacher": c.get("users") or {}, "semester": c["semester"],
+                           "term_name": term_names.get(c.get("term_id")),
                            "sections": [], "shared_ids": set()}
         groups[key]["sections"].append(c)
         groups[key]["shared_ids"] |= shared
@@ -1061,7 +1080,6 @@ def courses():
             m["course_groups"] = sorted(by_major.get(m["id"], []), key=lambda g: g["code"])
             seen.update(id(g) for g in m["course_groups"])
         f["course_count"] = len(seen)
-    from app.services import academic
     for t in teachers:
         major = majors_by_id.get(t.get("major_id"))
         faculty = (major or {}).get("faculty") or academic.teacher_faculty(t, faculties) or {}
@@ -1069,7 +1087,26 @@ def courses():
         t["where"] = " · ".join(x for x in (faculty.get("code"), (major or {}).get("code")) if x)
 
     return render_template("admin/courses.html", faculties=faculties, unassigned=unassigned,
-                           total=len(groups), teachers=teachers)
+                           total=len(groups), teachers=teachers, terms=terms,
+                           term_sel=term_sel, current_term=current, add_terms=add_terms)
+
+
+def _term_rows():
+    """Terms, newest first; [] before the terms migration."""
+    try:
+        return (supabase_admin.table("terms").select("id, name, start_date, weeks")
+                .order("start_date", desc=True).limit(24).execute().data or [])
+    except Exception:
+        return []
+
+
+def _same_course(query, course):
+    """Narrow a courses query to the secs of this course: same code, teacher and
+    term (or semester for a course that is not in a term)."""
+    query = query.eq("code", course["code"]).eq("teacher_id", course["teacher_id"])
+    if course.get("term_id"):
+        return query.eq("term_id", course["term_id"])
+    return query.eq("semester", course["semester"]).is_("term_id", "null")
 
 
 def _major_label(m):
@@ -1105,16 +1142,15 @@ def course_major_update(course_id):
         flash("กรุณาเลือกสาขาหลัก", "danger")
         return redirect(url_for("admin.courses"))
     shared = _shared_major_ids(request.form, majors_by_id, major_id)
-    res = (supabase_admin.table("courses").select("code, teacher_id, semester")
+    res = (supabase_admin.table("courses").select("code, teacher_id, semester, term_id")
            .eq("id", course_id).maybe_single().execute())
     course = res.data if res else None
     if not course:
         flash("ไม่พบวิชา", "danger")
         return redirect(url_for("admin.courses"))
     try:
-        secs = (supabase_admin.table("courses").update({"major_id": major_id})
-                .eq("code", course["code"]).eq("teacher_id", course["teacher_id"])
-                .eq("semester", course["semester"]).execute().data or [])
+        secs = (_same_course(supabase_admin.table("courses").update({"major_id": major_id}),
+                             course).execute().data or [])
         _set_shared_majors([s["id"] for s in secs], shared)
         msg = f"บันทึกสาขาวิชา {course['code']} แล้ว: หลัก {_major_label(majors_by_id[major_id])}"
         if shared:
@@ -1133,16 +1169,29 @@ def course_add():
     code       = request.form.get("code", "").strip()
     name       = request.form.get("name", "").strip()
     teacher_id = request.form.get("teacher_id", "").strip()
-    semester   = request.form.get("semester", "1").strip()
+    semester   = request.form.get("semester", "").strip()
+    term_id    = request.form.get("term_id", "").strip()
     # A blank sec became NULL and broke the courses page (2026-11-30); default to sec 1.
     section    = request.form.get("section", "").strip() or "1"
     major_id   = request.form.get("major_id", "").strip()
+
+    from app.services import academic
+    # A course belongs to a term (2026-12-02); its semester comes from the term
+    # name. Without any term set, the semester is chosen in the form.
+    terms = _term_rows()
+    if terms:
+        term = next((t for t in terms if t["id"] == term_id), None)
+        if not term:
+            flash("กรุณาเลือกเทอม", "danger")
+            return redirect(url_for("admin.courses"))
+        semester = academic.term_semester(term["name"]) or semester
+    else:
+        term_id = None
 
     if not all([code, name, teacher_id, semester, major_id]):
         flash("กรุณากรอกข้อมูลให้ครบ (รวมสาขา)", "danger")
         return redirect(url_for("admin.courses"))
 
-    from app.services import academic
     _, majors_by_id = academic.catalog()
     if major_id not in majors_by_id:
         flash("ไม่พบสาขานี้", "danger")
@@ -1157,6 +1206,7 @@ def course_add():
             "semester":   int(semester),
             "section":    section,
             "major_id":   major_id,
+            "term_id":    term_id,
             "is_active":  True,
         }).execute().data or []
         _set_shared_majors([r["id"] for r in rows], shared)
@@ -1164,7 +1214,8 @@ def course_add():
     except Exception as e:
         flash(f"เพิ่มวิชาไม่สำเร็จ: {_friendly_error(e)}", "danger")
 
-    return redirect(url_for("admin.courses") + f"#tab-{majors_by_id[major_id]['faculty_id']}.{major_id}")
+    back = {"term": term_id} if term_id else {}
+    return redirect(url_for("admin.courses", **back) + f"#tab-{majors_by_id[major_id]['faculty_id']}.{major_id}")
 
 
 @admin_bp.route("/courses/<course_id>/add-section", methods=["POST"])
@@ -1175,7 +1226,7 @@ def section_add(course_id):
     # ดึง course ต้นแบบ
     parent = (
         supabase_admin.table("courses")
-        .select("code, name, teacher_id, semester, major_id, course_majors(major_id)")
+        .select("code, name, teacher_id, semester, term_id, major_id, course_majors(major_id)")
         .eq("id", course_id)
         .maybe_single()
         .execute()
@@ -1186,15 +1237,8 @@ def section_add(course_id):
         return redirect(url_for("admin.courses"))
 
     # หา section สูงสุดของวิชานี้
-    siblings = (
-        supabase_admin.table("courses")
-        .select("section")
-        .eq("code", parent["code"])
-        .eq("teacher_id", parent["teacher_id"])
-        .eq("semester", parent["semester"])
-        .execute()
-        .data or []
-    )
+    siblings = (_same_course(supabase_admin.table("courses").select("section"), parent)
+                .execute().data or [])
     max_sec = 1
     for s in siblings:
         try:
@@ -1213,6 +1257,7 @@ def section_add(course_id):
             "semester":   parent["semester"],
             "section":    next_sec,
             "major_id":   parent.get("major_id"),
+            "term_id":    parent.get("term_id"),
             "is_active":  True,
         }).execute().data or []
         # The new sec is shared with the same majors as the sec it was copied from.
@@ -1222,7 +1267,8 @@ def section_add(course_id):
     except Exception as e:
         flash(f"เพิ่มไม่สำเร็จ: {_friendly_error(e)}", "danger")
 
-    return redirect(url_for("admin.courses"))
+    back = {"term": parent["term_id"]} if parent.get("term_id") else {"term": "none"}
+    return redirect(url_for("admin.courses", **back))
 
 
 @admin_bp.route("/courses/<course_id>")

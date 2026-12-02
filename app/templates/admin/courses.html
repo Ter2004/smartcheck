@@ -26,7 +26,7 @@
                 <span class="text-sm text-slate-500">{{ g.name }}</span>
             </div>
             <p class="text-xs text-slate-400 mt-0.5">
-                อ.{{ g.teacher.full_name if g.teacher else '—' }} &nbsp;·&nbsp; เทอม {{ g.semester }}
+                อ.{{ g.teacher.full_name if g.teacher else '—' }} &nbsp;·&nbsp; {% if g.term_name %}เทอม {{ g.term_name }}{% else %}ภาค {{ g.semester }} · ยังไม่ผูกเทอม{% endif %}
             </p>
             {% if g.major_labels|length > 1 %}
             <p class="major-tags" aria-label="สาขาที่เรียนวิชานี้">
@@ -103,6 +103,19 @@
         <h1 class="text-xl font-semibold text-slate-900">วิชาเรียน</h1>
         <p class="text-sm text-slate-500 mt-0.5">{{ total }} วิชา · แยกตามคณะและสาขา</p>
     </div>
+    {% if terms %}
+    {# Term filter (2026-12-02): opens on the current term. #}
+    <form method="GET" class="flex items-center gap-2 ml-auto">
+        <label for="termSel" class="text-sm text-slate-500">เทอม</label>
+        <select id="termSel" name="term" onchange="this.form.submit()"
+                class="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            {% for t in terms %}<option value="{{ t.id }}" {{ 'selected' if t.id == term_sel }}>{{ t.name }}{% if current_term and t.id == current_term.id %} (ปัจจุบัน){% elif current_term and t.start_date|string > current_term.start_date|string %} (ล่วงหน้า){% endif %}</option>{% endfor %}
+            <option value="none" {{ 'selected' if term_sel == 'none' }}>ยังไม่ผูกเทอม</option>
+            <option value="all" {{ 'selected' if term_sel == 'all' }}>ทุกเทอม</option>
+        </select>
+        <noscript><button class="sc-act">ดู</button></noscript>
+    </form>
+    {% endif %}
     <button type="button" data-add-course=""
             class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-colors">
         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -291,13 +304,21 @@
                            placeholder="เช่น CS101" required>
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-slate-600 mb-1.5">เทอม</label>
-                    <select name="semester"
+                    <label for="addTerm" class="block text-xs font-medium text-slate-600 mb-1.5">เทอม</label>
+                    {% if add_terms %}
+                    {# The course runs only in this term (current or set ahead). #}
+                    <select name="term_id" id="addTerm" required
+                            class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        {% for t in add_terms %}<option value="{{ t.id }}" {{ 'selected' if t.id == term_sel }}>{{ t.name }}{% if current_term and t.id == current_term.id %} (ปัจจุบัน){% endif %}</option>{% endfor %}
+                    </select>
+                    {% else %}
+                    <select name="semester" id="addTerm"
                             class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
                         <option value="1">1</option>
                         <option value="2">2</option>
                         <option value="3">3</option>
                     </select>
+                    {% endif %}
                 </div>
             </div>
             <div>

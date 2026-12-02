@@ -1,0 +1,84 @@
+"""Courses belong to a term; the current term is the latest one that has started (Phase 19d, 2026-12-02)."""
+import unittest
+from datetime import date
+from unittest.mock import MagicMock, patch
+
+from flask import Flask
+
+from app.routes import admin
+from app.services import academic
+
+T1 = {"id": "t1", "name": "1/2569", "start_date": "2026-09-01", "weeks": 16}
+T2 = {"id": "t2", "name": "2/2569", "start_date": "2027-01-04", "weeks": 16}
+MAJOR = {"m-de": {"id": "m-de", "faculty_id": "f-coc", "code": "DE"}}
+
+
+class PickCurrentTests(unittest.TestCase):
+    def test_a_term_set_ahead_is_not_current_yet(self):
+        rows = [T2, T1]                                   # newest first
+        self.assertEqual(academic.pick_current(rows, date(2026, 12, 2))["id"], "t1")
+        self.assertEqual(academic.pick_current(rows, date(2027, 1, 4))["id"], "t2")
+
+    def test_no_term_started(self):
+        self.assertIsNone(academic.pick_current([T2], date(2026, 12, 2)))
+        self.assertIsNone(academic.pick_current([], date(2026, 12, 2)))
+
+
+class CourseAddTests(unittest.TestCase):
+    def add(self, form, terms=(T2, T1)):
+        db = MagicMock()
+        inserted = []
+        db.table.return_value.insert.side_effect = lambda row: inserted.append(row) or MagicMock()
+        web = Flask(__name__)
+        web.secret_key = "test"
+        with web.test_request_context("/admin/courses/add", method="POST", data=form), \
+                patch.object(admin, "supabase_admin", db), \
+                patch.object(admin, "_term_rows", return_value=list(terms)), \
+                patch.object(academic, "catalog", return_value=([], MAJOR)), \
+                patch.object(admin, "url_for", return_value="/admin/courses"), \
+                patch.object(admin, "flash") as flash:
+            admin.course_add.__wrapped__.__wrapped__.__wrapped__()
+        return inserted, flash
+
+    BASE = {"code": "977-909", "name": "Seminar", "teacher_id": "u1", "major_id": "m-de"}
+
+    def test_course_joins_the_chosen_term_and_takes_its_semester(self):
+        rows, _ = self.add({**self.BASE, "term_id": "t2", "semester": "1"})
+        self.assertEqual((rows[0]["term_id"], rows[0]["semester"]), ("t2", 2))
+
+    def test_unknown_term_adds_nothing(self):
+        rows, flash = self.add({**self.BASE, "term_id": "nope"})
+        self.assertEqual(rows, [])
+        self.assertEqual(flash.call_args[0][1], "danger")
+
+    def test_without_terms_the_semester_comes_from_the_form(self):
+        rows, _ = self.add({**self.BASE, "semester": "3"}, terms=())
+        self.assertEqual((rows[0]["term_id"], rows[0]["semester"]), (None, 3))
+
+
+class SectionAddTests(unittest.TestCase):
+    def test_new_sec_stays_in_the_parent_term(self):
+        db = MagicMock()
+        parent = {"code": "977-909", "name": "Seminar", "teacher_id": "u1", "semester": 2,
+                  "term_id": "t2", "major_id": "m-de", "course_majors": []}
+        db.table.return_value.select.return_value.eq.return_value.maybe_single.return_value \
+            .execute.return_value.data = parent
+        sibs = db.table.return_value.select.return_value.eq.return_value.eq.return_value.eq.return_value
+        sibs.execute.return_value.data = [{"section": "1"}]
+        inserted = []
+        db.table.return_value.insert.side_effect = lambda row: inserted.append(row) or MagicMock()
+        web = Flask(__name__)
+        web.secret_key = "test"
+        with web.test_request_context("/", method="POST"), \
+                patch.object(admin, "supabase_admin", db), \
+                patch.object(admin, "url_for", return_value="/admin/courses"), \
+                patch.object(admin, "flash"):
+            admin.section_add.__wrapped__.__wrapped__.__wrapped__("c1")
+        self.assertEqual((inserted[0]["term_id"], inserted[0]["section"]), ("t2", "2"))
+        # siblings are looked up by term, not by semester
+        self.assertIn(unittest.mock.call("term_id", "t2"),
+                      db.table.return_value.select.return_value.eq.return_value.eq.return_value.eq.call_args_list)
+
+
+if __name__ == "__main__":
+    unittest.main()

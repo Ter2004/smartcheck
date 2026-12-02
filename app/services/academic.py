@@ -7,7 +7,7 @@ Lists are small (one campus), so rows are filtered in Python after one read.
 import re
 import threading
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from app import supabase_admin
 
@@ -38,9 +38,9 @@ def academic_year(today=None):
             return _year_cache["value"]
     value = None
     try:
-        rows = (supabase_admin.table("terms").select("name").order("start_date", desc=True)
-                .limit(1).execute().data or [])
-        found = re.search(r"(25\d\d)", rows[0]["name"]) if rows else None
+        # A term set ahead (1/2570 in May) moves nobody up until it starts.
+        term = pick_current(_read_terms(supabase_admin), today)
+        found = re.search(r"(25\d\d)", term["name"]) if term else None
         value = int(found.group(1)) if found else None
     except Exception:
         value = None                 # terms table unreadable: fall back to the date
@@ -61,22 +61,51 @@ def term_semester(name):
     return found.group(1) if found else None
 
 
-def current_term():
-    """The current term row (latest start_date: id, name, start_date, weeks) or None.
+_BANGKOK = timezone(timedelta(hours=7))
 
-    Cached for a minute. A read error gives None, which filters nothing, so a
-    database hiccup never stops every class.
+
+def _read_terms(db):
+    """The latest terms, newest start first."""
+    return (db.table("terms").select("id, name, start_date, weeks")
+            .order("start_date", desc=True).limit(12).execute().data or [])
+
+
+def pick_current(rows, today=None):
+    """The current term among rows (newest first): the latest one that has started.
+
+    A term set ahead of time (2/2569 starting in January) is not current until its
+    first day, so the running term keeps its classes (2026-12-02). None when no
+    term has started. A row without a start date counts as started.
     """
+    today = today or datetime.now(_BANGKOK).date()
+    for row in rows:
+        if not row.get("name"):
+            continue
+        start = row.get("start_date")
+        if not start or date.fromisoformat(str(start)[:10]) <= today:
+            return row
+    return None
+
+
+def current_term(db=None):
+    """The current term row (id, name, start_date, weeks) or None.
+
+    With db (a page's client) it is read now; without, it is cached for a minute
+    (the scheduler). A read error gives None, which filters nothing, so a database
+    hiccup never stops every class.
+    """
+    if db is not None:
+        return pick_current(_read_terms(db))
     now = time.monotonic()
     with _year_lock:
         if _term_cache["read"] and now - _term_cache["at"] < _SEMESTER_TTL:
             return _term_cache["value"]
     try:
-        rows = (supabase_admin.table("terms").select("id, name, start_date, weeks")
-                .order("start_date", desc=True).limit(1).execute().data or [])
+        value = pick_current(_read_terms(supabase_admin))
     except Exception:
         return None
-    value = rows[0] if rows and rows[0].get("start_date") and rows[0].get("name") else None
+    if value and not value.get("start_date"):
+        value = None
     with _year_lock:
         _term_cache.update(at=now, value=value, read=True)
     return value

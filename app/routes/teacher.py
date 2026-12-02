@@ -101,22 +101,23 @@ from app.services.attendance_summary import MIN_ATTENDANCE_PCT   # noqa: E402
 @role_required("teacher")
 def class_status(course_id=None):
     """Whole-term attendance of one course: a dot per student per class date."""
-    courses = (
+    from app.services import academic
+    term = academic.current_term(supabase_admin)
+    courses = [c for c in (
         supabase_admin.table("courses")
-        .select("id, code, name, section")
+        .select("id, code, name, section, semester, term_id")
         .eq("teacher_id", session["user_id"])
         .eq("is_active", True)
         .order("code")
         .execute()
         .data or []
-    )
+    ) if academic.in_term(c, term)]       # this term's courses (2026-12-02)
     course = next((c for c in courses if c["id"] == course_id), None)
     if course_id and not course:
         flash("ไม่มีสิทธิ์ดูวิชานี้", "warning")
         return redirect(url_for("teacher.class_status"))
     course = course or (courses[0] if courses else None)
-    terms = (supabase_admin.table("terms").select("name, start_date, weeks")
-             .order("start_date", desc=True).limit(1).execute().data or [])
+    terms = [term] if term else []
     if not course or not terms:
         return render_template("teacher/class_status.html", courses=courses, course=course,
                                term=terms[0] if terms else None, dates=[], students=[])
@@ -248,9 +249,9 @@ def dashboard():
 
     # Every class still to come this term, so a teacher away on duty can mark it ahead.
     try:
-        terms = (supabase_admin.table("terms").select("id, name, start_date, weeks")
-                 .order("start_date", desc=True).limit(1).execute().data or [])
-        upcoming = class_plan.upcoming(supabase_admin, courses, terms[0] if terms else None, _today_th)
+        from app.services import academic
+        upcoming = class_plan.upcoming(supabase_admin, courses, academic.current_term(supabase_admin),
+                                       _today_th)
     except Exception as e:
         logging.getLogger("smartcheck.teacher").warning("[DASHBOARD] upcoming read failed: %s", type(e).__name__)
         upcoming = None
@@ -723,7 +724,7 @@ def export_course(course_id):
     """Every scheduled date of the current term for one of the teacher's courses."""
     course = (
         supabase_admin.table("courses")
-        .select("id, code, name, section, teacher_id")
+        .select("id, code, name, section, teacher_id, term_id")
         .eq("id", course_id)
         .maybe_single()
         .execute()
@@ -733,14 +734,12 @@ def export_course(course_id):
         flash("ไม่มีสิทธิ์", "danger")
         return redirect(url_for("teacher.dashboard"))
 
-    terms = (
-        supabase_admin.table("terms")
-        .select("name, start_date, weeks")
-        .order("start_date", desc=True)
-        .limit(1)
-        .execute()
-        .data or []
-    )
+    # A course of an earlier term exports that term's dates (2026-12-02).
+    from app.services import academic
+    own = (supabase_admin.table("terms").select("id, name, start_date, weeks")
+           .eq("id", course["term_id"]).execute().data or []) if course.get("term_id") else []
+    term = own[0] if own else academic.current_term(supabase_admin)
+    terms = [term] if term else []
     if not terms:
         flash("ยังไม่ได้ตั้งวันเปิดเทอม กรุณาแจ้งแอดมิน", "warning")
         return redirect(url_for("teacher.history", course_id=course_id))

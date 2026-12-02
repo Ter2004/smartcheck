@@ -203,9 +203,8 @@ def attendance():
     from app.services import attendance_summary
     from app.services.attendance_export import TZ
     try:
-        terms = (supabase_admin.table("terms").select("name, start_date, weeks")
-                 .order("start_date", desc=True).limit(1).execute().data or [])
-        term = terms[0] if terms else None
+        from app.services import academic
+        term = academic.current_term(supabase_admin)
         courses = (attendance_summary.student_overview(supabase_admin, session["user_id"], term,
                                                        datetime.now(TZ).date()) if term else [])
         failed = False

@@ -1,6 +1,7 @@
 import csv
 import io
 import logging
+import re
 import secrets
 from flask import Blueprint, current_app, render_template, request, redirect, url_for, flash, session, jsonify, make_response
 from app.routes.auth import login_required, role_required
@@ -1564,7 +1565,9 @@ def schedule_sessions(rows, sch):
 @role_required("admin")
 @csrf_protect_form
 def term():
-    """One term for all courses; the latest start_date is the current term."""
+    """Terms. The current one is the latest that has started; one set ahead
+    starts by itself on its start date (2026-12-02)."""
+    from app.services import academic
     if request.method == "POST":
         from datetime import date
         name = request.form.get("name", "").strip()
@@ -1573,27 +1576,100 @@ def term():
             weeks = int(request.form.get("weeks", "16"))
         except ValueError:
             start, weeks = None, 0
-        if not name or start is None or not 1 <= weeks <= 30:
-            flash("กรุณากรอกชื่อภาคเรียน วันเปิดเทอม และจำนวนสัปดาห์ (1–30)", "danger")
+        # "1/2569": the semester and year come from the name.
+        if not _TERM_NAME.fullmatch(name) or start is None or not 1 <= weeks <= 30:
+            flash("กรุณากรอกชื่อภาคเรียนแบบ 1/2569 วันเปิดเทอม และจำนวนสัปดาห์ (1–30)", "danger")
             return redirect(url_for("admin.term"))
         try:
-            supabase_admin.table("terms").insert({
+            rows = supabase_admin.table("terms").insert({
                 "name": name, "start_date": start.isoformat(), "weeks": weeks,
-            }).execute()
+            }).execute().data or []
         except Exception as e:
-            flash(f"บันทึกไม่สำเร็จ: {_friendly_error(e)}", "danger")
+            msg = ("มีภาคเรียนชื่อนี้แล้ว" if "terms_name_key" in str(e) else _friendly_error(e))
+            flash(f"บันทึกไม่สำเร็จ: {msg}", "danger")
             return redirect(url_for("admin.term"))
+        msg, note = f"ตั้งภาคเรียน {name} สำเร็จ", ""
+        if rows:
+            try:
+                attached, copied, skipped, source = _fill_term(
+                    rows[0], copy=request.form.get("copy_courses") == "1")
+            except Exception as e:
+                log_audit_event(supabase_admin, actor_id=session["user_id"], actor_role="admin",
+                                event_type="term_set",
+                                new_value=f"{name} {start.isoformat()} {weeks}w; course copy failed")
+                flash(f"ตั้งภาคเรียน {name} แล้ว แต่คัดลอกวิชาไม่สำเร็จ: {_friendly_error(e)}", "warning")
+                return redirect(url_for("admin.term"))
+            if attached:
+                msg += f" · ผูกวิชาที่รอเทอมนี้ {attached} วิชา"
+            if copied:
+                msg += f" · คัดลอก {copied} วิชาพร้อมตารางเรียนจาก {source} (ยังไม่มีนักศึกษา)"
+            if skipped:
+                msg += f" · ข้าม {skipped} วิชาที่อาจารย์ปิดบัญชีแล้ว"
+            note = f"; attached {attached}, copied {copied} from {source}, skipped {skipped}"
         log_audit_event(supabase_admin, actor_id=session["user_id"], actor_role="admin",
-                        event_type="term_set", new_value=f"{name} {start.isoformat()} {weeks}w")
-        flash(f"ตั้งภาคเรียน {name} สำเร็จ", "success")
+                        event_type="term_set", new_value=f"{name} {start.isoformat()} {weeks}w{note}")
+        flash(msg, "success")
         return redirect(url_for("admin.term"))
 
     try:
-        terms = (supabase_admin.table("terms").select("name, start_date, weeks, created_at")
-                 .order("start_date", desc=True).limit(5).execute().data or [])
+        terms = (supabase_admin.table("terms").select("id, name, start_date, weeks, created_at")
+                 .order("start_date", desc=True).limit(8).execute().data or [])
     except Exception:
         terms = None  # migration 20260929_terms.sql not applied yet
-    return render_template("admin/term.html", terms=terms)
+    current = academic.pick_current(terms or [])
+    return render_template("admin/term.html", terms=terms, current=current)
+
+
+_TERM_NAME = re.compile(r"[123]/\d{4}")
+
+
+def _fill_term(term, copy=True):
+    """Give a new term its courses (2026-12-02).
+
+    1. Courses waiting without a term whose semester matches join it
+       (977-909, semester 2, joins 2/2569).
+    2. With copy, the courses of the same semester last year (2/2568 for
+       2/2569) are copied with their majors and weekly schedules, never their
+       students. A course of a closed teacher account is skipped.
+
+    Returns (attached, copied, skipped, source term name).
+    """
+    semester, year = term["name"].split("/")
+    attached = (supabase_admin.table("courses").update({"term_id": term["id"]})
+                .is_("term_id", "null").eq("semester", int(semester)).eq("is_active", True)
+                .execute().data or [])
+    source = f"{semester}/{int(year) - 1}"
+    if not copy:
+        return len(attached), 0, 0, source
+    prev = (supabase_admin.table("terms").select("id").eq("name", source)
+            .execute().data or [])
+    if not prev:
+        return len(attached), 0, 0, source
+    old = (supabase_admin.table("courses")
+           .select("id, code, name, teacher_id, semester, section, major_id, "
+                   "users(is_active), course_majors(major_id), "
+                   "schedules(day_of_week, start_time, end_time, beacon_id)")
+           .eq("term_id", prev[0]["id"]).eq("is_active", True).order("code")
+           .execute().data or [])
+    copied = skipped = 0
+    for c in old:
+        if not (c.get("users") or {}).get("is_active"):
+            skipped += 1
+            continue
+        new = (supabase_admin.table("courses").insert({
+            "code": c["code"], "name": c["name"], "teacher_id": c["teacher_id"],
+            "semester": c["semester"], "section": c.get("section") or "1",
+            "major_id": c.get("major_id"), "term_id": term["id"], "is_active": True,
+        }).execute().data or [])
+        if not new:
+            continue
+        new_id = new[0]["id"]
+        _set_shared_majors([new_id], [m["major_id"] for m in (c.get("course_majors") or [])])
+        slots = [{"course_id": new_id, **s} for s in (c.get("schedules") or [])]
+        if slots:
+            supabase_admin.table("schedules").insert(slots).execute()
+        copied += 1
+    return len(attached), copied, skipped, source
 
 
 # ─── Biometrics ───────────────────────────────────────────────

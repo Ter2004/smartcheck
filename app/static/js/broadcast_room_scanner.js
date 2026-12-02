@@ -140,10 +140,12 @@ class BroadcastRoomScanner {
     /** Scan while a page is open and remember every board heard; ends on cancel() or timeout.
      *  onRoom(found) runs for every board heard. Returns 'done', 'off' (Bluetooth off),
      *  'location_off', 'denied' (no Bluetooth/Location permission) or 'error'. */
-    async watch(timeoutMs, {onRoom = null, scanMode = BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY} = {}) {
+    // fallbackMs: nothing heard through the filter for this long, so scan once more without
+    // it, like nRF Connect does (2026-12-02: nRF heard the board where the app did not).
+    async watch(timeoutMs, {onRoom = null, scanMode = BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY, fallbackMs = null} = {}) {
         const ble = BroadcastRoomScanner.plugin();
         if (!ble) return 'error';
-        let listener = null, timer = null, settle;
+        let listener = null, timer = null, fallbackTimer = null, fallback = null, heard = false, finished = false, settle;
         const done = new Promise(resolve => { settle = resolve; });
         this._settle = settle;
         try {
@@ -159,18 +161,32 @@ class BroadcastRoomScanner {
                 const hex = result && result.manufacturerData && result.manufacturerData[BroadcastRoomScanner.COMPANY_ID];
                 const found = BroadcastRoomScanner.parsePayload(hex);
                 if (!found) return;
+                heard = true;
                 BroadcastRoomScanner.remember(found);
                 if (onRoom) onRoom(found);
             });
             timer = setTimeout(() => settle(null), timeoutMs);
             await ble.requestLEScan({allowDuplicates: true, scanMode,
                 manufacturerData: BroadcastRoomScanner.FILTER});
+            if (fallbackMs) {
+                fallbackTimer = setTimeout(() => {
+                    if (heard || finished) return;
+                    this.unfiltered = true;
+                    fallback = (async () => {
+                        try { await ble.stopLEScan(); } catch { /* not running */ }
+                        if (!finished) await ble.requestLEScan({allowDuplicates: true, scanMode});
+                    })().catch(() => { /* the timeout still ends the watch */ });
+                }, fallbackMs);
+            }
             await done;
             return 'done';
         } catch {
             return 'error';   // no permission or scan error: the check-in page scans and reports it
         } finally {
+            finished = true;
             clearTimeout(timer);
+            clearTimeout(fallbackTimer);
+            if (fallback) await fallback;      // a restart in flight ends before the final stop
             try { await ble.stopLEScan(); } catch { /* already stopped */ }
             try { if (listener) await listener.remove(); } catch { /* ignore */ }
         }

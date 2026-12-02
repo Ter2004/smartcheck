@@ -132,7 +132,8 @@
 // Room range pill + pre-scan: while this class is open and the student has not checked
 // in, listen for its room board (the check-in page then starts with a fresh code
 // instead of a scan). The pill only informs; the server still checks the code.
-// First 2 min fast, as before; then the battery-saving scan mode. Stops in the background.
+// Fast scan mode the whole time the page is open (2026-12-02, was battery-saving after
+// 2 min); unfiltered after 3 s without a result. Stops in the background.
 (function () {
     const pill = document.getElementById('roomRange');
     if (!pill || !BroadcastRoomScanner.available()) return;   // browser: no scan, no pill
@@ -191,8 +192,12 @@
             let fast = true;
             while (mine === run) {
                 scanner = new BroadcastRoomScanner();
+                // Like nRF Connect (2026-12-02): the fast scan mode for as long as the page
+                // is open (it stops when the screen goes off), and without the filter if
+                // nothing came through it in 3 s.
                 const status = await scanner.watch(fast ? FAST_MS : 30 * 60 * 1000, {
-                    scanMode: fast ? BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY : BroadcastRoomScanner.SCAN_MODE_BALANCED,
+                    scanMode: BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY,
+                    fallbackMs: BroadcastRoomScanner.FILTER_FALLBACK_MS,
                     onRoom: found => {
                         if (!rooms.includes(found.room)) return;
                         if (!lastHeard) report('found', Date.now() - shownAt, {board: found.room});

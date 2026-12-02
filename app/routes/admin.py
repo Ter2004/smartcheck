@@ -1655,6 +1655,10 @@ def term():
     except Exception:
         terms = None  # migration 20260929_terms.sql not applied yet
     current = academic.pick_current(terms or [])
+    # Last day with classes: start_date + weeks, minus one day (2026-12-02).
+    from datetime import timedelta
+    for t in terms or []:
+        t["last_day"] = (academic.term_span(t)[1] - timedelta(days=1)).isoformat()
     try:
         graduates = _graduates()
     except Exception:

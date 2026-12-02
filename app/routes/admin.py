@@ -1805,6 +1805,56 @@ def _fill_term(term, copy=True):
     return len(attached), copied, skipped, source
 
 
+# ─── Scan log (Phase 23, 2026-12-02) ──────────────────────────
+
+SCAN_LOG_LIMIT = 1000     # rows shown for one day
+
+
+def _scan_day(raw, today):
+    """The Thai calendar day asked for (YYYY-MM-DD), or today."""
+    from datetime import date
+    try:
+        return date.fromisoformat(raw) if raw else today
+    except ValueError:
+        return today
+
+
+@admin_bp.route("/scan-logs")
+@login_required
+@role_required("admin")
+def scan_logs():
+    """Every search for the room board the student app reported, one day at a time."""
+    from datetime import datetime, time, timedelta, timezone
+    from app.services import scan_log
+    thai = timezone(timedelta(hours=7))
+    day = _scan_day(request.args.get("date"), datetime.now(thai).date())
+    q = (request.args.get("q") or "").strip()
+    source = request.args.get("source") if request.args.get("source") in scan_log.SOURCES else ""
+    start = datetime.combine(day, time(0), thai)
+    rows, error = [], None
+    try:
+        query = (supabase_admin.table("scan_logs")
+                 .select("created_at, source, result, ms, detail, users(full_name, student_id),"
+                         " sessions(start_time, courses(code, section))")
+                 .gte("created_at", start.isoformat())
+                 .lt("created_at", (start + timedelta(days=1)).isoformat()))
+        if source:
+            query = query.eq("source", source)
+        rows = query.order("created_at", desc=True).limit(SCAN_LOG_LIMIT).execute().data or []
+    except Exception as e:
+        _log.warning("[SCAN_LOG] read failed: %s", type(e).__name__)
+        error = "อ่านบันทึกการสแกนไม่ได้ ลองโหลดหน้าใหม่"
+    if q:
+        rows = [r for r in rows if q in ((r.get("users") or {}).get("student_id") or "")]
+    counts = {}
+    for r in rows:
+        counts[r["result"]] = counts.get(r["result"], 0) + 1
+    summary = [(key, scan_log.RESULT_TH[key], counts[key]) for key in scan_log.RESULTS if key in counts]
+    return render_template("admin/scan_logs.html", rows=rows, summary=summary, day=day.isoformat(),
+                           q=q, source=source, error=error, full=len(rows) >= SCAN_LOG_LIMIT,
+                           source_th=scan_log.SOURCE_TH, result_th=scan_log.RESULT_TH)
+
+
 # ─── Biometrics ───────────────────────────────────────────────
 
 @admin_bp.route("/biometrics")

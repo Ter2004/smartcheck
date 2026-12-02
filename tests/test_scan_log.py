@@ -56,5 +56,63 @@ class RouteTests(unittest.TestCase):
         self.assertFalse(scan_log.record(db, "u1", {"source": "push", "result": "found"}))
 
 
+class AdminPageTests(unittest.TestCase):
+    """GET /admin/scan-logs renders the real template (Phase 23b)."""
+    ROWS = [
+        {"created_at": "2026-12-02T08:01:02+00:00", "source": "dashboard", "result": "found", "ms": 640,
+         "detail": None, "users": {"full_name": "A", "student_id": "660105001"},
+         "sessions": {"start_time": "x", "courses": {"code": "977-909", "section": "1"}}},
+        {"created_at": "2026-12-02T08:00:00+00:00", "source": "checkin", "result": "wrong_room", "ms": 8000,
+         "detail": {"other_room": "6601B"}, "users": {"full_name": "B", "student_id": "660105002"},
+         "sessions": None},
+    ]
+
+    def setUp(self):
+        from pathlib import Path
+        import app as app_pkg
+        from app.routes import admin, auth, student, teacher
+        templates = Path(admin.__file__).resolve().parents[1] / "templates"
+        web = Flask(__name__, template_folder=str(templates))
+        web.config.update(SECRET_KEY="test", RATELIMIT_ENABLED=False)
+        web.jinja_env.filters["thai_time"] = lambda value, fmt="": str(value)[11:19]
+        app_pkg.limiter.init_app(web)
+        for bp, prefix in ((auth.auth_bp, None), (admin.admin_bp, "/admin"),
+                           (teacher.teacher_bp, "/teacher"), (student.student_bp, "/student")):
+            web.register_blueprint(bp, url_prefix=prefix)
+        self.query = MagicMock()
+        for m in ("select", "gte", "lt", "eq", "order", "limit"):
+            getattr(self.query, m).return_value = self.query
+        self.query.execute.return_value.data = list(self.ROWS)
+        db = MagicMock()
+        db.table.return_value = self.query
+        patcher = patch.object(admin, "supabase_admin", db)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = web.test_client()
+        with self.client.session_transaction() as s:
+            s.update(user_id="a1", user_role="admin", csrf_token="csrf")
+
+    def test_rows_and_summary(self):
+        page = self.client.get("/admin/scan-logs?date=2026-12-02").get_data(as_text=True)
+        self.assertIn("660105001", page)
+        self.assertIn("เจอบอร์ด 1", page)
+        self.assertIn("เจอบอร์ดห้องอื่น 1", page)
+        self.assertIn("ห้อง 6601B", page)
+        self.assertIn("0.6 วิ", page)
+        # the day runs midnight to midnight in Thai time
+        self.query.gte.assert_called_with("created_at", "2026-12-02T00:00:00+07:00")
+
+    def test_filter_by_student_and_source(self):
+        page = self.client.get("/admin/scan-logs?q=660105002&source=checkin").get_data(as_text=True)
+        self.assertNotIn("660105001", page)
+        self.query.eq.assert_called_with("source", "checkin")
+
+    def test_a_bad_date_means_today_and_students_are_refused(self):
+        self.assertEqual(self.client.get("/admin/scan-logs?date=nope").status_code, 200)
+        with self.client.session_transaction() as s:
+            s["user_role"] = "student"
+        self.assertNotEqual(self.client.get("/admin/scan-logs").status_code, 200)
+
+
 if __name__ == "__main__":
     unittest.main()

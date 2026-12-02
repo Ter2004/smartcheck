@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}บันทึกการสแกน — SmartCheck{% endblock %}
+
+{% block content %}
+{# Phase 23 (2026-12-02): every search for the room board the student app reported.
+   push = notification arrived (app closed), dashboard = app opened, checkin = check-in page. #}
+{% set badge = {'found': 'ok', 'prescan': 'ok', 'not_found': 'late', 'wrong_room': 'late',
+                'bluetooth_off': 'err', 'location_off': 'err', 'denied': 'err', 'error': 'err'} %}
+
+<div class="mb-6">
+    <h1 class="text-xl font-semibold text-slate-900">บันทึกการสแกน</h1>
+    <p class="text-sm text-slate-500 mt-0.5">ทุกครั้งที่แอปนักศึกษาหาสัญญาณบอร์ดในห้อง: ตอนแจ้งเตือนมาถึง ตอนเปิดแอป และในหน้าเช็คชื่อ</p>
+</div>
+
+<form method="GET" action="{{ url_for('admin.scan_logs') }}" class="sc-panel sc-filters mb-6">
+    <div class="sc-field" style="flex:0 1 180px">
+        <label for="date">วันที่</label>
+        <input type="date" name="date" id="date" value="{{ day }}" class="sc-input">
+    </div>
+    <div class="sc-field" style="flex:0 1 180px">
+        <label for="source">สแกนตอนไหน</label>
+        <select name="source" id="source" class="sc-input">
+            <option value="">ทุกจังหวะ</option>
+            {% for key, label in source_th.items() %}
+            <option value="{{ key }}" {% if source == key %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="sc-field" style="flex:0 1 200px">
+        <label for="q">รหัสนักศึกษา</label>
+        <input type="text" name="q" id="q" value="{{ q }}" inputmode="numeric" placeholder="ทั้งหมด" class="sc-input">
+    </div>
+    <div class="flex gap-2">
+        <button type="submit" class="sc-btn-sm primary" style="min-height:48px">ดู</button>
+    </div>
+</form>
+
+{% if error %}
+<div class="sc-banner late mb-4" role="status"><span>{{ error }}</span></div>
+{% endif %}
+
+{% if summary %}
+<div class="flex flex-wrap gap-2 mb-4">
+    {% for key, label, n in summary %}<span class="sc-badge {{ badge[key] }}">{{ label }} {{ n }}</span>{% endfor %}
+</div>
+{% endif %}
+{% if full %}<p class="text-sm text-slate-500 mb-4">แสดง 1000 รายการล่าสุดของวันนี้ ใช้ตัวกรองเพื่อดูส่วนที่เหลือ</p>{% endif %}
+
+<div class="sc-table">
+    <div class="scroll">
+        <table>
+            <thead>
+                <tr>
+                    <th>เวลา</th>
+                    <th>นักศึกษา</th>
+                    <th>สแกนตอนไหน</th>
+                    <th>วิชา</th>
+                    <th>ผล</th>
+                    <th>ใช้เวลา</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for r in rows %}
+                {% set u = r.users or {} %}
+                {% set c = (r.sessions or {}).courses or {} %}
+                <tr>
+                    <td class="whitespace-nowrap">{{ r.created_at | thai_time('%H:%M:%S') }}</td>
+                    <td><span class="font-mono text-xs">{{ u.student_id or '—' }}</span> {{ u.full_name or '' }}</td>
+                    <td class="whitespace-nowrap">{{ source_th.get(r.source, r.source) }}</td>
+                    <td class="whitespace-nowrap">{% if c.code %}{{ c.code }}{% if c.section %} sec {{ c.section }}{% endif %}{% else %}—{% endif %}</td>
+                    <td class="whitespace-nowrap">
+                        <span class="sc-badge {{ badge.get(r.result, 'err') }}">{{ result_th.get(r.result, r.result) }}</span>
+                        {% if r.detail and r.detail.other_room %}<span class="text-xs text-slate-500">ห้อง {{ r.detail.other_room }}</span>{% endif %}
+                    </td>
+                    <td class="whitespace-nowrap">{% if r.ms is not none %}{{ '%.1f' | format(r.ms / 1000) }} วิ{% else %}—{% endif %}</td>
+                </tr>
+            {% else %}
+                <tr><td colspan="6" class="text-center text-sm text-slate-500 py-8">ยังไม่มีการสแกนในวันนี้</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

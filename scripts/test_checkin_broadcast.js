@@ -134,6 +134,28 @@ const same = (actual, expected, message) => assert.equal(JSON.stringify(actual),
     assert.ok(scanner.askedAt !== null && scanner.heardAt >= scanner.askedAt, 'scan asked for, then the board heard');
     assert.equal(ble.calls.filter(c => c[0] === 'requestLEScan').length, 1, 'one scan start');
 
+    // ── keepMs: the found scan keeps running for the signal, then stops on cancel() ──
+    ble = fakeBle({adverts: [OTHER_ROOM, VECTOR], repeatMs: 5});
+    scanner = new (scannerContext(ble))();
+    const kept = [];
+    result = await scanner.findRoom('TEST-101', 1000, {keepMs: 1000});
+    assert.equal(result.ok, true);
+    scanner.onRoom = found => kept.push(found.room);
+    await settle();
+    assert.equal(ble.scanning(), true, 'still scanning after the find');
+    assert.ok(kept.length > 0 && kept.every(room => room === 'TEST-101'), 'signal samples of this room only');
+    scanner.cancel();
+    await result.watching;
+    assert.equal(ble.scanning(), false, 'stopped on cancel()');
+    assert.ok(ble.calls.some(c => c[0] === 'remove'), 'listener removed');
+    assert.equal(ble.calls.filter(c => c[0] === 'requestLEScan').length, 1, 'no second scan start');
+    // …and on keepMs by itself
+    ble = fakeBle({adverts: [VECTOR]});
+    scanner = new (scannerContext(ble))();
+    result = await scanner.findRoom('TEST-101', 1000, {keepMs: 30});
+    await result.watching;
+    assert.equal(ble.scanning(), false, 'stopped after keepMs');
+
     result = await new (scannerContext(fakeBle({adverts: [OTHER_ROOM]})))().findRoom('TEST-101', 50);
     assert.equal(result.code, 'wrong_room');
     result = await new (scannerContext(fakeBle({location: false})))().findRoom('TEST-101', 50);
@@ -271,8 +293,9 @@ const same = (actual, expected, message) => assert.equal(JSON.stringify(actual),
     assert.equal(sends[1].body.face_image, 'face', 'the same face, no new photo');
     assert.ok(sends[0].body.ble_rssi && sends[0].body.ble_rssi.boards['TEST-101'], 'the first send waited for the window');
     assert.ok(sends[1].body.ble_rssi && sends[1].body.ble_rssi.boards['TEST-101'], 'the second send has a fresh window');
-    // Phase 27c: board search + one signal scan; the re-listen starts no third scan.
-    assert.equal(weakBle.calls.filter(c => c[0] === 'requestLEScan').length, 2, 're-listen reuses the running scan');
+    // Phase 27c/27d: the board search's scan measures the signal too, and the re-listen
+    // reuses it: one scan start for the whole tap.
+    assert.equal(weakBle.calls.filter(c => c[0] === 'requestLEScan').length, 1, 'one scan start per tap');
     await settle();
     assert.equal(weakBle.scanning(), false, 'the signal scan stops once the check-in is answered');
     assert.equal(h.flow._rssiWin, null);

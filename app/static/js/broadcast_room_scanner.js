@@ -221,7 +221,12 @@ class BroadcastRoomScanner {
         if (this._settle) this._settle(null);
     }
 
-    async findRoom(expectedRoom, timeoutMs = BroadcastRoomScanner.TIMEOUT_MS) {
+    // keepMs (Phase 27d, 2026-12-03): once this room's board is heard, keep the same scan
+    // running this long, calling this.onRoom(found) for every board of the room heard;
+    // result.watching resolves when it stops (cancel() or keepMs). The check-in page
+    // measures the signal on it: one scan start per tap instead of two (Android limits
+    // how often an app may start a scan).
+    async findRoom(expectedRoom, timeoutMs = BroadcastRoomScanner.TIMEOUT_MS, {keepMs = 0} = {}) {
         const ble = BroadcastRoomScanner.plugin();
         if (!ble) {
             return {ok: false, code: 'unsupported', error: 'การสแกนอัตโนมัติใช้ได้ในแอป SmartCheck บน Android เท่านั้น'};
@@ -253,10 +258,18 @@ class BroadcastRoomScanner {
         // when this room's board was heard. Before and after these, the time goes to the
         // plugin calls that start the scan and stop it.
         this.askedAt = this.heardAt = null;
-        let fallbackTimer = null, fallback = null, finished = false;
+        let fallbackTimer = null, fallback = null, finished = false, handedOff = false;
         const scanOptions = {allowDuplicates: true, scanMode: BroadcastRoomScanner.SCAN_MODE_LOW_LATENCY};
         try {
             listener = await ble.addListener('onScanResult', result => {
+                if (handedOff) {   // board found, scan kept: signal samples for this room only
+                    const hex = result && result.manufacturerData && result.manufacturerData[BroadcastRoomScanner.COMPANY_ID];
+                    const heard = BroadcastRoomScanner.parsePayload(hex);
+                    if (heard && (!wanted.length || wanted.includes(heard.room)) && this.onRoom) {
+                        this.onRoom({...heard, rssi: BroadcastRoomScanner.rssiOf(result)});
+                    }
+                    return;
+                }
                 this.results++;
                 if (firstMs === null && scanAsked) this.firstMs = firstMs = Date.now() - scanAsked;
                 const hex = result && result.manufacturerData && result.manufacturerData[BroadcastRoomScanner.COMPANY_ID];
@@ -280,16 +293,23 @@ class BroadcastRoomScanner {
                 })().catch(() => { /* the timeout still ends the search */ });
             }, BroadcastRoomScanner.FILTER_FALLBACK_MS);
             const result = await done;
+            if (result && keepMs > 0) {
+                handedOff = true;              // the finally below leaves this scan running
+                result.watching = this._keepScanning(ble, listener, keepMs, () => fallback);
+            }
             if (result) return result;
         } catch {
+            handedOff = false;
             return {ok: false, code: 'scan_error', error: 'เริ่มสแกน Bluetooth ไม่สำเร็จ — ปิดแล้วเปิด Bluetooth ใหม่ แล้วลองอีกครั้ง'};
         } finally {
             finished = true;
             clearTimeout(timer);
             clearTimeout(fallbackTimer);
-            if (fallback) await fallback;      // a restart in flight ends before the final stop
-            try { await ble.stopLEScan(); } catch { /* already stopped */ }
-            try { if (listener) await listener.remove(); } catch { /* ignore */ }
+            if (!handedOff) {
+                if (fallback) await fallback;      // a restart in flight ends before the final stop
+                try { await ble.stopLEScan(); } catch { /* already stopped */ }
+                try { if (listener) await listener.remove(); } catch { /* ignore */ }
+            }
         }
         if (otherRoom) {
             return {ok: false, code: 'wrong_room',
@@ -303,5 +323,19 @@ class BroadcastRoomScanner {
         return locationOff
             ? {ok: false, code: 'location_off', error: 'ไม่พบอุปกรณ์ในห้อง — Android ต้องเปิด "ตำแหน่ง (Location)" จึงจะสแกน Bluetooth ได้ เปิดแล้วลองใหม่'}
             : {ok: false, code: 'not_found', error: 'ไม่พบอุปกรณ์ในห้องเรียน — ตรวจสอบว่าอยู่ในห้องและอุปกรณ์เปิดอยู่ แล้วลองใหม่'};
+    }
+
+    /** The found scan, kept running for findRoom's keepMs: ends on cancel() or keepMs. */
+    async _keepScanning(ble, listener, keepMs, fallback) {
+        let timer = null;
+        await new Promise(resolve => {
+            this._settle = resolve;
+            timer = setTimeout(resolve, keepMs);
+        });
+        clearTimeout(timer);
+        this.onRoom = null;
+        try { await fallback(); } catch { /* the restart's own error does not matter now */ }
+        try { await ble.stopLEScan(); } catch { /* already stopped */ }
+        try { if (listener) await listener.remove(); } catch { /* ignore */ }
     }
 }

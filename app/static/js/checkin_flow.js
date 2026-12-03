@@ -592,20 +592,26 @@ class CheckinFlow {
     // The scan stops at the check-in answer, a new board search, or after this long.
     static RSSI_LISTEN_MAX_MS = 30000;
 
-    _startRssiWindow(first) {
+    /** running: the board search's scanner, still scanning (findRoom keepMs, Phase 27d);
+     *  null when the board came from the dashboard pre-scan, so a scan is started here. */
+    _startRssiWindow(first, running = null) {
         this._stopRssi();
         this._rssiLast = null;
         const wanted = BroadcastRoomScanner.rooms(this.expectedRoom);
         const samples = [];
         const now = performance.now();
         if (first && typeof first.rssi === 'number') samples.push({room: first.room, rssi: first.rssi, at: now});
-        const win = {samples, from: now, ended: false, scanner: new BroadcastRoomScanner()};
-        this._rssiWin = win;
-        win.done = win.scanner.watch(CheckinFlow.RSSI_LISTEN_MAX_MS, {onRoom: found => {
+        const onRoom = found => {
             if (typeof found.rssi === 'number' && (!wanted.length || wanted.includes(found.room))) {
                 samples.push({room: found.room, rssi: found.rssi, at: performance.now()});
             }
-        }}).catch(() => 'error').then(() => { win.ended = true; });
+        };
+        const win = {samples, from: now, ended: false, scanner: running || new BroadcastRoomScanner()};
+        this._rssiWin = win;
+        const scanning = running
+            ? (running.onRoom = onRoom, first.watching)
+            : win.scanner.watch(CheckinFlow.RSSI_LISTEN_MAX_MS, {onRoom});
+        win.done = Promise.resolve(scanning).catch(() => 'error').then(() => { win.ended = true; });
     }
 
     /** {window_ms, boards: {code: {n, median, max}}} of the current window once it is
@@ -730,7 +736,9 @@ class CheckinFlow {
         let result = this.expectedRoom ? BroadcastRoomScanner.takeRecent(this.expectedRoom) : null;
         this._timing.prescan_ms = result ? result.ageMs : null;
         try {
-            if (!result) result = await scanner.findRoom(this.expectedRoom, CheckinFlow.SCAN_MAX_MS);
+            // keepMs: the same scan goes on measuring the signal once the board is heard (27d).
+            if (!result) result = await scanner.findRoom(this.expectedRoom, CheckinFlow.SCAN_MAX_MS,
+                                                         {keepMs: CheckinFlow.RSSI_LISTEN_MAX_MS});
         } catch {
             result = {ok: false, code: 'scan_error', error: 'หาสัญญาณห้องเรียนไม่สำเร็จ — กรุณาลองใหม่'};
         } finally {
@@ -774,7 +782,7 @@ class CheckinFlow {
         // Board found: build the face model now, while the camera starts and the server
         // checks the board code (start() held it back so it could not slow the scan).
         this._preloadFaceMesh();
-        this._startRssiWindow(result);   // Phase 26a: 3 s more listening, for the record only
+        this._startRssiWindow(result, result.watching ? scanner : null);   // signal window (26a/27b/27d)
         // The camera opens now; the server checks the board code meanwhile.
         await this._verifyProximity(result.room, null, {broadcast_payload: result.payload}, true);
     }

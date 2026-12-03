@@ -591,6 +591,11 @@ class CheckinFlow {
     // the owner's phone (suspected: Android limits how often an app may start a scan).
     // The scan stops at the check-in answer, a new board search, or after this long.
     static RSSI_LISTEN_MAX_MS = 30000;
+    // Phase 28a/28b (2026-12-04): the server calls fewer adverts than this in a window "too
+    // few to judge" (api_checkin.RSSI_MIN_SAMPLES), and the check-in page sometimes hears
+    // only 1-2 per 5 s. So the window goes on, at most this much longer, until it has them.
+    static RSSI_MIN_SAMPLES = 4;
+    static RSSI_EXTRA_MAX_MS = 5000;
 
     /** running: the board search's scanner, still scanning (findRoom keepMs, Phase 27d);
      *  null when the board came from the dashboard pre-scan, so a scan is started here. */
@@ -615,12 +620,21 @@ class CheckinFlow {
     }
 
     /** {window_ms, boards: {code: {n, median, max}}} of the current window once it is
-     *  RSSI_WINDOW_MS long (or the scan ended), or null. The scan keeps running. */
+     *  RSSI_WINDOW_MS long and holds RSSI_MIN_SAMPLES adverts (waiting at most
+     *  RSSI_EXTRA_MAX_MS more for them), or once the scan ended; or null. The scan keeps running. */
     async _rssiReport() {
         const win = this._rssiWin;
         if (!win) return this._rssiLast || null;   // a face retry on the same board finding sends it again
+        const sleep = ms => Promise.race([new Promise(resolve => setTimeout(resolve, ms)), win.done]);
         const wait = win.from + CheckinFlow.RSSI_WINDOW_MS - performance.now();
-        if (wait > 0 && !win.ended) await Promise.race([new Promise(resolve => setTimeout(resolve, wait)), win.done]);
+        if (wait > 0 && !win.ended) await sleep(wait);
+        const heard = () => win.samples.filter(s => s.at >= win.from).length;
+        let left = CheckinFlow.RSSI_EXTRA_MAX_MS;
+        while (left > 0 && this._rssiWin === win && !win.ended && heard() < CheckinFlow.RSSI_MIN_SAMPLES) {
+            const step = Math.min(250, left);
+            await sleep(step);
+            left -= step;
+        }
         if (this._rssiWin !== win) return this._rssiLast || null;
         const end = performance.now();
         const boards = BroadcastRoomScanner.rssiSummary(win.samples.filter(s => s.at >= win.from && s.at <= end));
@@ -943,12 +957,14 @@ class CheckinFlow {
                 ble_rssi:             await this._rssiReport(),
             };
             let json = await this._postCheckin(payload, rid);
-            // Phase 27b: heard too weak for the room. Listen 5 s once more by itself and send
-            // the same face again, while the board finding is still fresh; a second weak
-            // answer is shown with "ลองใหม่" (scan the board again).
+            // Phase 27b/28a: heard too weak or too few adverts for the room ("uncertain").
+            // Listen 5 s once more by itself and send the same face again, while the board
+            // finding is still fresh; a second uncertain answer asks the student to move
+            // further in, with "ลองใหม่" (scan the board again). "outside" (rssi_outside)
+            // has no retry_rssi, so it is shown at once.
             if (json.error_code === 'rssi_weak' && json.retry_rssi === true
                     && this._proximity === proximity && performance.now() < proximity.deadline) {
-                if (loadingMessage) loadingMessage.textContent = 'สัญญาณจากห้องอ่อน — กำลังฟังใหม่ 5 วินาที อย่าปิดหน้านี้';
+                if (loadingMessage) loadingMessage.textContent = 'สัญญาณจากห้องยังไม่ชัด — กำลังฟังใหม่ 5 วินาที อย่าปิดหน้านี้';
                 this._nextRssiWindow();
                 payload.ble_rssi = await this._rssiReport();
                 if (this._proximity === proximity) {

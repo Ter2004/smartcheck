@@ -92,7 +92,7 @@ function flowHarness({ble, proximityOk = true, gate = null, checkinReplies = nul
         },
     });
     vm.runInContext(load('broadcast_room_scanner.js') + '\n' + load('checkin_flow.js') +
-        '\nBroadcastRoomScanner.TIMEOUT_MS = 50;\nCheckinFlow.SCAN_MAX_MS = 80;\nCheckinFlow.RSSI_WINDOW_MS = 40;\nglobalThis.Flow = CheckinFlow;' +
+        '\nBroadcastRoomScanner.TIMEOUT_MS = 50;\nCheckinFlow.SCAN_MAX_MS = 80;\nCheckinFlow.RSSI_WINDOW_MS = 40;\nCheckinFlow.RSSI_EXTRA_MAX_MS = 60;\nglobalThis.Flow = CheckinFlow;' +
         `\nglobalThis.flow = new CheckinFlow({sessionId: 's', proximityMethod: 'broadcast', expectedRoom: 'TEST-101', sessionCodeEnabled: true});`,
         context);
     context.flow._startVerify = async () => { cameras++; };      // camera is covered by other tests
@@ -310,6 +310,33 @@ const same = (actual, expected, message) => assert.equal(JSON.stringify(actual),
     sends = h.requests.filter(r => r.url === '/api/checkin');
     assert.equal(sends.length, 2, 'only one automatic retry');
     assert.equal(h.flow._retryRoomCode, true, 'the retry scans the board again');
+
+    // ── Phase 28a/28b: "outside" is shown at once, no automatic re-listen ──
+    h = flowHarness({ble: fakeBle({adverts: [VECTOR], repeatMs: 5}), checkinReplies: [
+        {ok: false, error_code: 'rssi_outside', rssi_state: 'outside', retry_room_code: true, error: 'outside'}]});
+    await h.flow.start();
+    await settle();
+    await h.flow._submitCheckin('face', 'passive');
+    sends = h.requests.filter(r => r.url === '/api/checkin');
+    assert.equal(sends.length, 1, 'no second send for outside');
+    assert.equal(h.flow._retryRoomCode, true, '"ลองใหม่" scans the board again');
+
+    // ── Phase 28b: too few adverts → the window goes on (at most RSSI_EXTRA_MAX_MS) ──
+    h = flowHarness({ble: fakeBle({adverts: [VECTOR], repeatMs: 5}), checkinReplies: [{ok: true, message: 'done'}]});
+    await h.flow.start();
+    await settle();
+    await h.flow._submitCheckin('face', 'passive');
+    sends = h.requests.filter(r => r.url === '/api/checkin');
+    assert.ok(sends[0].body.ble_rssi.boards['TEST-101'].n >= 4, 'a busy board fills the window');
+    h = flowHarness({ble: fakeBle({adverts: [VECTOR]}), checkinReplies: [{ok: true, message: 'done'}]});
+    await h.flow.start();
+    await settle();
+    const quietStart = Date.now();
+    await h.flow._submitCheckin('face', 'passive');
+    sends = h.requests.filter(r => r.url === '/api/checkin');
+    assert.equal(sends.length, 1, 'a quiet board still gets an answer');
+    assert.ok(Date.now() - quietStart >= 55, 'it waited the extra time for more adverts first');
+    assert.ok(sends[0].body.ble_rssi.boards['TEST-101'].n < 4, 'and sent what it heard; the server decides');
 
     // ── refused while the camera was open: back to the room step, nothing submitted ──
     h = flowHarness({ble: fakeBle({adverts: [VECTOR]}), proximityOk: false,

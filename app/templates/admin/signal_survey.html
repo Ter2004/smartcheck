@@ -29,6 +29,7 @@
 .sv-card{padding:14px 16px}
 .sv-side{display:grid;gap:14px;align-content:start}
 .sv-pin[data-key]{box-shadow:0 0 0 3px #f59e0b,0 1px 3px rgba(0,0,0,.4)}
+.sv-planning{outline:3px dashed #f59e0b;outline-offset:4px}
 .sv-off{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;font-size:14px;color:#475569}
 .sv-off .sv-pin{position:static;transform:none;width:auto;min-width:44px;height:36px;border-radius:18px;padding:0 10px}
 .sv-off .sv-pin[data-busy]{animation:none}
@@ -66,7 +67,11 @@
             <input id="set-phone" maxlength="60" placeholder="เช่น Redmi 24094RAD4G"></label>
     </div>
     <p class="text-xs text-slate-500">ค่าทั้งหมดจำไว้ในมือถือเครื่องนี้ เปลี่ยนกำลังส่งที่บอร์ดเมื่อไร ให้เปลี่ยนช่องแรกให้ตรงกันด้วย
-       จุดที่มีวงสีส้มคือจุดหลักที่ต้องสแกนทุกระดับกำลังส่ง</p>
+       จุดที่มีวงสีส้มคือจุดที่จะทดสอบในรอบนี้ กด "เลือกจุดที่จะทดสอบ" แล้วแตะจุดบนผังเพื่อใส่หรือเอาวงส้มออก</p>
+    <p style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <button type="button" id="plan-edit" class="sc-btn-sm">เลือกจุดที่จะทดสอบ</button>
+        <button type="button" id="plan-reset" class="sc-btn-sm">ใช้จุดหลักเดิม</button></p>
+    <p class="text-sm text-slate-900" id="plan-progress" style="margin-top:6px" aria-live="polite"></p>
 </div>
 
 <div class="sv-grid">
@@ -121,7 +126,18 @@
 <script src="{{ url_for('static', filename='js/broadcast_room_scanner.js') }}"></script>
 <script>
 {
-const POINTS = {{ points|tojson }}, BOARDS = {{ boards|tojson }}, KEY = new Set({{ key_points|tojson }});
+const POINTS = {{ points|tojson }}, BOARDS = {{ boards|tojson }}, DEFAULT_KEY = {{ key_points|tojson }};
+// Points to test this round (orange ring), chosen on this phone (2026-12-03); default: the key points.
+const PLAN_KEY = 'sc-survey-plan';
+const KEY = new Set(DEFAULT_KEY);
+try {
+    const saved = JSON.parse(localStorage.getItem(PLAN_KEY) || 'null');
+    if (Array.isArray(saved)) {
+        KEY.clear();
+        for (const id of saved) if (POINTS.some(p => p.id === id)) KEY.add(id);
+    }
+} catch { /* storage unavailable: the key points stay */ }
+let planning = false;   // mark mode: a tap adds or removes the ring instead of scanning
 let results = {{ results|tojson }};
 const ROOM = {{ room|tojson }}, SCAN_MS = {{ scan_ms }}, IW = {{ image_w }}, IH = {{ image_h }};
 const MAX_SAMPLES = 1500;   // per board, the same cap as the server
@@ -193,7 +209,7 @@ for (const p of POINTS) {
     const el = document.createElement('button');
     el.type = 'button'; el.className = 'sv-pin'; el.id = 'pin-' + p.id; el.textContent = p.id;
     if (KEY.has(p.id)) el.dataset.key = '1';
-    el.addEventListener('click', () => pick(p));
+    el.addEventListener('click', () => planning ? togglePlan(p.id) : pick(p));
     if (p.x == null) {   // corridor points have no place on the plan
         el.title = p.name;
         document.getElementById('sv-off').appendChild(el);
@@ -203,6 +219,43 @@ for (const p of POINTS) {
     map.appendChild(el);
 }
 if (!BroadcastRoomScanner.available()) document.getElementById('sv-notapp').hidden = false;
+
+function savePlan() {
+    try { localStorage.setItem(PLAN_KEY, JSON.stringify([...KEY])); } catch { /* not kept */ }
+    for (const p of POINTS) {
+        const el = document.getElementById('pin-' + p.id);
+        if (KEY.has(p.id)) el.dataset.key = '1'; else delete el.dataset.key;
+    }
+    progress();
+}
+function togglePlan(id) {
+    if (KEY.has(id)) KEY.delete(id); else KEY.add(id);
+    savePlan();
+}
+// Marked points whose latest scan was taken with the purpose chosen now (calibrate / validate).
+function progress() {
+    const purpose = document.getElementById('set-purpose').value;
+    const done = [...KEY].filter(id => results[id] && results[id].purpose === purpose).length;
+    const left = POINTS.filter(p => KEY.has(p.id) && !(results[p.id] && results[p.id].purpose === purpose)).map(p => p.id);
+    document.getElementById('plan-progress').textContent = planning
+        ? 'โหมดเลือกจุด: แตะจุดบนผังเพื่อใส่หรือเอาวงส้มออก (ยังไม่สแกน) เลือกแล้ว ' + KEY.size + ' จุด'
+        : 'จุดที่มาร์ก: ทำแล้ว ' + done + '/' + KEY.size + ' (ชุด ' + purpose + ')'
+          + (left.length ? ' · เหลือ ' + left.join(', ') : KEY.size ? ' · ครบแล้ว' : '');
+}
+const planBtn = document.getElementById('plan-edit');
+planBtn.addEventListener('click', () => {
+    planning = !planning;
+    planBtn.textContent = planning ? 'เลือกเสร็จแล้ว' : 'เลือกจุดที่จะทดสอบ';
+    planBtn.classList.toggle('primary', planning);
+    map.classList.toggle('sv-planning', planning);
+    progress();
+});
+document.getElementById('plan-reset').addEventListener('click', () => {
+    KEY.clear();
+    for (const id of DEFAULT_KEY) KEY.add(id);
+    savePlan();
+});
+document.getElementById('set-purpose').addEventListener('change', progress);
 
 // Board codes come from the advert (A-Z, 0-9, printable only, checked by parsePayload) or
 // from the server's cleaned row ([A-Za-z0-9_-]), so they are safe to put in the table.
@@ -238,6 +291,7 @@ function render() {
         el.setAttribute('aria-label', `จุด ${p.id} ${p.name}: ${r ? WORD[s] : 'ยังไม่ทดสอบ'}`);
     }
     for (const k of ['ok', 'slow', 'no', 'un']) document.getElementById('n-' + k).textContent = n[k];
+    progress();
     const list = document.getElementById('sv-list');
     const done = POINTS.filter(p => results[p.id]);
     list.replaceChildren();

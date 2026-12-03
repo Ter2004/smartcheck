@@ -28,19 +28,53 @@
 .sv-list div{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #f1f5f9}
 .sv-card{padding:14px 16px}
 .sv-side{display:grid;gap:14px;align-content:start}
+.sv-pin[data-key]{box-shadow:0 0 0 3px #f59e0b,0 1px 3px rgba(0,0,0,.4)}
+.sv-off{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;font-size:14px;color:#475569}
+.sv-off .sv-pin{position:static;transform:none;width:auto;min-width:44px;height:36px;border-radius:18px;padding:0 10px}
+.sv-off .sv-pin[data-busy]{animation:none}
+.sv-set{display:grid;gap:10px 12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:16px}
+.sv-set label{display:grid;gap:3px;font-size:13px;color:#475569}
+.sv-set select,.sv-set input{font:inherit;font-size:14px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;min-height:38px}
 </style>
 
 <div class="mb-4">
     <h1 class="text-xl font-semibold text-slate-900">ทดสอบสัญญาณห้อง {{ room }}</h1>
-    <p class="text-sm text-slate-500 mt-0.5">เปิดหน้านี้ในแอป SmartCheck บนมือถือ Android เดินไปยืนที่จุดไหน ก็แตะเลขจุดนั้น
-       มือถือจะฟังบอร์ด {{ (scan_ms / 1000)|int }} วินาทีแล้วบันทึกผลให้เอง แตะจุดที่ทดสอบแล้วเพื่อดูผล สแกนใหม่ หรือลบผลเฉพาะจุดนั้น</p>
+    <p class="text-sm text-slate-500 mt-0.5">เปิดหน้านี้ในแอป SmartCheck บนมือถือ Android ตั้งค่าของรอบนี้ด้านล่าง แล้วเดินไปยืนที่จุดไหนก็แตะเลขจุดนั้น
+       มือถือจะฟังบอร์ดตามเวลาที่เลือก เก็บค่า RSSI ทุกครั้งที่ได้ยิน แล้วบันทึกผลให้เอง แตะจุดที่ทดสอบแล้วเพื่อดูผล สแกนใหม่ หรือลบผลเฉพาะจุดนั้น
+       หน้านี้ใช้ทดสอบเท่านั้น ไม่เปลี่ยนวิธีตัดสินการเช็คชื่อ</p>
 </div>
 
 <div id="sv-notapp" class="sv-warn" hidden>หน้านี้ไม่ได้เปิดในแอป SmartCheck จึงดูผลได้อย่างเดียว ถ้าจะสแกน ให้เปิดหน้านี้ในแอปบนมือถือ Android</div>
 
+{# Round settings: sent with every scan and kept on this phone between visits. #}
+<div class="sc-panel sv-card" style="margin-bottom:16px">
+    <h2 class="text-base font-semibold text-slate-900" style="margin-bottom:8px">ตั้งค่ารอบนี้ (ส่งไปกับทุกจุดที่สแกน)</h2>
+    <div class="sv-set">
+        <label>กำลังส่งของบอร์ด (ตั้งด้วย SET_POWER)
+            <select id="set-tx">{% for t in tx_levels|reverse %}<option value="{{ t }}">{{ '%+d'|format(t) }} dBm</option>{% endfor %}</select></label>
+        <label>เวลาฟังต่อจุด
+            <select id="set-scan">{% for s in scan_choices %}<option value="{{ s }}">{{ (s / 1000)|int }} วินาที</option>{% endfor %}</select></label>
+        <label>ประตู
+            <select id="set-door"><option value="closed">ปิด</option><option value="open">เปิด</option></select></label>
+        <label>ในห้อง
+            <select id="set-occupancy"><option value="empty">ห้องว่าง</option><option value="occupied">มีคนนั่ง</option></select></label>
+        <label>ข้อมูลชุด
+            <select id="set-purpose"><option value="calibrate">calibrate (ใช้หาเกณฑ์)</option><option value="validate">validate (ใช้ตรวจเกณฑ์)</option></select></label>
+        <label>ตำแหน่ง/ความสูงเสา
+            <input id="set-antenna" maxlength="60" placeholder="เช่น A หลังห้อง 1.98 ม. · B หน้าต่าง"></label>
+        <label>รุ่นมือถือ
+            <input id="set-phone" maxlength="60" placeholder="เช่น Redmi 24094RAD4G"></label>
+    </div>
+    <p class="text-xs text-slate-500">ค่าทั้งหมดจำไว้ในมือถือเครื่องนี้ เปลี่ยนกำลังส่งที่บอร์ดเมื่อไร ให้เปลี่ยนช่องแรกให้ตรงกันด้วย
+       จุดที่มีวงสีส้มคือจุดหลักที่ต้องสแกนทุกระดับกำลังส่ง</p>
+</div>
+
 <div class="sv-grid">
-    <div class="sv-map" id="sv-map">
-        <img src="{{ url_for('static', filename='survey/room-6601.jpg') }}" alt="ผังห้อง {{ room }} พร้อมจุดทดสอบ" width="{{ image_w }}" height="{{ image_h }}">
+    <div>
+        <div class="sv-map" id="sv-map">
+            <img src="{{ url_for('static', filename='survey/room-6601.jpg') }}" alt="ผังห้อง {{ room }} พร้อมจุดทดสอบ" width="{{ image_w }}" height="{{ image_h }}">
+        </div>
+        <div class="sv-off" id="sv-off"><span>นอกผัง (ทางเดิน วัดจากประตูหน้า):</span></div>
     </div>
     <div class="sv-side">
         <div class="sc-panel sv-card">
@@ -66,15 +100,79 @@
             <p style="margin-top:12px"><button type="button" id="sv-new" class="sc-btn-sm">เริ่มรอบใหม่</button></p>
             <p class="text-xs text-slate-500 mt-1" id="sv-new-msg">ล้างผังเพื่อทดสอบรอบใหม่ ผลรอบนี้ยังเก็บไว้ในไฟล์</p>
         </div>
+        <div class="sc-panel sv-card">
+            <h2 class="text-base font-semibold text-slate-900">ดาวน์โหลดผล (CSV)</h2>
+            <div class="sv-set" style="margin:8px 0 0" id="sv-export" data-url="{{ url_for('admin.signal_survey_export') }}">
+                <label>รอบ
+                    <select id="dl-round">
+                        <option value="all">ทุกรอบ</option>
+                        {% for r in rounds %}<option value="{{ r }}"{% if loop.first %} selected{% endif %}>{{ 'รอบปัจจุบัน' if r == 'signal_survey.jsonl' else r }}</option>{% endfor %}
+                    </select></label>
+                <label>แบบ
+                    <select id="dl-samples"><option value="0">สรุปต่อจุด ต่อบอร์ด</option><option value="1">ทุกค่า RSSI ที่ได้ยิน</option></select></label>
+                {# download attribute: base.html shows no page-loading bar for a file #}
+                <a id="dl-link" class="sc-btn-sm" download style="align-self:end;text-align:center">ดาวน์โหลด</a>
+            </div>
+            <p class="text-xs text-slate-500 mt-1">ดาวน์โหลดจากคอมพิวเตอร์ (เปิดหน้านี้ในเบราว์เซอร์) แอปบนมือถืออาจบันทึกไฟล์ไม่ได้</p>
+        </div>
     </div>
 </div>
 
 <script src="{{ url_for('static', filename='js/broadcast_room_scanner.js') }}"></script>
 <script>
 {
-const POINTS = {{ points|tojson }}, BOARDS = {{ boards|tojson }};
+const POINTS = {{ points|tojson }}, BOARDS = {{ boards|tojson }}, KEY = new Set({{ key_points|tojson }});
 let results = {{ results|tojson }};
 const ROOM = {{ room|tojson }}, SCAN_MS = {{ scan_ms }}, IW = {{ image_w }}, IH = {{ image_h }};
+const MAX_SAMPLES = 1500;   // per board, the same cap as the server
+
+// Round settings (v2, 2026-12-03): kept on this phone, sent with every scan.
+const SET_KEY = 'sc-survey-settings';
+const SET_IDS = {tx_dbm: 'set-tx', scan_ms: 'set-scan', door: 'set-door', occupancy: 'set-occupancy',
+                 purpose: 'set-purpose', antenna: 'set-antenna', phone: 'set-phone'};
+const NUMERIC = new Set(['tx_dbm', 'scan_ms']);
+try {
+    const saved = JSON.parse(localStorage.getItem(SET_KEY) || '{}');
+    for (const [k, id] of Object.entries(SET_IDS)) {
+        const el = document.getElementById(id);
+        if (saved[k] == null) continue;
+        const v = String(saved[k]);
+        // a select keeps its default when the saved value is no longer one of its options
+        if (el.tagName !== 'SELECT' || [...el.options].some(o => o.value === v)) el.value = v;
+    }
+} catch { /* storage unavailable: the defaults stay */ }
+function settings() {
+    const out = {};
+    for (const [k, id] of Object.entries(SET_IDS)) {
+        const v = document.getElementById(id).value;
+        out[k] = NUMERIC.has(k) ? Number(v) : v.trim();
+    }
+    if (!Number.isFinite(out.scan_ms) || out.scan_ms <= 0) out.scan_ms = SCAN_MS;
+    return out;
+}
+for (const id of Object.values(SET_IDS)) {
+    document.getElementById(id).addEventListener('change', () => {
+        try { localStorage.setItem(SET_KEY, JSON.stringify(settings())); } catch { /* not kept */ }
+    });
+}
+// The app overrides the User-Agent, so the model comes from client hints when the
+// WebView gives them; otherwise the admin types it once.
+if (!document.getElementById('set-phone').value && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+    navigator.userAgentData.getHighEntropyValues(['model']).then(v => {
+        const el = document.getElementById('set-phone');
+        if (v && v.model && !el.value) { el.value = v.model.slice(0, 60); el.dispatchEvent(new Event('change')); }
+    }).catch(() => { /* no hint: typed by hand */ });
+}
+
+const dl = () => {
+    const box = document.getElementById('sv-export');
+    const q = new URLSearchParams({round: document.getElementById('dl-round').value,
+                                   samples: document.getElementById('dl-samples').value});
+    document.getElementById('dl-link').href = box.dataset.url + '?' + q;
+};
+document.getElementById('dl-round').addEventListener('change', dl);
+document.getElementById('dl-samples').addEventListener('change', dl);
+dl();
 const WORD = {ok: 'เจอ', slow: 'เจอช้า', no: 'ไม่เจอ', error: 'สแกนไม่ได้'};
 const COLOR = {ok: '#1a8f4a', slow: '#d99a15', no: '#d23a2a', error: '#475569'};
 const ERR = {not_app: 'ไม่ได้เปิดในแอป', denied: 'แอปไม่ได้รับสิทธิ์ Bluetooth/ตำแหน่ง', bluetooth_off: 'Bluetooth ปิดอยู่',
@@ -94,8 +192,14 @@ for (const b of BOARDS) {
 for (const p of POINTS) {
     const el = document.createElement('button');
     el.type = 'button'; el.className = 'sv-pin'; el.id = 'pin-' + p.id; el.textContent = p.id;
-    el.style.left = pct(p.x, IW); el.style.top = pct(p.y, IH);
+    if (KEY.has(p.id)) el.dataset.key = '1';
     el.addEventListener('click', () => pick(p));
+    if (p.x == null) {   // corridor points have no place on the plan
+        el.title = p.name;
+        document.getElementById('sv-off').appendChild(el);
+        continue;
+    }
+    el.style.left = pct(p.x, IW); el.style.top = pct(p.y, IH);
     map.appendChild(el);
 }
 if (!BroadcastRoomScanner.available()) document.getElementById('sv-notapp').hidden = false;
@@ -105,10 +209,23 @@ if (!BroadcastRoomScanner.available()) document.getElementById('sv-notapp').hidd
 function table(boards) {
     if (!boards.length) return '<p style="color:#d23a2a;margin-top:6px">ไม่ได้ยินบอร์ดเลย</p>';
     const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-    return '<table><tr><th>บอร์ด</th><th>ได้ยินครั้งแรก</th><th>จำนวน</th><th>แรงสุด</th></tr>' +
+    // median ± SD from the server's stats (or the live samples while scanning); old rows have none
+    const med = b => {
+        const s = b.stats || (b.samples && b.samples.length ? liveStats(b.samples) : null);
+        return s ? `${s.median} ± ${s.sd}` : '—';
+    };
+    return '<table><tr><th>บอร์ด</th><th>ได้ยินครั้งแรก</th><th>จำนวน</th><th>แรงสุด</th><th>median ± SD</th></tr>' +
         boards.map(b => `<tr><td><b>${esc(b.code)}</b>${b.code.startsWith(ROOM) ? '' : ' <span style="color:#9a3412">(ห้องอื่น)</span>'}</td>` +
             `<td>${b.first_ms == null ? '—' : sec(b.first_ms)}</td><td>${b.n} ครั้ง</td>` +
-            `<td>${b.best == null ? '—' : b.best + ' dBm'}</td></tr>`).join('') + '</table>';
+            `<td>${b.best == null ? '—' : b.best + ' dBm'}</td><td>${med(b)}</td></tr>`).join('') + '</table>';
+}
+
+function liveStats(samples) {
+    const r = samples.map(s => s[1]).sort((a, b) => a - b), n = r.length;
+    const median = n % 2 ? r[(n - 1) / 2] : (r[n / 2 - 1] + r[n / 2]) / 2;
+    const mean = r.reduce((a, b) => a + b, 0) / n;
+    const sd = Math.sqrt(r.reduce((a, b) => a + (b - mean) ** 2, 0) / n);
+    return {median: Math.round(median * 10) / 10, sd: Math.round(sd * 100) / 100};
 }
 
 function render() {
@@ -138,8 +255,9 @@ function render() {
 }
 
 // Listen the way the student dashboard does (LOW_LATENCY, board filter, no filter after 3 s
-// with nothing heard) for SCAN_MS, counting every board advert with its signal strength.
-async function listen(onUpdate) {
+// with nothing heard) for scanMs, keeping every board advert's signal strength as
+// [ms since the scan started, rssi] (v2) plus the number of distinct codes heard.
+async function listen(scanMs, onUpdate) {
     const ble = BroadcastRoomScanner.plugin();
     if (!ble) return {error: 'not_app', boards: []};
     try { await ble.initialize({androidNeverForLocation: false}); } catch { return {error: 'denied', boards: []}; }
@@ -153,9 +271,15 @@ async function listen(onUpdate) {
             const hex = r && r.manufacturerData && r.manufacturerData[BroadcastRoomScanner.COMPANY_ID];
             const f = BroadcastRoomScanner.parsePayload(hex);
             if (!f) return;
-            const b = seen[f.room] || (seen[f.room] = {code: f.room, n: 0, first_ms: Math.round(performance.now() - t0), best: null, sum: 0, cnt: 0});
+            const t = Math.round(performance.now() - t0);
+            const b = seen[f.room] || (seen[f.room] = {code: f.room, n: 0, first_ms: t, best: null, sum: 0, cnt: 0,
+                                                        samples: [], codes: new Set()});
             b.n++;
-            if (typeof r.rssi === 'number' && r.rssi < 0) { b.best = b.best == null ? r.rssi : Math.max(b.best, r.rssi); b.sum += r.rssi; b.cnt++; }
+            b.codes.add(f.payload);
+            if (typeof r.rssi === 'number' && r.rssi < 0) {
+                b.best = b.best == null ? r.rssi : Math.max(b.best, r.rssi); b.sum += r.rssi; b.cnt++;
+                if (b.samples.length < MAX_SAMPLES) b.samples.push([t, r.rssi]);
+            }
             onUpdate(Object.values(seen));
         });
         await ble.requestLEScan({allowDuplicates: true, scanMode: mode, manufacturerData: BroadcastRoomScanner.FILTER});
@@ -165,7 +289,7 @@ async function listen(onUpdate) {
             try { await ble.stopLEScan(); await ble.requestLEScan({allowDuplicates: true, scanMode: mode}); }
             catch { /* the scan still ends on time */ }
         }, BroadcastRoomScanner.FILTER_FALLBACK_MS);
-        await new Promise(res => setTimeout(res, SCAN_MS));
+        await new Promise(res => setTimeout(res, scanMs));
     } catch {
         error = 'error';
     } finally {
@@ -174,7 +298,7 @@ async function listen(onUpdate) {
         try { if (listener) await listener.remove(); } catch { /* ignore */ }
     }
     const boards = Object.values(seen).map(b => ({code: b.code, n: b.n, first_ms: b.first_ms, best: b.best,
-        avg: b.cnt ? Math.round(b.sum / b.cnt) : null}));
+        avg: b.cnt ? Math.round(b.sum / b.cnt) : null, samples: b.samples, codes: b.codes.size}));
     return {error, boards, unfiltered, scan_ms: Math.round(performance.now() - t0)};
 }
 
@@ -194,7 +318,9 @@ function pick(p) {
     if (!r) { scanAt(p); return; }
     select(p);
     title.textContent = `จุด ${p.id} · ${p.name}`;
-    sub.textContent = `ผลล่าสุด: ${WORD[r.status]}${r.error ? ' (' + ERR[r.error] + ')' : ''} · เวลา ${String(r.at || '').slice(11, 16)} น. · ทดสอบแล้ว ${r.tries || 1} ครั้ง`;
+    const tx = r.tx_dbm == null ? '' : ` · กำลังส่ง ${r.tx_dbm > 0 ? '+' : ''}${r.tx_dbm} dBm`;
+    const len = r.scan_ms ? ` · ฟัง ${Math.round(r.scan_ms / 1000)} วิ` : '';
+    sub.textContent = `ผลล่าสุด: ${WORD[r.status]}${r.error ? ' (' + ERR[r.error] + ')' : ''} · เวลา ${String(r.at || '').slice(11, 16)} น.${tx}${len} · ทดสอบแล้ว ${r.tries || 1} ครั้ง`;
     body.innerHTML = r.error ? '' : table(r.boards);
     actions.style.display = 'flex';
 }
@@ -225,18 +351,26 @@ async function scanAt(p) {
     const pin = document.getElementById('pin-' + p.id);
     pin.dataset.busy = '1';
     body.replaceChildren();
+    const set = settings();
     const started = Date.now();
-    const show = () => { sub.textContent = `กำลังฟังบอร์ด… เหลือ ${Math.max(0, Math.ceil((SCAN_MS - (Date.now() - started)) / 1000))} วิ อย่าเดิน`; };
+    const show = () => { sub.textContent = `กำลังฟังบอร์ด… เหลือ ${Math.max(0, Math.ceil((set.scan_ms - (Date.now() - started)) / 1000))} วิ อย่าเดิน`; };
     show();
     const tick = setInterval(show, 250);
-    const got = await listen(boards => { body.innerHTML = table(boards); });
+    let lastDraw = 0;
+    const got = await listen(set.scan_ms, boards => {
+        if (Date.now() - lastDraw < 500) return;   // 60 s scans: redraw twice a second, not per advert
+        lastDraw = Date.now();
+        body.innerHTML = table(boards);
+    });
     clearInterval(tick);
     try {
+        const {scan_ms: _asked, ...meta} = set;   // the scan's real length comes from listen()
         const res = await fetch('/admin/signal-survey/result', {method: 'POST', credentials: 'same-origin',
             headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf()},
-            body: JSON.stringify({point: p.id, ...got})});
+            body: JSON.stringify({point: p.id, ...meta, ...got})});
         if (!res.ok) throw new Error(String(res.status));
         const row = await res.json();
+        for (const b of row.boards || []) delete b.samples;   // kept in the file; the page shows the stats
         row.tries = ((results[p.id] || {}).tries || 0) + 1;
         results[p.id] = row;
         sub.textContent = row.error ? `${WORD.error}: ${ERR[row.error]}` :

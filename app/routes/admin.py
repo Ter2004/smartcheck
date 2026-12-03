@@ -1866,7 +1866,30 @@ def signal_survey():
     return render_template("admin/signal_survey.html", points=survey.POINTS, boards=survey.BOARDS,
                            results=survey.latest(current_app.instance_path), room=survey.ROOM,
                            scan_ms=survey.SCAN_MS, fast_ms=survey.FAST_MS,
-                           image_w=survey.IMAGE_W, image_h=survey.IMAGE_H)
+                           image_w=survey.IMAGE_W, image_h=survey.IMAGE_H,
+                           scan_choices=survey.SCAN_CHOICES, tx_levels=survey.TX_LEVELS,
+                           key_points=survey.KEY_POINTS, rounds=survey.rounds(current_app.instance_path))
+
+
+@admin_bp.route("/signal-survey/export.csv")
+@login_required
+@role_required("admin")
+def signal_survey_export():
+    """CSV of one round or all of them (?round=all); ?samples=1 gives one row per RSSI sample."""
+    from app.services import signal_survey as survey
+    available = survey.rounds(current_app.instance_path)
+    wanted = request.args.get("round", survey.FILE)
+    names = available if wanted == "all" else [n for n in available if n == wanted]
+    if not names:
+        return jsonify({"error": "no such round"}), 404
+    samples = request.args.get("samples") == "1"
+    body = survey.export_csv(current_app.instance_path, names, samples=samples)
+    stem = "all" if wanted == "all" else wanted.rsplit(".", 1)[0]
+    resp = make_response("﻿" + body)   # BOM: Excel opens the Thai text correctly
+    resp.headers["Content-Type"] = "text/csv; charset=utf-8"
+    resp.headers["Content-Disposition"] = (
+        f'attachment; filename="{stem}{"-samples" if samples else ""}.csv"')
+    return resp
 
 
 @admin_bp.route("/signal-survey/result", methods=["POST"])

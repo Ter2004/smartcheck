@@ -586,36 +586,56 @@ class CheckinFlow {
     // a check-in heard weaker than it, so the submit waits for the whole window, and
     // the page listens once more by itself before showing the weak-signal message.
     static RSSI_WINDOW_MS = 5000;
+    // Phase 27c (2026-12-03): one scan serves the first window and the re-listen. Stopping
+    // and starting the scan again left the re-listen with nothing heard 2 times in ~5 on
+    // the owner's phone (suspected: Android limits how often an app may start a scan).
+    // The scan stops at the check-in answer, a new board search, or after this long.
+    static RSSI_LISTEN_MAX_MS = 30000;
 
     _startRssiWindow(first) {
-        if (this._rssiWin) this._rssiWin.scanner.cancel();
+        this._stopRssi();
         this._rssiLast = null;
         const wanted = BroadcastRoomScanner.rooms(this.expectedRoom);
         const samples = [];
-        if (first && typeof first.rssi === 'number') samples.push({room: first.room, rssi: first.rssi});
-        const win = {samples, started: performance.now(), ms: null, scanner: new BroadcastRoomScanner()};
+        const now = performance.now();
+        if (first && typeof first.rssi === 'number') samples.push({room: first.room, rssi: first.rssi, at: now});
+        const win = {samples, from: now, ended: false, scanner: new BroadcastRoomScanner()};
         this._rssiWin = win;
-        win.done = win.scanner.watch(CheckinFlow.RSSI_WINDOW_MS, {onRoom: found => {
-            if (win.ms === null && typeof found.rssi === 'number' && (!wanted.length || wanted.includes(found.room))) {
-                samples.push({room: found.room, rssi: found.rssi});
+        win.done = win.scanner.watch(CheckinFlow.RSSI_LISTEN_MAX_MS, {onRoom: found => {
+            if (typeof found.rssi === 'number' && (!wanted.length || wanted.includes(found.room))) {
+                samples.push({room: found.room, rssi: found.rssi, at: performance.now()});
             }
-        }}).catch(() => 'error').then(() => {
-            if (win.ms === null) win.ms = Math.round(performance.now() - win.started);
-        });
+        }}).catch(() => 'error').then(() => { win.ended = true; });
     }
 
-    /** {window_ms, boards: {code: {n, median, max}}} once the window has ended, or null. */
+    /** {window_ms, boards: {code: {n, median, max}}} of the current window once it is
+     *  RSSI_WINDOW_MS long (or the scan ended), or null. The scan keeps running. */
     async _rssiReport() {
         const win = this._rssiWin;
         if (!win) return this._rssiLast || null;   // a face retry on the same board finding sends it again
-        await win.done;                            // the rest of the window (Phase 27b)
+        const wait = win.from + CheckinFlow.RSSI_WINDOW_MS - performance.now();
+        if (wait > 0 && !win.ended) await Promise.race([new Promise(resolve => setTimeout(resolve, wait)), win.done]);
         if (this._rssiWin !== win) return this._rssiLast || null;
-        this._rssiWin = null;
-        if (win.ms === null) win.ms = Math.round(performance.now() - win.started);
-        win.scanner.cancel();
-        const boards = BroadcastRoomScanner.rssiSummary(win.samples);
-        this._rssiLast = Object.keys(boards).length ? {window_ms: win.ms, boards} : null;
+        const end = performance.now();
+        const boards = BroadcastRoomScanner.rssiSummary(win.samples.filter(s => s.at >= win.from && s.at <= end));
+        this._rssiLast = Object.keys(boards).length ? {window_ms: Math.round(end - win.from), boards} : null;
         return this._rssiLast;
+    }
+
+    /** Re-listen: a new window on the scan already running, so no new scan start. */
+    _nextRssiWindow() {
+        const win = this._rssiWin;
+        if (!win || win.ended) {
+            this._startRssiWindow(null);
+            return;
+        }
+        win.from = performance.now();
+    }
+
+    /** End the signal scan; _rssiLast stays for a face retry on the same board finding. */
+    _stopRssi() {
+        if (this._rssiWin) this._rssiWin.scanner.cancel();
+        this._rssiWin = null;
     }
 
     /** Show the teacher-code fallback, but only while still on the room step. */
@@ -672,6 +692,7 @@ class CheckinFlow {
     async startBroadcastScan() {
         if (this._broadcastScanning) return;
         this._broadcastScanning = true;
+        this._stopRssi();   // never two scans at once: one stopping would end the other
         const status = document.getElementById('broadcastStatus');
         document.getElementById('broadcastRetryBtn').style.display = 'none';
         status.textContent = 'กำลังหาสัญญาณห้องเรียน...';
@@ -920,7 +941,7 @@ class CheckinFlow {
             if (json.error_code === 'rssi_weak' && json.retry_rssi === true
                     && this._proximity === proximity && performance.now() < proximity.deadline) {
                 if (loadingMessage) loadingMessage.textContent = 'สัญญาณจากห้องอ่อน — กำลังฟังใหม่ 5 วินาที อย่าปิดหน้านี้';
-                this._startRssiWindow(null);
+                this._nextRssiWindow();
                 payload.ble_rssi = await this._rssiReport();
                 if (this._proximity === proximity) {
                     if (loadingMessage) loadingMessage.textContent = 'กำลังเปรียบเทียบใบหน้ากับข้อมูลที่ลงทะเบียน กรุณารอและอย่าปิดหน้านี้';
@@ -954,6 +975,7 @@ class CheckinFlow {
                 this._showDone('unknown', e.userMessage || 'การเชื่อมต่อขาดหายระหว่างส่งผล — กด "ตรวจสอบผลอีกครั้ง" เพื่อดูว่าบันทึกแล้วหรือยัง', false);
             }
         }
+        this._stopRssi();   // answered: a face retry resends the last report
         this._mark('attendance_result');
         this._sendTiming(rid, outcome);
     }

@@ -105,7 +105,9 @@ def _start_timing_log(t0, perf):
 @audited_checkin
 @login_required
 @role_required("student")
-@_limiter.limit("5 per minute")
+# 10, not 5 (2026-12-03): a weak-signal answer makes the page send once more by itself
+# (Phase 27b), so one tap can be two requests; three taps hit 5 in the live test.
+@_limiter.limit("10 per minute")
 @csrf_protect
 def checkin():
     # TEMP PERF: instrumentation for docs/review/06-performance.md — remove after measurement

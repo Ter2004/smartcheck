@@ -12,9 +12,12 @@ const OTHER_ROOM = '53430152' + '4f4f4d2d3230' + '32' + '01020304' + '00'.repeat
 // filterBroken: a phone whose Bluetooth chip mishandles the board filter hears nothing through it.
 // slowStartMs: a scan without the filter takes this long to start, to test a stop sent meanwhile.
 function fakeBle({adverts = [], enabled = true, location = true, denied = false,
-                  filterBroken = false, slowStartMs = 0} = {}) {
+                  filterBroken = false, slowStartMs = 0, repeatMs = 0} = {}) {
     const calls = [];
-    let listener = null, scanning = false;
+    let listener = null, scanning = false, repeat = null;
+    const send = () => adverts.forEach(hex => listener && listener({
+        device: {deviceId: 'AA'}, rssi: -60,
+        manufacturerData: hex === null ? {} : {'65535': hex.toUpperCase()}}));
     return {
         calls,
         scanning: () => scanning,
@@ -32,12 +35,14 @@ function fakeBle({adverts = [], enabled = true, location = true, denied = false,
                 if (slowStartMs && !options.manufacturerData) await new Promise(resolve => setTimeout(resolve, slowStartMs));
                 scanning = true;
                 if (filterBroken && options.manufacturerData) return;
-                // Results arrive after the scan starts, as on a phone.
-                setTimeout(() => adverts.forEach(hex => listener && listener({
-                    device: {deviceId: 'AA'}, rssi: -60,
-                    manufacturerData: hex === null ? {} : {'65535': hex.toUpperCase()}})), 0);
+                // Results arrive after the scan starts, as on a phone; a board keeps advertising.
+                setTimeout(send, 0);
+                if (repeatMs && !repeat) repeat = setInterval(() => scanning && send(), repeatMs);
             },
-            async stopLEScan() { calls.push(['stopLEScan']); scanning = false; },
+            async stopLEScan() {
+                calls.push(['stopLEScan']); scanning = false;
+                clearInterval(repeat); repeat = null;
+            },
         },
     };
 }
@@ -254,7 +259,8 @@ const same = (actual, expected, message) => assert.equal(JSON.stringify(actual),
               'the log after the answer says when the scan was asked for and when the board was heard');
 
     // ── Phase 27b: signal too weak → listens once more by itself, same face sent again ──
-    h = flowHarness({ble: fakeBle({adverts: [VECTOR]}), checkinReplies: [
+    const weakBle = fakeBle({adverts: [VECTOR], repeatMs: 5});
+    h = flowHarness({ble: weakBle, checkinReplies: [
         {ok: false, error_code: 'rssi_weak', retry_rssi: true, retry_room_code: true, error: 'weak'},
         {ok: true, message: 'done'}]});
     await h.flow.start();
@@ -265,6 +271,11 @@ const same = (actual, expected, message) => assert.equal(JSON.stringify(actual),
     assert.equal(sends[1].body.face_image, 'face', 'the same face, no new photo');
     assert.ok(sends[0].body.ble_rssi && sends[0].body.ble_rssi.boards['TEST-101'], 'the first send waited for the window');
     assert.ok(sends[1].body.ble_rssi && sends[1].body.ble_rssi.boards['TEST-101'], 'the second send has a fresh window');
+    // Phase 27c: board search + one signal scan; the re-listen starts no third scan.
+    assert.equal(weakBle.calls.filter(c => c[0] === 'requestLEScan').length, 2, 're-listen reuses the running scan');
+    await settle();
+    assert.equal(weakBle.scanning(), false, 'the signal scan stops once the check-in is answered');
+    assert.equal(h.flow._rssiWin, null);
 
     // ── weak twice: no third send by itself; the student gets the message and "ลองใหม่" ──
     h = flowHarness({ble: fakeBle({adverts: [VECTOR]}), checkinReplies: [

@@ -704,7 +704,7 @@ def beacons():
     line_col = ", line_hwid" if current_app.config.get("LINE_BEACON_ENABLED") else ""
     beacons_data = (
         supabase_admin.table("beacons")
-        .select("id, room_name, ble_room_code, is_active, ble_secret" + line_col)
+        .select("id, room_name, ble_room_code, is_active, ble_secret, rssi_min" + line_col)
         .order("room_name").execute().data or []
     )
     # Rows are embedded as JSON for the edit modal: never send the key itself.
@@ -750,7 +750,10 @@ def board_rooms(boards):
             if len(code) <= 8 and code.isascii() and code not in taken:
                 suggest = code
                 break
-        result.append({"name": name, "boards": members, "next_code": suggest})
+        # Signal cut-off (Phase 27b): one value per room, written on every board of it.
+        cuts = [b.get("rssi_min") for b in members if b.get("rssi_min") is not None]
+        result.append({"name": name, "boards": members, "next_code": suggest,
+                       "rssi_min": max(cuts) if cuts else None})
     return result
 
 
@@ -904,6 +907,56 @@ def room_rename():
         flash(f"ย้ายบอร์ด {len(moved)} ตัวไปรวมกับห้อง {new} แล้ว", "success")
     else:
         flash(f"เปลี่ยนชื่อห้องเป็น {new} แล้ว", "success")
+    return redirect(url_for("admin.beacons"))
+
+
+RSSI_MIN_RANGE = (-100, -40)
+
+
+def clean_rssi_min(value):
+    """The room's signal cut-off in dBm from the form, None for blank (= off); ValueError otherwise."""
+    text = (value or "").strip().replace("−", "-")
+    if not text:
+        return None
+    try:
+        cut = int(text)
+    except ValueError:
+        raise ValueError("เกณฑ์สัญญาณต้องเป็นเลขจำนวนเต็ม เช่น -66") from None
+    low, high = RSSI_MIN_RANGE
+    if not low <= cut <= high:
+        raise ValueError(f"เกณฑ์สัญญาณต้องอยู่ระหว่าง {low} ถึง {high} dBm")
+    return cut
+
+
+@admin_bp.route("/beacons/rooms/rssi", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect_form
+def room_rssi():
+    """Set or clear a room's signal cut-off on every board of the room (Phase 27b, 2026-12-03).
+
+    Check-in rejects a board check-in heard weaker than this (api_checkin._rssi_gate).
+    Blank turns the check off for the room.
+    """
+    room = request.form.get("room_name") or ""
+    try:
+        cut = clean_rssi_min(request.form.get("rssi_min"))
+        updated = (supabase_admin.table("beacons").update({"rssi_min": cut})
+                   .eq("room_name", room).execute().data or [])
+    except ValueError as e:
+        flash(f"ตั้งเกณฑ์สัญญาณไม่สำเร็จ: {e}", "danger")
+        return redirect(url_for("admin.beacons"))
+    except Exception as e:
+        flash(f"ตั้งเกณฑ์สัญญาณไม่สำเร็จ: {_friendly_error(e)}", "danger")
+        return redirect(url_for("admin.beacons"))
+    if not updated:
+        flash("ไม่พบห้องนี้", "danger")
+        return redirect(url_for("admin.beacons"))
+    _log.info("[ADMIN] room %r rssi_min=%s (%d boards) by=%s", room, cut, len(updated), session["user_id"])
+    if cut is None:
+        flash(f"ปิดการตรวจสัญญาณของห้อง {room} แล้ว", "success")
+    else:
+        flash(f"ห้อง {room}: เช็คชื่อได้เมื่อสัญญาณแรงกว่า {cut} dBm", "success")
     return redirect(url_for("admin.beacons"))
 
 

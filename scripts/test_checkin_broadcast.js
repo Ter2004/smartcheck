@@ -52,7 +52,7 @@ function scannerContext(ble) {
     return context.Scanner;
 }
 
-function flowHarness({ble, proximityOk = true, gate = null}) {
+function flowHarness({ble, proximityOk = true, gate = null, checkinReplies = null}) {
     const elements = new Map();
     const requests = [];
     let guides = 0, cameras = 0, meshScripts = 0, meshBuilds = 0;
@@ -81,12 +81,13 @@ function flowHarness({ble, proximityOk = true, gate = null}) {
             if (gate && url.endsWith('/proximity')) await gate;
             const result = url.endsWith('/proximity')
                 ? (proximityOk ? {ok: true, proximity_receipt: 'signed', expires_in: 90} : {ok: false, error: 'stale code'})
+                : (url === '/api/checkin' && checkinReplies && checkinReplies.length) ? checkinReplies.shift()
                 : {ok: false, error: 'not in this test'};
             return {ok: result.ok, status: result.ok ? 200 : 400, headers: {get: () => null}, json: async () => result};
         },
     });
     vm.runInContext(load('broadcast_room_scanner.js') + '\n' + load('checkin_flow.js') +
-        '\nBroadcastRoomScanner.TIMEOUT_MS = 50;\nCheckinFlow.SCAN_MAX_MS = 80;\nglobalThis.Flow = CheckinFlow;' +
+        '\nBroadcastRoomScanner.TIMEOUT_MS = 50;\nCheckinFlow.SCAN_MAX_MS = 80;\nCheckinFlow.RSSI_WINDOW_MS = 40;\nglobalThis.Flow = CheckinFlow;' +
         `\nglobalThis.flow = new CheckinFlow({sessionId: 's', proximityMethod: 'broadcast', expectedRoom: 'TEST-101', sessionCodeEnabled: true});`,
         context);
     context.flow._startVerify = async () => { cameras++; };      // camera is covered by other tests
@@ -251,6 +252,30 @@ const same = (actual, expected, message) => assert.equal(JSON.stringify(actual),
     const speedLog = h.requests.find(r => r.url === '/api/checkin/timing');
     assert.ok(speedLog && 'ble_scan_asked' in speedLog.body.marks && 'ble_board_heard' in speedLog.body.marks,
               'the log after the answer says when the scan was asked for and when the board was heard');
+
+    // ── Phase 27b: signal too weak → listens once more by itself, same face sent again ──
+    h = flowHarness({ble: fakeBle({adverts: [VECTOR]}), checkinReplies: [
+        {ok: false, error_code: 'rssi_weak', retry_rssi: true, retry_room_code: true, error: 'weak'},
+        {ok: true, message: 'done'}]});
+    await h.flow.start();
+    await settle();
+    await h.flow._submitCheckin('face', 'passive');
+    let sends = h.requests.filter(r => r.url === '/api/checkin');
+    assert.equal(sends.length, 2, 'one automatic second send after a weak answer');
+    assert.equal(sends[1].body.face_image, 'face', 'the same face, no new photo');
+    assert.ok(sends[0].body.ble_rssi && sends[0].body.ble_rssi.boards['TEST-101'], 'the first send waited for the window');
+    assert.ok(sends[1].body.ble_rssi && sends[1].body.ble_rssi.boards['TEST-101'], 'the second send has a fresh window');
+
+    // ── weak twice: no third send by itself; the student gets the message and "ลองใหม่" ──
+    h = flowHarness({ble: fakeBle({adverts: [VECTOR]}), checkinReplies: [
+        {ok: false, error_code: 'rssi_weak', retry_rssi: true, retry_room_code: true, error: 'weak'},
+        {ok: false, error_code: 'rssi_weak', retry_rssi: true, retry_room_code: true, error: 'weak again'}]});
+    await h.flow.start();
+    await settle();
+    await h.flow._submitCheckin('face', 'passive');
+    sends = h.requests.filter(r => r.url === '/api/checkin');
+    assert.equal(sends.length, 2, 'only one automatic retry');
+    assert.equal(h.flow._retryRoomCode, true, 'the retry scans the board again');
 
     // ── refused while the camera was open: back to the room step, nothing submitted ──
     h = flowHarness({ble: fakeBle({adverts: [VECTOR]}), proximityOk: false,

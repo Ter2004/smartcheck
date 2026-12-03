@@ -582,9 +582,10 @@ class CheckinFlow {
 
     // Signal strength (Phase 26a, 2026-12-03): after the board is found the phone listens
     // this long more, while the camera starts, and sends the median per board with the
-    // check-in. The server stores it for the teacher and for choosing a cut-off later;
-    // it decides nothing.
-    static RSSI_WINDOW_MS = 3000;
+    // check-in. Phase 27b (2026-12-03): a room with a cut-off (beacons.rssi_min) rejects
+    // a check-in heard weaker than it, so the submit waits for the whole window, and
+    // the page listens once more by itself before showing the weak-signal message.
+    static RSSI_WINDOW_MS = 5000;
 
     _startRssiWindow(first) {
         if (this._rssiWin) this._rssiWin.scanner.cancel();
@@ -594,7 +595,7 @@ class CheckinFlow {
         if (first && typeof first.rssi === 'number') samples.push({room: first.room, rssi: first.rssi});
         const win = {samples, started: performance.now(), ms: null, scanner: new BroadcastRoomScanner()};
         this._rssiWin = win;
-        win.scanner.watch(CheckinFlow.RSSI_WINDOW_MS, {onRoom: found => {
+        win.done = win.scanner.watch(CheckinFlow.RSSI_WINDOW_MS, {onRoom: found => {
             if (win.ms === null && typeof found.rssi === 'number' && (!wanted.length || wanted.includes(found.room))) {
                 samples.push({room: found.room, rssi: found.rssi});
             }
@@ -603,10 +604,12 @@ class CheckinFlow {
         });
     }
 
-    /** {window_ms, boards: {code: {n, median, max}}} heard so far, or null; stops the listening. */
-    _rssiReport() {
+    /** {window_ms, boards: {code: {n, median, max}}} once the window has ended, or null. */
+    async _rssiReport() {
         const win = this._rssiWin;
         if (!win) return this._rssiLast || null;   // a face retry on the same board finding sends it again
+        await win.done;                            // the rest of the window (Phase 27b)
+        if (this._rssiWin !== win) return this._rssiLast || null;
         this._rssiWin = null;
         if (win.ms === null) win.ms = Math.round(performance.now() - win.started);
         win.scanner.cancel();
@@ -896,35 +899,34 @@ class CheckinFlow {
         const rid = CheckinFlow.newRequestId();
         let outcome = 'unknown';
         try {
-            const deviceToken = localStorage.getItem('sc_device_token');
+            const proximity = this._proximity;
             const burst = this._burstFrames();   // encoded here, once, not on every camera frame
-            const body = JSON.stringify({
+            const payload = {
                 session_id:      this.sessionId,
-                room_code:       this._proximity.room,
-                proximity_receipt: this._proximity.receipt,
-                ...(this._proximity.via ? {proximity_via: this._proximity.via} : {}),
+                room_code:       proximity.room,
+                proximity_receipt: proximity.receipt,
+                ...(proximity.via ? {proximity_via: proximity.via} : {}),
                 liveness_action: livenessAction,
                 liveness_pass:   true,
                 face_image:      faceImage,
                 face_images:     burst.length ? burst : [faceImage],
                 client_timing:        this._timing || null,
-                ble_rssi:             this._rssiReport(),
-            });
-            this._mark('body_bytes', body.length);   // base64 + JSON: ASCII, 1 byte per character
-            this._mark('upload_start');
-            const res = await fetch(this.apiUrl, {
-                method: 'POST',
-                headers: {
-                    'Content-Type':  'application/json',
-                    'X-CSRF-Token':  document.querySelector('meta[name="csrf-token"]')?.content || '',
-                    'X-Client-Request-ID': rid,
-                    ...(deviceToken ? { 'Authorization': `DeviceToken ${deviceToken}` } : {}),
-                },
-                body,
-            });
-            this._markResponse(res);
-
-            const json = await this._readCheckinResponse(res);
+                ble_rssi:             await this._rssiReport(),
+            };
+            let json = await this._postCheckin(payload, rid);
+            // Phase 27b: heard too weak for the room. Listen 5 s once more by itself and send
+            // the same face again, while the board finding is still fresh; a second weak
+            // answer is shown with "ลองใหม่" (scan the board again).
+            if (json.error_code === 'rssi_weak' && json.retry_rssi === true
+                    && this._proximity === proximity && performance.now() < proximity.deadline) {
+                if (loadingMessage) loadingMessage.textContent = 'สัญญาณจากห้องอ่อน — กำลังฟังใหม่ 5 วินาที อย่าปิดหน้านี้';
+                this._startRssiWindow(null);
+                payload.ble_rssi = await this._rssiReport();
+                if (this._proximity === proximity) {
+                    if (loadingMessage) loadingMessage.textContent = 'กำลังเปรียบเทียบใบหน้ากับข้อมูลที่ลงทะเบียน กรุณารอและอย่าปิดหน้านี้';
+                    json = await this._postCheckin(payload, CheckinFlow.newRequestId(), false);
+                }
+            }
             outcome = json.ok ? 'success' : json.already_checked ? 'already' : json.spoof ? 'spoof' : 'error';
             this._barStop();
             document.getElementById('doneLoadingView').style.display = 'none';
@@ -954,6 +956,28 @@ class CheckinFlow {
         }
         this._mark('attendance_result');
         this._sendTiming(rid, outcome);
+    }
+
+    /** POST the check-in and read the answer; timing marks only for the first send. */
+    async _postCheckin(payload, rid, marks = true) {
+        const deviceToken = localStorage.getItem('sc_device_token');
+        const body = JSON.stringify(payload);
+        if (marks) {
+            this._mark('body_bytes', body.length);   // base64 + JSON: ASCII, 1 byte per character
+            this._mark('upload_start');
+        }
+        const res = await fetch(this.apiUrl, {
+            method: 'POST',
+            headers: {
+                'Content-Type':  'application/json',
+                'X-CSRF-Token':  document.querySelector('meta[name="csrf-token"]')?.content || '',
+                'X-Client-Request-ID': rid,
+                ...(deviceToken ? { 'Authorization': `DeviceToken ${deviceToken}` } : {}),
+            },
+            body,
+        });
+        if (marks) this._markResponse(res);
+        return this._readCheckinResponse(res);
     }
 
     // ─── Speed log ───────────────────────────────────────

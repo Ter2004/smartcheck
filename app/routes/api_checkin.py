@@ -195,6 +195,10 @@ def checkin():
         return jsonify(ok=False, error=_receipt_message("proximity_verifier_error"), retry_room_code=True), 503
     if eligibility_error is not None:
         return eligibility_error
+    # Phase 27b: signal too weak for the room → rejected before any face work.
+    rssi_error = _rssi_gate(sess)
+    if rssi_error is not None:
+        return rssi_error
 
     # ─── 1b. Zero-trust frame validation (Sprint 2A) ─────────────────────────
     frame_check = server_validate_frame(face_image)
@@ -514,7 +518,8 @@ def _eligible(data):
             supabase_admin.table("sessions")
             # opened_at/present_minutes after migration 20261103. The room key comes
             # with the session, so _ble_secret needs no query of its own (~125 ms).
-            .select("*, beacons(room_name, ble_room_code, ble_secret)")
+            # rssi_min: the room's signal cut-off (Phase 27b, migration 20261203b).
+            .select("*, beacons(room_name, ble_room_code, ble_secret, rssi_min)")
             .eq("id", session_id)
             .maybe_single()
             .execute()
@@ -643,6 +648,28 @@ def _client_rssi(data):
     window = int(window) if (isinstance(window, (int, float)) and not isinstance(window, bool)
                              and 0 <= window < 600_000) else None
     return round(max(b["median"] for b in boards.values())), {"window_ms": window, "boards": boards}
+
+
+def _rssi_gate(sess):
+    """Reject a board check-in heard weaker than the room's cut-off (Phase 27b, 2026-12-03).
+
+    Off when the room has no rssi_min, and for teacher-code / LINE check-ins (no board).
+    No signal report counts as weak: otherwise a modified app would just leave it out.
+    No lock-out after repeated weak tries: the 12-03 test showed a student at the door
+    (O2) passing within three tries anyway, while a student who tried from the corridor
+    and then sat down was locked out. The check-in rate limit still applies.
+    The phone measures the signal, so a modified app can still send any number.
+    """
+    cut = (sess.get("beacons") or {}).get("rssi_min")
+    if cut is None or not getattr(g, "checkin_board", None):
+        return None
+    rssi = getattr(g, "checkin_rssi", None)
+    if rssi is not None and rssi >= cut:
+        event("ble_rssi", "pass", rssi=rssi, cut=cut)
+        return None
+    reject("rssi_weak", rssi=rssi, cut=cut)
+    return jsonify(ok=False, error_code="rssi_weak", retry_rssi=True, retry_room_code=True,
+                   error='สัญญาณจากบอร์ดห้องเรียนอ่อนเกินไป — เข้าไปในห้องแล้วกด "ลองใหม่"'), 400
 
 
 def _receipt_method(data):

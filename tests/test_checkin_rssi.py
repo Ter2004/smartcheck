@@ -96,5 +96,73 @@ class BoardLabelTests(unittest.TestCase):
         self.assertIsNone(teacher.board_label({"board_code": None, "ble_rssi": -60}))
 
 
+class RssiGateTests(unittest.TestCase):
+    """Phase 27b: a room with rssi_min rejects board check-ins heard weaker than it."""
+
+    def setUp(self):
+        self.web = Flask(__name__)
+
+    def gate(self, rssi, cut=-66, board="6601A"):
+        sess = {"id": "s1", "beacons": {"room_name": "6601", "rssi_min": cut}}
+        with self.web.test_request_context("/"):
+            g.checkin_board, g.checkin_rssi = board, rssi
+            result = api_checkin._rssi_gate(sess)
+            if result is None:
+                return None
+            response, status = result
+            return status, response.get_json()
+
+    def test_strong_enough_passes(self):
+        self.assertIsNone(self.gate(-66))
+        self.assertIsNone(self.gate(-50))
+
+    def test_weak_is_rejected_with_a_retry(self):
+        status, body = self.gate(-67)
+        self.assertEqual(status, 400)
+        self.assertEqual(body["error_code"], "rssi_weak")
+        self.assertTrue(body["retry_rssi"])
+        self.assertTrue(body["retry_room_code"])
+
+    def test_no_report_counts_as_weak(self):
+        status, body = self.gate(None)
+        self.assertEqual(body["error_code"], "rssi_weak")
+
+    def test_room_without_cut_and_non_board_checkins_are_not_gated(self):
+        self.assertIsNone(self.gate(-95, cut=None))
+        self.assertIsNone(self.gate(None, board=None))     # teacher code / LINE: no board
+
+    def test_no_lock_out_after_many_weak_tries(self):
+        # 12-03: the three-try lock-out was removed; a strong reading always passes.
+        for _ in range(6):
+            status, body = self.gate(-80)
+            self.assertEqual((status, body["error_code"]), (400, "rssi_weak"))
+        self.assertIsNone(self.gate(-60))
+        self.assertFalse(hasattr(api_checkin, "_rssi_rejects"))
+
+    def test_session_query_reads_the_cut(self):
+        import inspect
+        self.assertIn("rssi_min", inspect.getsource(api_checkin._eligible))
+
+
+class RoomRssiAdminTests(unittest.TestCase):
+    def test_clean_rssi_min(self):
+        from app.routes import admin
+        self.assertIsNone(admin.clean_rssi_min(""))
+        self.assertIsNone(admin.clean_rssi_min("  "))
+        self.assertEqual(admin.clean_rssi_min("-66"), -66)
+        self.assertEqual(admin.clean_rssi_min("−70"), -70)             # Unicode minus from a phone keyboard
+        for bad in ("abc", "-66.5", "-101", "-39", "10"):
+            with self.assertRaises(ValueError):
+                admin.clean_rssi_min(bad)
+
+    def test_room_card_shows_the_cut(self):
+        from app.routes import admin
+        rooms = admin.board_rooms([
+            {"room_name": "6601", "ble_room_code": "6601A", "rssi_min": -66},
+            {"room_name": "6601", "ble_room_code": "6601B", "rssi_min": -66},
+            {"room_name": "6602", "ble_room_code": "6602A", "rssi_min": None}])
+        self.assertEqual([r["rssi_min"] for r in rooms], [-66, None])
+
+
 if __name__ == "__main__":
     unittest.main()

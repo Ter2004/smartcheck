@@ -393,7 +393,7 @@ def session_live(session_id):
     # (0.27 s -> one round trip, 2026-11-10). They are only used once the session is
     # known to belong to this teacher; the roster finds its course through the session.
     attendance_read = _reads.submit(lambda: (supabase_admin.table("attendance")
-                                             .select("student_id, status, check_in_at, board_code")
+                                             .select("student_id, status, check_in_at, board_code, ble_rssi")
                                              .eq("session_id", session_id).execute().data or []))
     enrolled_read = _reads.submit(lambda: (supabase_admin.table("course_enrollments")
                                            .select("student_id, courses!inner(sessions!inner(id))")
@@ -408,8 +408,16 @@ def session_live(session_id):
     return jsonify(ok=True, is_open=bool(sess.get("is_open")),
                    counts=live_counts(attendance, len(enrolled)),
                    rows={a["student_id"]: {"status": a.get("status"), "check_in_at": a.get("check_in_at"),
-                                           "board": a.get("board_code")}
+                                           "board": board_label(a)}
                          for a in attendance})
+
+
+def board_label(a):
+    """'6601A · -62' (board and the signal strength the phone heard, Phase 26a), '6601A', or None."""
+    board = a.get("board_code")
+    if not board:
+        return None
+    return f"{board} · {a['ble_rssi']}" if a.get("ble_rssi") is not None else board
 
 
 def _now():

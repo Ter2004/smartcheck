@@ -580,6 +580,41 @@ class CheckinFlow {
     // The scan keeps going this long, so a student walking to the room need not press anything.
     static SCAN_MAX_MS = 120000;
 
+    // Signal strength (Phase 26a, 2026-12-03): after the board is found the phone listens
+    // this long more, while the camera starts, and sends the median per board with the
+    // check-in. The server stores it for the teacher and for choosing a cut-off later;
+    // it decides nothing.
+    static RSSI_WINDOW_MS = 3000;
+
+    _startRssiWindow(first) {
+        if (this._rssiWin) this._rssiWin.scanner.cancel();
+        this._rssiLast = null;
+        const wanted = BroadcastRoomScanner.rooms(this.expectedRoom);
+        const samples = [];
+        if (first && typeof first.rssi === 'number') samples.push({room: first.room, rssi: first.rssi});
+        const win = {samples, started: performance.now(), ms: null, scanner: new BroadcastRoomScanner()};
+        this._rssiWin = win;
+        win.scanner.watch(CheckinFlow.RSSI_WINDOW_MS, {onRoom: found => {
+            if (win.ms === null && typeof found.rssi === 'number' && (!wanted.length || wanted.includes(found.room))) {
+                samples.push({room: found.room, rssi: found.rssi});
+            }
+        }}).catch(() => 'error').then(() => {
+            if (win.ms === null) win.ms = Math.round(performance.now() - win.started);
+        });
+    }
+
+    /** {window_ms, boards: {code: {n, median, max}}} heard so far, or null; stops the listening. */
+    _rssiReport() {
+        const win = this._rssiWin;
+        if (!win) return this._rssiLast || null;   // a face retry on the same board finding sends it again
+        this._rssiWin = null;
+        if (win.ms === null) win.ms = Math.round(performance.now() - win.started);
+        win.scanner.cancel();
+        const boards = BroadcastRoomScanner.rssiSummary(win.samples);
+        this._rssiLast = Object.keys(boards).length ? {window_ms: win.ms, boards} : null;
+        return this._rssiLast;
+    }
+
     /** Show the teacher-code fallback, but only while still on the room step. */
     _revealCodeFallback() {
         const codeForm = document.getElementById('stepSessionCode');
@@ -715,6 +750,7 @@ class CheckinFlow {
         // Board found: build the face model now, while the camera starts and the server
         // checks the board code (start() held it back so it could not slow the scan).
         this._preloadFaceMesh();
+        this._startRssiWindow(result);   // Phase 26a: 3 s more listening, for the record only
         // The camera opens now; the server checks the board code meanwhile.
         await this._verifyProximity(result.room, null, {broadcast_payload: result.payload}, true);
     }
@@ -872,6 +908,7 @@ class CheckinFlow {
                 face_image:      faceImage,
                 face_images:     burst.length ? burst : [faceImage],
                 client_timing:        this._timing || null,
+                ble_rssi:             this._rssiReport(),
             });
             this._mark('body_bytes', body.length);   // base64 + JSON: ASCII, 1 byte per character
             this._mark('upload_start');

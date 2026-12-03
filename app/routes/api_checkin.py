@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 import time
@@ -143,6 +144,11 @@ def checkin():
     # Which board of the room this check-in used (6601A / 6601B), shown to the teacher
     # (2026-12-02). The receipt is bound to room_code, so it is the board the server checked.
     g.checkin_board = _receipt_board(data)
+    # Signal strength the phone heard (Phase 26a): recorded only, see _client_rssi.
+    g.checkin_rssi, g.checkin_rssi_detail = _client_rssi(data) if g.checkin_board else (None, None)
+    if g.checkin_rssi is not None:
+        _log.info("[RSSI] client_rid=%s board=%s strongest=%s detail=%s", g.checkin_client_rid,
+                  g.checkin_board, g.checkin_rssi, json.dumps(g.checkin_rssi_detail, separators=(",", ":")))
 
     # M7: whitelist liveness_action — reject arbitrary strings. Check-in liveness is
     # passive: the anti-spoof models on the face frame (no gesture).
@@ -428,25 +434,40 @@ def _record_attendance(sess, session_id, student_id, score, antispoof_pass, live
     # ใช้ upsert + on_conflict เพื่อป้องกัน TOCTOU race condition:
     # ถ้า 2 requests เข้าพร้อมกัน ผ่าน duplicate check แล้ว insert พร้อมกัน
     # DB unique constraint บน (session_id, student_id) จะ reject request ที่ 2
+    row = {
+        "session_id":      session_id,
+        "student_id":      student_id,
+        # Room proximity is the receipt (TOTP code or the room board's
+        # signed rolling code) verified above.
+        "ble_pass":        False,
+        # DB column keeps its name. It records the anti-spoof result, the
+        # only liveness signal at check-in (passive, no gesture).
+        "liveness_pass":   antispoof_pass,
+        "liveness_action": liveness_action or "",
+        "face_score":      round(score, 4),
+        "face_pass":       True,
+        "status":          status,
+        "check_in_at":     now.isoformat(),
+        "device_id":       device_id or None,
+        # Migration 20261202e. None for code / LINE receipts.
+        "board_code":      getattr(g, "checkin_board", None),
+    }
+    # Migration 20261203_attendance_ble_rssi (Phase 26a). Recorded only.
+    if getattr(g, "checkin_rssi", None) is not None:
+        row["ble_rssi"] = g.checkin_rssi
+        row["ble_rssi_detail"] = g.checkin_rssi_detail
     try:
-        supabase_admin.table("attendance").insert({
-            "session_id":      session_id,
-            "student_id":      student_id,
-            # Room proximity is the receipt (TOTP code or the room board's
-            # signed rolling code) verified above.
-            "ble_pass":        False,
-            # DB column keeps its name. It records the anti-spoof result, the
-            # only liveness signal at check-in (passive, no gesture).
-            "liveness_pass":   antispoof_pass,
-            "liveness_action": liveness_action or "",
-            "face_score":      round(score, 4),
-            "face_pass":       True,
-            "status":          status,
-            "check_in_at":     now.isoformat(),
-            "device_id":       device_id or None,
-            # Migration 20261202e. None for code / LINE receipts.
-            "board_code":      getattr(g, "checkin_board", None),
-        }).execute()
+        try:
+            supabase_admin.table("attendance").insert(row).execute()
+        except Exception as rssi_err:
+            # The RSSI columns are not there yet (migration not applied): the check-in
+            # still records, without them.
+            if "ble_rssi" not in row or "ble_rssi" not in str(rssi_err):
+                raise
+            _log.warning("[CHECKIN] attendance.ble_rssi missing — apply migration 20261203_attendance_ble_rssi")
+            row.pop("ble_rssi")
+            row.pop("ble_rssi_detail")
+            supabase_admin.table("attendance").insert(row).execute()
     except Exception as insert_err:
         err_str = str(insert_err)
         _log.warning(f"[CHECKIN] insert failed (possible duplicate): {type(insert_err).__name__}")
@@ -587,6 +608,41 @@ def _receipt_board(data):
     if method != "broadcast" or not isinstance(code, str) or not _BOARD_CODE.match(code):
         return None
     return code
+
+
+_RSSI_MIN, _RSSI_MAX = -127, -1
+
+
+def _rssi_number(value):
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and _RSSI_MIN <= value <= _RSSI_MAX)
+
+
+def _client_rssi(data):
+    """(strongest board median in dBm, detail) from the phone's report, or (None, None).
+
+    Phase 26a (2026-12-03): stored for the teacher's class page and for choosing a
+    cut-off later. Never part of a decision: the phone measures it, so a modified app
+    could send any number. Detail: {"window_ms": int|None, "boards": {code: {n, median, max}}}.
+    """
+    raw = data.get("ble_rssi")
+    if not isinstance(raw, dict) or not isinstance(raw.get("boards"), dict):
+        return None, None
+    boards = {}
+    for code, b in list(raw["boards"].items())[:4]:
+        if not isinstance(code, str) or not _BOARD_CODE.match(code) or not isinstance(b, dict):
+            continue
+        n, median, peak = b.get("n"), b.get("median"), b.get("max")
+        if not (isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= 1000
+                and _rssi_number(median) and _rssi_number(peak)):
+            continue
+        boards[code] = {"n": n, "median": round(float(median), 1), "max": round(peak)}
+    if not boards:
+        return None, None
+    window = raw.get("window_ms")
+    window = int(window) if (isinstance(window, (int, float)) and not isinstance(window, bool)
+                             and 0 <= window < 600_000) else None
+    return round(max(b["median"] for b in boards.values())), {"window_ms": window, "boards": boards}
 
 
 def _receipt_method(data):

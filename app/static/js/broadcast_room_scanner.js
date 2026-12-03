@@ -61,6 +61,30 @@ class BroadcastRoomScanner {
         return room ? {room, payload: value} : null;
     }
 
+    // Signal strength (Phase 26a, 2026-12-03): recorded with the check-in, decides nothing.
+    /** The scan result's RSSI in dBm, or null when missing or out of range. */
+    static rssiOf(result) {
+        const v = result && result.rssi;
+        return typeof v === 'number' && Number.isFinite(v) && v < 0 && v >= -127 ? Math.round(v) : null;
+    }
+
+    /** {room: {n, median, max}} from [{room, rssi}] (samples without a number are skipped). */
+    static rssiSummary(samples) {
+        const by = {};
+        for (const s of samples || []) {
+            if (!s || typeof s.rssi !== 'number' || !s.room) continue;
+            (by[s.room] = by[s.room] || []).push(s.rssi);
+        }
+        const out = {};
+        for (const [room, values] of Object.entries(by)) {
+            values.sort((a, b) => a - b);
+            const mid = values.length >> 1;
+            const median = values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+            out[room] = {n: values.length, median, max: values[values.length - 1]};
+        }
+        return out;
+    }
+
     // Pre-scan (dashboard): the newest board code per room, kept for the next page.
     // The board changes its code every 5 s, so a code older than that is not reused;
     // the server checks every code the same way wherever it was read.
@@ -163,7 +187,7 @@ class BroadcastRoomScanner {
                 if (!found) return;
                 heard = true;
                 BroadcastRoomScanner.remember(found);
-                if (onRoom) onRoom(found);
+                if (onRoom) onRoom({...found, rssi: BroadcastRoomScanner.rssiOf(result)});
             });
             timer = setTimeout(() => settle(null), timeoutMs);
             await ble.requestLEScan({allowDuplicates: true, scanMode,
@@ -240,7 +264,7 @@ class BroadcastRoomScanner {
                 if (!found) return;
                 if (wanted.length && !wanted.includes(found.room)) { this.otherRoom = otherRoom = found.room; return; }   // the room next door
                 if (this.heardAt === null) this.heardAt = performance.now();
-                settle({ok: true, room: found.room, payload: found.payload});
+                settle({ok: true, room: found.room, payload: found.payload, rssi: BroadcastRoomScanner.rssiOf(result)});
             });
             timer = setTimeout(() => settle(null), timeoutMs);
             // allowDuplicates: the board changes its code every 5 s, keep the newest.

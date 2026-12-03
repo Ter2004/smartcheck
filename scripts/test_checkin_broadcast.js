@@ -116,7 +116,7 @@ const same = (actual, expected, message) => assert.equal(JSON.stringify(actual),
     let ble = fakeBle({adverts: [null, OTHER_ROOM, VECTOR]});
     let scanner = new (scannerContext(ble))();
     let result = await scanner.findRoom('TEST-101', 1000);
-    same(result, {ok: true, room: 'TEST-101', payload: VECTOR}, 'skips other devices and the room next door');
+    same(result, {ok: true, room: 'TEST-101', payload: VECTOR, rssi: -60}, 'skips other devices and the room next door');
     same(ble.calls[0], ['initialize', {androidNeverForLocation: false}]);
     const firstScan = ble.calls.find(c => c[0] === 'requestLEScan')[1];
     assert.equal(firstScan.allowDuplicates, true);
@@ -148,7 +148,7 @@ const same = (actual, expected, message) => assert.equal(JSON.stringify(actual),
     Fallback.FILTER_FALLBACK_MS = 20;
     scanner = new Fallback();
     result = await scanner.findRoom('TEST-101', 1000);
-    same(result, {ok: true, room: 'TEST-101', payload: VECTOR}, 'found by the scan without the filter');
+    same(result, {ok: true, room: 'TEST-101', payload: VECTOR, rssi: -60}, 'found by the scan without the filter');
     same(scanCalls(ble), ['requestLEScan+filter', 'stopLEScan', 'requestLEScan', 'stopLEScan']);
     assert.equal(scanner.unfiltered, true);
     assert.equal(ble.scanning(), false, 'scan stopped');

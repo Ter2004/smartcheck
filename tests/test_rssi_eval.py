@@ -1,4 +1,5 @@
-"""scripts/rssi_eval.py: filters, copied rounds, thresholds from measured CSV rows (Phase 25, 2026-12-03)."""
+"""scripts/rssi_eval.py: filters, copied rounds, thresholds from measured CSV rows (Phase 25, 2026-12-03),
+non-overlapping windows, upper bounds, the three-level policy and the per-point table (Phase 27a)."""
 import importlib.util
 import tempfile
 import unittest
@@ -66,7 +67,7 @@ class EvalTests(unittest.TestCase):
         cols = strongest.split()
         # margin on calibrate: weakest inside -59 (point 2, B median) - strongest outside -79
         # (O1, A median) = 20; validate: -56 - -79 = 23; then TAR, FAR, FRR
-        self.assertEqual(cols[4:], ["20.0", "23.0", "100%", "0%", "0%"])
+        self.assertEqual(cols[4:9], ["20.0", "23.0", "100%", "0%", "0%"])
 
     def test_overlap_is_reported_not_hidden(self):
         self.write([scan("BL", a=[-66], b=[-62]), scan("O2", a=[-62], b=[-67])])
@@ -75,6 +76,51 @@ class EvalTests(unittest.TestCase):
         score = rssi_eval.score_methods(["6601A", "6601B"])["strongest"]
         pairs = rssi_eval.scan_values(scans, ["6601A", "6601B"], "median", 10)
         self.assertEqual(rssi_eval.margin(pairs, score), 0)
+
+
+    def test_a_scan_splits_into_non_overlapping_windows(self):
+        # 10 s scan, samples every 100 ms: A loud in the first 3 s, quiet afterwards
+        row = scan("1", a=[-50] * 30 + [-80] * 70)
+        self.write([row])
+        summary, samples = self.csvs([survey.FILE])
+        s = rssi_eval.load(summary, samples, "6601")[0]
+        first = rssi_eval.scan_values([s], ["6601A"], "median", 3, "first")
+        every = rssi_eval.scan_values([s], ["6601A"], "median", 3, "all")
+        self.assertEqual([v for _, v in first], [[-50]])
+        self.assertEqual([v for _, v in every], [[-50], [-80], [-80]])   # 0-3, 3-6, 6-9 s; 9-10 s does not fit
+
+    def test_upper_bound_is_above_the_rate_seen(self):
+        self.assertAlmostEqual(rssi_eval.upper95(0, 30), 0.114, places=3)
+        self.assertGreater(rssi_eval.upper95(1, 50), 0.02)
+        self.assertIsNone(rssi_eval.upper95(0, 0))
+
+    def test_policy_levels_and_tables(self):
+        self.assertEqual(rssi_eval.policy_levels(-60, -65, -70), "VERIFIED")
+        self.assertEqual(rssi_eval.policy_levels(-65, -65, -70), "VERIFIED")
+        self.assertEqual(rssi_eval.policy_levels(-68, -65, -70), "FLAG")
+        self.assertEqual(rssi_eval.policy_levels(-71, -65, -70), "RETRY")
+        self.assertEqual(rssi_eval.policy_levels(None, -65, -70), "RETRY")
+        self.write([scan("BL", a=[-62] * 50, purpose="validate"), scan("O1", a=[-68] * 50, purpose="validate")])
+        summary, samples = self.csvs([survey.FILE])
+        scans = rssi_eval.load(summary, samples, "6601")
+        out = []
+        rssi_eval.policy_table(scans, ["6601A"], 3, (-65, -70), "first", out.append)
+        rssi_eval.point_table(scans, ["6601A"], 3, -65, "first", out.append)
+        text = "\n".join(out)
+        self.assertRegex(text, r"strongest\s+inside\s+n=1\s+VERIFIED\s+100%")
+        self.assertRegex(text, r"strongest\s+outside\s+n=1\s+VERIFIED\s+0%\s+FLAG\s+100%")
+        self.assertRegex(text, r"OUT O1\s+1\s+-68.0\s+-68.0\s+-68.0\s+0%")
+
+    def test_command_line_runs_on_a_round(self):
+        self.write([scan("1", a=[-55] * 40, b=[-60] * 40), scan("O1", a=[-78] * 40),
+                    scan("3", a=[-57] * 40, purpose="validate"), scan("O2", a=[-79] * 40, purpose="validate")])
+        summary, samples = self.csvs([survey.FILE])
+        import contextlib, io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = rssi_eval.main(["--summary", *summary, "--samples", *samples, "--windows", "3"])
+        self.assertEqual(code, 0)
+        self.assertIn("policy (median, 3.0 s)", buf.getvalue())
 
 
 if __name__ == "__main__":

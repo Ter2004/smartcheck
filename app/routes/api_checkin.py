@@ -652,26 +652,64 @@ def _client_rssi(data):
     return round(max(b["median"] for b in boards.values())), {"window_ms": window, "boards": boards}
 
 
+# Phase 28a (2026-12-04): three states instead of one cut. The 12-03/04 tests showed a
+# student standing in an open doorway hearing the boards as strongly as the weakest seats,
+# so a reading just under the room's cut is "uncertain" (move further in and retry), and
+# only a reading well under it is "outside". The band has no column of its own (no
+# migration): it is this many dB under beacons.rssi_min for every room.
+RSSI_UNCERTAIN_DB = 6
+# Fewer adverts than this in the whole window (all boards together) is too few to judge:
+# the check-in page sometimes hears only 1-2 per 5 s (cause not found yet).
+RSSI_MIN_SAMPLES = 4
+
+
+def _rssi_state(rssi, detail, cut):
+    """'inside', 'uncertain', 'outside' or 'few' for a signal report against the room cut."""
+    if rssi is None or not detail:
+        return "uncertain"          # no report: never accepted, but no hard reject either
+    samples = sum(b.get("n", 0) for b in (detail.get("boards") or {}).values())
+    if samples < RSSI_MIN_SAMPLES:
+        return "few"
+    if rssi >= cut:
+        return "inside"
+    if rssi < cut - RSSI_UNCERTAIN_DB:
+        return "outside"
+    return "uncertain"
+
+
 def _rssi_gate(sess):
-    """Reject a board check-in heard weaker than the room's cut-off (Phase 27b, 2026-12-03).
+    """Judge a board check-in by the room's signal cut-off (Phase 27b, three states 28a).
 
     Off when the room has no rssi_min, and for teacher-code / LINE check-ins (no board).
-    No signal report counts as weak: otherwise a modified app would just leave it out.
-    No lock-out after repeated weak tries: the 12-03 test showed a student at the door
+    inside: go on to the face check. uncertain / few / no report: 400 rssi_weak with
+    retry_rssi (the page listens again by itself once, then asks the student to move
+    further into the room). outside: 400 rssi_outside without retry_rssi.
+    No lock-out after repeated tries: the 12-03 test showed a student at the door
     (O2) passing within three tries anyway, while a student who tried from the corridor
     and then sat down was locked out. The check-in rate limit still applies.
-    The phone measures the signal, so a modified app can still send any number.
+    The phone measures the signal, so a modified app can still send any number: this
+    keeps an honest app out of the corridor, it does not stop a relay or a modified app.
     """
     cut = (sess.get("beacons") or {}).get("rssi_min")
     if cut is None or not getattr(g, "checkin_board", None):
         return None
     rssi = getattr(g, "checkin_rssi", None)
-    if rssi is not None and rssi >= cut:
+    detail = getattr(g, "checkin_rssi_detail", None)
+    state = _rssi_state(rssi, detail, cut)
+    _log.info("[RSSI_GATE] client_rid=%s state=%s rssi=%s cut=%s outside_below=%s",
+              getattr(g, "checkin_client_rid", None), state, rssi, cut, cut - RSSI_UNCERTAIN_DB)
+    if state == "inside":
         event("ble_rssi", "pass", rssi=rssi, cut=cut)
         return None
-    reject("rssi_weak", rssi=rssi, cut=cut)
-    return jsonify(ok=False, error_code="rssi_weak", retry_rssi=True, retry_room_code=True,
-                   error='สัญญาณจากบอร์ดห้องเรียนอ่อนเกินไป — เข้าไปในห้องแล้วกด "ลองใหม่"'), 400
+    if state == "outside":
+        reject("rssi_outside", rssi=rssi, cut=cut)
+        return jsonify(ok=False, error_code="rssi_outside", rssi_state=state, retry_room_code=True,
+                       error='สัญญาณจากบอร์ดอ่อนมาก — ดูเหมือนคุณอยู่นอกห้องเรียน '
+                             'เข้าไปในห้องแล้วกด "ลองใหม่"'), 400
+    reject("rssi_weak", rssi=rssi, cut=cut, state=state)
+    return jsonify(ok=False, error_code="rssi_weak", rssi_state=state, retry_rssi=True, retry_room_code=True,
+                   error='สัญญาณจากบอร์ดห้องเรียนยังไม่ชัด — เดินเข้ามาในห้องอีกนิด '
+                         'ห่างจากประตู แล้วกด "ลองใหม่"'), 400
 
 
 def _receipt_method(data):

@@ -97,15 +97,16 @@ class BoardLabelTests(unittest.TestCase):
 
 
 class RssiGateTests(unittest.TestCase):
-    """Phase 27b: a room with rssi_min rejects board check-ins heard weaker than it."""
+    """Phase 27b/28a: a room with rssi_min judges board check-ins in three states."""
 
     def setUp(self):
         self.web = Flask(__name__)
 
-    def gate(self, rssi, cut=-66, board="6601A"):
+    def gate(self, rssi, cut=-66, board="6601A", n=10):
         sess = {"id": "s1", "beacons": {"room_name": "6601", "rssi_min": cut}}
+        detail = None if rssi is None else {"window_ms": 5000, "boards": {"6601A": {"n": n, "median": rssi, "max": rssi}}}
         with self.web.test_request_context("/"):
-            g.checkin_board, g.checkin_rssi = board, rssi
+            g.checkin_board, g.checkin_rssi, g.checkin_rssi_detail = board, rssi, detail
             result = api_checkin._rssi_gate(sess)
             if result is None:
                 return None
@@ -116,26 +117,51 @@ class RssiGateTests(unittest.TestCase):
         self.assertIsNone(self.gate(-66))
         self.assertIsNone(self.gate(-50))
 
-    def test_weak_is_rejected_with_a_retry(self):
-        status, body = self.gate(-67)
-        self.assertEqual(status, 400)
-        self.assertEqual(body["error_code"], "rssi_weak")
-        self.assertTrue(body["retry_rssi"])
-        self.assertTrue(body["retry_room_code"])
+    def test_just_under_the_cut_is_uncertain_with_a_retry(self):
+        for rssi in (-67, -72):          # cut -66, band 6 dB: -67..-72 uncertain
+            status, body = self.gate(rssi)
+            self.assertEqual(status, 400)
+            self.assertEqual(body["error_code"], "rssi_weak")
+            self.assertEqual(body["rssi_state"], "uncertain")
+            self.assertTrue(body["retry_rssi"])
+            self.assertTrue(body["retry_room_code"])
 
-    def test_no_report_counts_as_weak(self):
+    def test_well_under_the_cut_is_outside_without_a_relisten(self):
+        for rssi in (-73, -90):
+            status, body = self.gate(rssi)
+            self.assertEqual(status, 400)
+            self.assertEqual(body["error_code"], "rssi_outside")
+            self.assertEqual(body["rssi_state"], "outside")
+            self.assertNotIn("retry_rssi", body)
+            self.assertTrue(body["retry_room_code"])
+
+    def test_too_few_adverts_is_uncertain_even_when_strong(self):
+        status, body = self.gate(-55, n=api_checkin.RSSI_MIN_SAMPLES - 1)
+        self.assertEqual((status, body["error_code"], body["rssi_state"]), (400, "rssi_weak", "few"))
+        self.assertTrue(body["retry_rssi"])
+        self.assertIsNone(self.gate(-55, n=api_checkin.RSSI_MIN_SAMPLES))
+
+    def test_samples_of_all_boards_count_together(self):
+        sess = {"id": "s1", "beacons": {"room_name": "6601", "rssi_min": -66}}
+        detail = {"window_ms": 5000, "boards": {"6601A": {"n": 2, "median": -60, "max": -58},
+                                                "6601B": {"n": 2, "median": -64, "max": -62}}}
+        with self.web.test_request_context("/"):
+            g.checkin_board, g.checkin_rssi, g.checkin_rssi_detail = "6601A", -60, detail
+            self.assertIsNone(api_checkin._rssi_gate(sess))
+
+    def test_no_report_is_uncertain_never_accepted(self):
         status, body = self.gate(None)
-        self.assertEqual(body["error_code"], "rssi_weak")
+        self.assertEqual((body["error_code"], body["rssi_state"]), ("rssi_weak", "uncertain"))
 
     def test_room_without_cut_and_non_board_checkins_are_not_gated(self):
         self.assertIsNone(self.gate(-95, cut=None))
         self.assertIsNone(self.gate(None, board=None))     # teacher code / LINE: no board
 
-    def test_no_lock_out_after_many_weak_tries(self):
+    def test_no_lock_out_after_many_failed_tries(self):
         # 12-03: the three-try lock-out was removed; a strong reading always passes.
         for _ in range(6):
             status, body = self.gate(-80)
-            self.assertEqual((status, body["error_code"]), (400, "rssi_weak"))
+            self.assertEqual((status, body["error_code"]), (400, "rssi_outside"))
         self.assertIsNone(self.gate(-60))
         self.assertFalse(hasattr(api_checkin, "_rssi_rejects"))
 

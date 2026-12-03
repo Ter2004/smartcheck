@@ -710,7 +710,9 @@ def beacons():
     # Rows are embedded as JSON for the edit modal: never send the key itself.
     for b in beacons_data:
         b["has_ble_secret"] = bool(b.pop("ble_secret", None))
-    return render_template("admin/beacons.html", beacons=beacons_data, rooms=board_rooms(beacons_data))
+    from app.routes.api_checkin import RSSI_UNCERTAIN_DB
+    return render_template("admin/beacons.html", beacons=beacons_data, rooms=board_rooms(beacons_data),
+                           rssi_band=RSSI_UNCERTAIN_DB)
 
 
 def one_board_per_room(boards):

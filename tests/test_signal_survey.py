@@ -196,6 +196,33 @@ class PageTests(unittest.TestCase):
         self.assertIn("C10", page)
         self.assertIn("set-tx", page)
 
+    def test_admin_moves_a_board_and_scans_record_where_it_was(self):
+        # Phase 30 (2026-12-04)
+        self.login("admin")
+        h = {"X-CSRF-Token": "csrf"}
+        res = self.client.post("/admin/signal-survey/board", headers=h, json={"id": "A", "x": 300, "y": 900})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual([(b["id"], b["x"], b["y"]) for b in res.get_json()["boards"]],
+                         [("A", 300, 900), ("B", 1118, 300)])
+        for bad in ({"id": "C", "x": 1, "y": 1}, {"id": "A", "x": -1, "y": 1},
+                    {"id": "A", "x": 1, "y": survey.IMAGE_H + 1}, {"id": "A", "x": "1", "y": 1}):
+            self.assertEqual(self.client.post("/admin/signal-survey/board", headers=h, json=bad).status_code, 400)
+        self.assertNotEqual(self.client.post("/admin/signal-survey/board", json={"id": "A", "x": 1, "y": 1}).status_code, 200)
+        self.client.post("/admin/signal-survey/result", headers=h, json={"point": "3", "boards": []})
+        line = (Path(self.dir.name) / survey.FILE).read_text(encoding="utf-8")
+        self.assertEqual(json.loads(line)["board_xy"], {"A": [300, 900], "B": [1118, 300]})
+        page = self.client.get("/admin/signal-survey").get_data(as_text=True)
+        self.assertIn('"x": 300', page)
+        self.assertIn("board-move", page)
+
+    def test_board_positions_default_and_bad_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(survey.board_positions(d), survey.BOARDS)
+            (Path(d) / survey.BOARD_FILE).write_text('{"A": [99999, 1], "B": "x"}', encoding="utf-8")
+            self.assertEqual(survey.board_positions(d), survey.BOARDS)
+            (Path(d) / survey.BOARD_FILE).write_text("not json", encoding="utf-8")
+            self.assertEqual(survey.board_positions(d), survey.BOARDS)
+
 
 if __name__ == "__main__":
     unittest.main()

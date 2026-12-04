@@ -1937,7 +1937,8 @@ def scan_logs():
 def signal_survey():
     """Floor plan of the test room: tap a seat and the phone listens for the boards there."""
     from app.services import signal_survey as survey
-    return render_template("admin/signal_survey.html", points=survey.POINTS, boards=survey.BOARDS,
+    return render_template("admin/signal_survey.html", points=survey.POINTS,
+                           boards=survey.board_positions(current_app.instance_path),
                            results=survey.latest(current_app.instance_path), room=survey.ROOM,
                            scan_ms=survey.SCAN_MS, fast_ms=survey.FAST_MS,
                            image_w=survey.IMAGE_W, image_h=survey.IMAGE_H,
@@ -1976,6 +1977,7 @@ def signal_survey_result():
     if row is None:
         return jsonify({"error": "bad report"}), 400
     try:
+        row["board_xy"] = survey.board_xy(current_app.instance_path)
         survey.append(current_app.instance_path, row)
     except OSError as e:
         _log.warning("[SURVEY] write failed: %s", type(e).__name__)
@@ -1999,6 +2001,26 @@ def signal_survey_delete():
         _log.warning("[SURVEY] write failed: %s", type(e).__name__)
         return jsonify({"error": "save failed"}), 500
     return jsonify(row)
+
+
+@admin_bp.route("/signal-survey/board", methods=["POST"])
+@login_required
+@role_required("admin")
+@csrf_protect
+def signal_survey_board():
+    """Move a board on the survey plan (Phase 30, 2026-12-04)."""
+    from app.services import signal_survey as survey
+    data = request.get_json(silent=True) or {}
+    try:
+        boards = survey.move_board(current_app.instance_path, data.get("id"), data.get("x"), data.get("y"))
+    except OSError as e:
+        _log.warning("[SURVEY] board write failed: %s", type(e).__name__)
+        return jsonify({"error": "save failed"}), 500
+    if boards is None:
+        return jsonify({"error": "bad board"}), 400
+    _log.info("[SURVEY] board %s moved to %s,%s by=%s", data.get("id"), data.get("x"), data.get("y"),
+              session["user_id"])
+    return jsonify({"boards": boards})
 
 
 @admin_bp.route("/signal-survey/new-round", methods=["POST"])

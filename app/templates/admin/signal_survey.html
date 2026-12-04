@@ -30,6 +30,9 @@
 .sv-side{display:grid;gap:14px;align-content:start}
 .sv-pin[data-key]{box-shadow:0 0 0 3px #f59e0b,0 1px 3px rgba(0,0,0,.4)}
 .sv-planning{outline:3px dashed #f59e0b;outline-offset:4px}
+.sv-moving{outline:3px dashed #1f4fbf;outline-offset:4px;cursor:crosshair}
+.sv-moving .sv-pin{pointer-events:none;opacity:.5}
+.sv-board[data-moving]{outline:3px solid #f59e0b;outline-offset:2px}
 .sv-off{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;font-size:14px;color:#475569}
 .sv-off .sv-pin{position:static;transform:none;width:auto;min-width:44px;height:36px;border-radius:18px;padding:0 10px}
 .sv-off .sv-pin[data-busy]{animation:none}
@@ -70,7 +73,8 @@
        จุดที่มีวงสีส้มคือจุดที่จะทดสอบในรอบนี้ กด "เลือกจุดที่จะทดสอบ" แล้วแตะจุดบนผังเพื่อใส่หรือเอาวงส้มออก</p>
     <p style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
         <button type="button" id="plan-edit" class="sc-btn-sm">เลือกจุดที่จะทดสอบ</button>
-        <button type="button" id="plan-reset" class="sc-btn-sm">ใช้จุดหลักเดิม</button></p>
+        <button type="button" id="plan-reset" class="sc-btn-sm">ใช้จุดหลักเดิม</button>
+        <span id="board-move" style="display:contents"></span></p>
     <p class="text-sm text-slate-900" id="plan-progress" style="margin-top:6px" aria-live="polite"></p>
 </div>
 
@@ -201,10 +205,53 @@ let busy = false;
 
 for (const b of BOARDS) {
     const el = document.createElement('span');
-    el.className = 'sv-board'; el.textContent = b.t;
+    el.className = 'sv-board'; el.id = 'board-' + b.id; el.textContent = b.t;
     el.style.left = pct(b.x, IW); el.style.top = pct(b.y, IH);
     map.appendChild(el);
 }
+// Phase 30 (2026-12-04): move a board on the plan. Tap "ย้ายบอร์ด X", then the new place.
+let moving = null;
+const moveNote = document.createElement('p');
+moveNote.className = 'text-sm'; moveNote.style.cssText = 'flex-basis:100%;margin:0;color:#1f4fbf';
+moveNote.setAttribute('aria-live', 'polite');
+function setMoving(id) {
+    moving = id;
+    map.classList.toggle('sv-moving', !!id);
+    for (const b of BOARDS) {
+        const btn = document.getElementById('move-' + b.id), el = document.getElementById('board-' + b.id);
+        btn.classList.toggle('primary', b.id === id);
+        btn.textContent = b.id === id ? 'ยกเลิกย้าย ' + b.id : 'ย้ายบอร์ด ' + b.id;
+        if (b.id === id) el.dataset.moving = '1'; else delete el.dataset.moving;
+    }
+    moveNote.textContent = id ? 'แตะตำแหน่งใหม่ของบอร์ด ' + id + ' บนผัง' : '';
+}
+for (const b of BOARDS) {
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'sc-btn-sm'; btn.id = 'move-' + b.id; btn.textContent = 'ย้ายบอร์ด ' + b.id;
+    btn.addEventListener('click', () => setMoving(moving === b.id ? null : b.id));
+    document.getElementById('board-move').appendChild(btn);
+}
+document.getElementById('board-move').appendChild(moveNote);
+map.addEventListener('click', async e => {
+    if (!moving) return;
+    e.preventDefault(); e.stopPropagation();
+    const box = map.getBoundingClientRect();
+    const at = (v, size, total) => Math.min(total, Math.max(0, Math.round(v / size * total)));
+    const x = at(e.clientX - box.left, box.width, IW), y = at(e.clientY - box.top, box.height, IH);
+    const id = moving;
+    moveNote.textContent = 'กำลังบันทึก...';
+    try {
+        const res = await fetch('{{ url_for("admin.signal_survey_board") }}', {method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf()}, body: JSON.stringify({id, x, y})});
+        if (!res.ok) throw new Error(res.status);
+        const el = document.getElementById('board-' + id);
+        el.style.left = pct(x, IW); el.style.top = pct(y, IH);
+        setMoving(null);
+        moveNote.textContent = 'ย้ายบอร์ด ' + id + ' แล้ว ผลสแกนต่อจากนี้จะจดตำแหน่งใหม่ไว้';
+    } catch {
+        moveNote.textContent = 'บันทึกตำแหน่งไม่สำเร็จ ลองแตะใหม่';
+    }
+}, true);
 for (const p of POINTS) {
     const el = document.createElement('button');
     el.type = 'button'; el.className = 'sv-pin'; el.id = 'pin-' + p.id; el.textContent = p.id;

@@ -29,7 +29,10 @@ MAX_SCAN_MS = 70000
 FAST_MS = 3000            # heard within this = green, like the dashboard pill
 MAX_SAMPLES = 1500        # per board per scan: 60 s at ~25 adverts/s heard is plenty
 IMAGE_W, IMAGE_H = 1322, 1190
-BOARDS = [{"t": "A · 1.98 ม.", "x": 650, "y": 1040}, {"t": "B", "x": 1118, "y": 300}]
+# Where the boards are on the plan. The admin can move them on the page (Phase 30,
+# 2026-12-04): the positions are kept in BOARD_FILE and written into every scan row.
+BOARDS = [{"id": "A", "t": "A · 1.98 ม.", "x": 650, "y": 1040}, {"id": "B", "t": "B", "x": 1118, "y": 300}]
+BOARD_FILE = "signal_survey_boards.json"
 STATUSES = ("ok", "slow", "no", "error")
 TX_LEVELS = (-12, -9, -6, -3, 0, 3, 6, 9)   # what the ESP32 firmware accepts (SET_POWER)
 DOORS = ("closed", "open")
@@ -176,6 +179,49 @@ def append(instance_dir, row):
     os.makedirs(instance_dir, exist_ok=True)
     with _lock, open(path(instance_dir), "a", encoding="utf-8") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def _plan_xy(x, y):
+    """(x, y) when both are whole pixels on the plan, else None (no clamping: a bad tap is refused)."""
+    ok = all(isinstance(v, int) and not isinstance(v, bool) for v in (x, y))
+    return (x, y) if ok and 0 <= x <= IMAGE_W and 0 <= y <= IMAGE_H else None
+
+
+def board_positions(instance_dir):
+    """BOARDS with the positions the admin set on the page, if any."""
+    boards = [dict(b) for b in BOARDS]
+    try:
+        with open(os.path.join(instance_dir, BOARD_FILE), encoding="utf-8") as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        return boards
+    for b in boards:
+        xy = saved.get(b["id"]) if isinstance(saved, dict) else None
+        if isinstance(xy, list) and len(xy) == 2 and _plan_xy(*xy):
+            b["x"], b["y"] = xy
+    return boards
+
+
+def move_board(instance_dir, board_id, x, y):
+    """Put one board at (x, y) in plan pixels. Returns the boards, or None for a bad request."""
+    if board_id not in {b["id"] for b in BOARDS} or not _plan_xy(x, y):
+        return None
+    with _lock:
+        boards = board_positions(instance_dir)
+        for b in boards:
+            if b["id"] == board_id:
+                b["x"], b["y"] = x, y
+        os.makedirs(instance_dir, exist_ok=True)
+        target = os.path.join(instance_dir, BOARD_FILE)
+        with open(target + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({b["id"]: [b["x"], b["y"]] for b in boards}, f)
+        os.replace(target + ".tmp", target)
+    return boards
+
+
+def board_xy(instance_dir):
+    """{board id: [x, y]} stored with each scan, so a round says where the boards were."""
+    return {b["id"]: [b["x"], b["y"]] for b in board_positions(instance_dir)}
 
 
 def deleted(point):

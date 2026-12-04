@@ -131,6 +131,7 @@
 <script>
 {
 const POINTS = {{ points|tojson }}, BOARDS = {{ boards|tojson }}, DEFAULT_KEY = {{ key_points|tojson }};
+const FIRST_BOARDS = {{ first_boards|tojson }};   // where the boards were in the first tests (12-02..12-04)
 // Points to test this round (orange ring), chosen on this phone (2026-12-03); default: the key points.
 const PLAN_KEY = 'sc-survey-plan';
 const KEY = new Set(DEFAULT_KEY);
@@ -232,26 +233,46 @@ for (const b of BOARDS) {
     document.getElementById('board-move').appendChild(btn);
 }
 document.getElementById('board-move').appendChild(moveNote);
+async function placeBoard(id, x, y) {
+    const res = await fetch('{{ url_for("admin.signal_survey_board") }}', {method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf()}, body: JSON.stringify({id, x, y})});
+    if (!res.ok) throw new Error(res.status);
+    const b = BOARDS.find(b => b.id === id);
+    b.x = x; b.y = y;
+    const el = document.getElementById('board-' + id);
+    el.style.left = pct(x, IW); el.style.top = pct(y, IH);
+}
 map.addEventListener('click', async e => {
     if (!moving) return;
     e.preventDefault(); e.stopPropagation();
     const box = map.getBoundingClientRect();
     const at = (v, size, total) => Math.min(total, Math.max(0, Math.round(v / size * total)));
-    const x = at(e.clientX - box.left, box.width, IW), y = at(e.clientY - box.top, box.height, IH);
     const id = moving;
     moveNote.textContent = 'กำลังบันทึก...';
     try {
-        const res = await fetch('{{ url_for("admin.signal_survey_board") }}', {method: 'POST',
-            headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf()}, body: JSON.stringify({id, x, y})});
-        if (!res.ok) throw new Error(res.status);
-        const el = document.getElementById('board-' + id);
-        el.style.left = pct(x, IW); el.style.top = pct(y, IH);
+        await placeBoard(id, at(e.clientX - box.left, box.width, IW), at(e.clientY - box.top, box.height, IH));
         setMoving(null);
         moveNote.textContent = 'ย้ายบอร์ด ' + id + ' แล้ว ผลสแกนต่อจากนี้จะจดตำแหน่งใหม่ไว้';
     } catch {
         moveNote.textContent = 'บันทึกตำแหน่งไม่สำเร็จ ลองแตะใหม่';
     }
 }, true);
+const firstBtn = document.createElement('button');
+firstBtn.type = 'button'; firstBtn.className = 'sc-btn-sm'; firstBtn.textContent = 'บอร์ดกลับจุดที่ทดลองครั้งแรก';
+firstBtn.addEventListener('click', async () => {
+    setMoving(null);
+    moveNote.textContent = 'กำลังบันทึก...';
+    try {
+        for (const f of FIRST_BOARDS) {
+            const b = BOARDS.find(b => b.id === f.id);
+            if (b.x !== f.x || b.y !== f.y) await placeBoard(f.id, f.x, f.y);
+        }
+        moveNote.textContent = 'บอร์ดกลับไปจุดที่ทดลองครั้งแรกแล้ว';
+    } catch {
+        moveNote.textContent = 'บันทึกตำแหน่งไม่สำเร็จ ลองใหม่';
+    }
+});
+document.getElementById('board-move').insertBefore(firstBtn, moveNote);
 for (const p of POINTS) {
     const el = document.createElement('button');
     el.type = 'button'; el.className = 'sv-pin'; el.id = 'pin-' + p.id; el.textContent = p.id;

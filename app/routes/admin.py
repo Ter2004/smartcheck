@@ -1938,7 +1938,7 @@ def signal_survey():
     """Floor plan of the test room: tap a seat and the phone listens for the boards there."""
     from app.services import signal_survey as survey
     return render_template("admin/signal_survey.html", points=survey.POINTS,
-                           boards=survey.board_positions(current_app.instance_path),
+                           boards=survey.board_positions(current_app.instance_path), first_boards=survey.BOARDS,
                            results=survey.latest(current_app.instance_path), room=survey.ROOM,
                            scan_ms=survey.SCAN_MS, fast_ms=survey.FAST_MS,
                            image_w=survey.IMAGE_W, image_h=survey.IMAGE_H,

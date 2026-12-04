@@ -2,6 +2,7 @@
 import csv
 import io
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -214,6 +215,10 @@ class PageTests(unittest.TestCase):
         page = self.client.get("/admin/signal-survey").get_data(as_text=True)
         self.assertIn('"x": 300', page)
         self.assertIn("board-move", page)
+        # the first test position stays on the page for "back to the first place"
+        first = re.search(r"FIRST_BOARDS = (\[.*?\]);", page).group(1)
+        self.assertEqual([(b["id"], b["x"], b["y"]) for b in json.loads(first)], [("A", 650, 1040), ("B", 1118, 300)])
+        self.assertIn("บอร์ดกลับจุดที่ทดลองครั้งแรก", page)
 
     def test_board_positions_default_and_bad_file(self):
         with tempfile.TemporaryDirectory() as d:

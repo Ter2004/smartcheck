@@ -16,7 +16,8 @@
         {% if hero and hero.state == 'boarding' and enrolled and hero.board %}
         {# A button only when tapping fixes something (Bluetooth / Location off, no permission). #}
         <button type="button" class="sc-badge range" id="roomRange" hidden disabled data-state="idle"
-                data-room="{{ hero.board }}" data-session="{{ hero.id }}" data-until="{{ hero.on_time_until or '' }}"><span data-range-label aria-live="polite">กำลังหาห้อง…</span></button>
+                data-room="{{ hero.board }}" data-session="{{ hero.id }}" data-until="{{ hero.on_time_until or '' }}"
+                data-cuts='{{ (hero_rssi_cuts or {}) | tojson }}' data-band="{{ rssi_band | default(6) }}"><span data-range-label aria-live="polite">กำลังหาห้อง…</span></button>
         {% endif %}
     </div>
 </header>
@@ -141,6 +142,29 @@
     const until = pill.dataset.until ? Date.parse(pill.dataset.until) : null;
     const label = pill.querySelector('[data-range-label]');
     const IN_RANGE_MS = 10000;    // the board sends every 0.1 s; the saving mode still hears it every few s
+    // Phase 31: "in room" by signal strength. CUTS = {board code: cut}; empty = old behavior
+    // (heard at all = in room). recentRssi keeps the last few seconds of RSSI per board.
+    let CUTS = {}; try { CUTS = JSON.parse(pill.dataset.cuts || '{}'); } catch { CUTS = {}; }
+    const BAND = parseInt(pill.dataset.band, 10) || 6;
+    const recentRssi = {};
+    function rssiState() {
+        const codes = Object.keys(CUTS);
+        if (!codes.length) return (lastHeard && Date.now() - lastHeard <= IN_RANGE_MS) ? 'in' : 'out';
+        const now = Date.now();
+        let best = null;
+        for (const code of codes) {
+            const vals = (recentRssi[code] || []).filter(x => now - x.at <= IN_RANGE_MS).map(x => x.rssi);
+            if (!vals.length) continue;
+            vals.sort((a, b) => a - b);
+            const med = vals[Math.floor(vals.length / 2)];
+            const diff = med - CUTS[code];
+            if (best === null || diff > best.diff) best = {diff, med, cut: CUTS[code]};
+        }
+        if (best === null) return 'out';        // no measured board heard
+        if (best.diff >= 0) return 'in';
+        if (best.med < best.cut - BAND) return 'out';
+        return 'near';                          // heard but weak: close to the door
+    }
     const FAST_MS = 120000;
     const ble = BroadcastRoomScanner.plugin();
     // Something the phone has to fix first: the words, and what a tap on the pill does.
@@ -171,8 +195,10 @@
         const now = Date.now();
         let state = 'idle', text;
         pill.disabled = !(blocker && blocker.fix);
+        const signal = rssiState();
         if (blocker) text = blocker.text;
-        else if (lastHeard && now - lastHeard <= IN_RANGE_MS) { state = 'boarding'; text = 'อยู่ในห้องแล้ว'; }
+        else if (lastHeard && now - lastHeard <= IN_RANGE_MS && signal === 'in') { state = 'boarding'; text = 'อยู่ในห้องแล้ว'; }
+        else if (lastHeard && now - lastHeard <= IN_RANGE_MS && signal === 'near') { state = 'closing'; text = 'ใกล้ห้อง — เข้าไปอีกนิด'; }
         else if (!lastHeard && now - shownAt < 3000) text = 'กำลังหาห้อง…';
         else {
             state = 'closing';
@@ -200,6 +226,9 @@
                     fallbackMs: BroadcastRoomScanner.FILTER_FALLBACK_MS,
                     onRoom: found => {
                         if (!rooms.includes(found.room)) return;
+                        if (typeof found.rssi === 'number') {
+                            (recentRssi[found.room] = recentRssi[found.room] || []).push({rssi: found.rssi, at: Date.now()});
+                        }
                         if (!lastHeard) report('found', Date.now() - shownAt, {board: found.room});
                         lastHeard = Date.now(); blocker = null; render();
                     },

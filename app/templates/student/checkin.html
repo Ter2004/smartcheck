@@ -210,6 +210,10 @@
         // Room code on the teacher's screen (QR opens this page with ?via=code&c=123456).
         sessionCodeEnabled: {{ config.CHECKIN_SESSION_CODE | tojson }},
         sessionCodeFromUrl: {{ (request.args.get('c') if request.args.get('via') == 'code' else None) | tojson }},
+        // Phase 31: {board code: cut}. The page rejects a clear "outside" before the camera;
+        // the server still makes the real decision on /api/checkin.
+        rssiCuts: {{ (rssi_cuts or {}) | tojson }},
+        rssiBand: {{ rssi_band | default(6) }},
     });
     document.addEventListener('DOMContentLoaded', () => flow.start());
 </script>

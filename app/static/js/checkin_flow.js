@@ -18,6 +18,10 @@ class CheckinFlow {
         this.sessionCodeEnabled = opts.sessionCodeEnabled === true;
         this.sessionCodeFromUrl = this.sessionCodeEnabled && /^[0-9]{6}$/.test(opts.sessionCodeFromUrl || '')
             ? opts.sessionCodeFromUrl : null;
+        // Phase 31: {board code: cut} of the room's measured boards. The page rejects a clear
+        // "outside" before the camera opens; the server still decides on /api/checkin.
+        this.rssiCuts = (opts.rssiCuts && typeof opts.rssiCuts === 'object') ? opts.rssiCuts : {};
+        this.rssiBand = Number.isFinite(opts.rssiBand) ? opts.rssiBand : 6;
 
         this._camStream  = null;
         this._proximity = null;
@@ -642,6 +646,47 @@ class CheckinFlow {
         return this._rssiLast;
     }
 
+    // Phase 31: the three-state decision on the phone (mirrors api_checkin._rssi_state),
+    // over only the room's measured boards. Used to reject a clear "outside" before the camera.
+    static _rssiStateOf(boards, cuts, band) {
+        const judged = Object.entries(boards || {})
+            .map(([code, b]) => [code, b, cuts[code]])
+            .filter(j => j[2] !== undefined && j[2] !== null);
+        if (!judged.length) return 'uncertain';           // no report, or no measured board heard
+        const total = judged.reduce((sum, j) => sum + (j[1].n || 0), 0);
+        if (total < CheckinFlow.RSSI_MIN_SAMPLES) return 'few';
+        let best = null;
+        for (const [, b, cut] of judged) {
+            const diff = b.median - cut;
+            if (best === null || diff > best.diff) best = {diff, median: b.median, cut};
+        }
+        if (best.median >= best.cut) return 'inside';
+        if (best.median < best.cut - band) return 'outside';
+        return 'uncertain';
+    }
+
+    static RSSI_PRECHECK_MS = 2000;
+
+    /** Wait up to RSSI_PRECHECK_MS for a few adverts, then the phone's room state. 'inside'
+     *  when no cut is configured (nothing to check) or the window is gone. Only a clear
+     *  'outside' is acted on before the camera; the full window + server gate still run. */
+    async _rssiPrecheck() {
+        if (!this.rssiCuts || !Object.keys(this.rssiCuts).length) return 'inside';
+        const win = this._rssiWin;
+        if (!win) return 'inside';
+        const sleep = ms => Promise.race([new Promise(resolve => setTimeout(resolve, ms)), win.done]);
+        const heard = () => win.samples.filter(s => s.at >= win.from).length;
+        let left = CheckinFlow.RSSI_PRECHECK_MS;
+        while (left > 0 && this._rssiWin === win && !win.ended && heard() < CheckinFlow.RSSI_MIN_SAMPLES) {
+            const step = Math.min(200, left);
+            await sleep(step);
+            left -= step;
+        }
+        if (this._rssiWin !== win) return 'inside';
+        const boards = BroadcastRoomScanner.rssiSummary(win.samples.filter(s => s.at >= win.from));
+        return CheckinFlow._rssiStateOf(boards, this.rssiCuts, this.rssiBand);
+    }
+
     /** Re-listen: a new window on the scan already running, so no new scan start. */
     _nextRssiWindow() {
         const win = this._rssiWin;
@@ -797,6 +842,20 @@ class CheckinFlow {
         // checks the board code (start() held it back so it could not slow the scan).
         this._preloadFaceMesh();
         this._startRssiWindow(result, result.watching ? scanner : null);   // signal window (26a/27b/27d)
+        // Phase 31: check the signal on the phone first; a clear "outside" is rejected here,
+        // before the camera opens. inside/uncertain/few go on (the server still decides).
+        const roomState = await this._rssiPrecheck();
+        if (roomState === 'outside') {
+            console.info('step=rssi_precheck result=reject details={"state":"outside"}');
+            this._stopRssi();
+            this._dropPrewarmedCamera();
+            status.textContent = 'สัญญาณจากบอร์ดอ่อนมาก — ดูเหมือนคุณอยู่นอกห้องเรียน เข้าไปในห้องแล้วกด "ลองใหม่"';
+            document.getElementById('broadcastRetryBtn').style.display = 'block';
+            document.getElementById('broadcastHint')?.setAttribute('hidden', '');
+            document.querySelector('.ci-radar')?.classList.add('is-idle');
+            return;
+        }
+        console.info('step=rssi_precheck result=pass details=' + JSON.stringify({state: roomState}));
         // The camera opens now; the server checks the board code meanwhile.
         await this._verifyProximity(result.room, null, {broadcast_payload: result.payload}, true);
     }

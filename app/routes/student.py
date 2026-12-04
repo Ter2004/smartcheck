@@ -167,9 +167,16 @@ def dashboard():
         now_th = _dt_mod.datetime.now(_dt_mod.timezone(_dt_mod.timedelta(hours=7)))
     board = today_board(sessions, attendance, now_th, current_app.config)
     _add_room_boards(board, sessions)
+    # Phase 31: the room-range pill shows "in room" by signal strength, not just "heard".
+    from app.services import room_boards
+    from app.routes.api_checkin import RSSI_UNCERTAIN_DB
+    hero = board_hero(board)
+    hero_rssi_cuts = (room_boards.measured_cuts(supabase_admin, hero.get("room"))
+                      if hero and hero.get("board") else {})
     return render_template("student/dashboard.html", enrolled=enrolled,
                            needs_reenroll=not enrolled and _has_legacy_enrollment(user_id),
-                           board=board, hero=board_hero(board), today_label=thai_day_label(now_th),
+                           board=board, hero=hero, today_label=thai_day_label(now_th),
+                           hero_rssi_cuts=hero_rssi_cuts, rssi_band=RSSI_UNCERTAIN_DB,
                            board_states={row["id"]: board_state_key(row) for row in board},
                            board_starts=[row["start_time"] for row in board if row["state"] == "waiting"])
 
@@ -409,7 +416,7 @@ def _open_session_reads(user_id):
     client = supabase_admin
     sessions = _page_reads.submit(lambda: (
         client.table("sessions")
-        .select("*, courses(id, code, name), beacons(uuid, room_name, ble_room_code)")
+        .select("*, courses(id, code, name), beacons(uuid, room_name, ble_room_code, rssi_min)")
         .eq("is_open", True)
         .gte("start_time", _today_start.isoformat())
         .lt("start_time", _tomorrow_start.isoformat())
@@ -517,6 +524,8 @@ def checkin():
         if res and res.data:
             already_checked = True
 
+    from app.routes.api_checkin import RSSI_UNCERTAIN_DB as _rssi_band
+    rssi_cuts = {}
     if session_data and session_data.get("beacons"):
         from app.services import room_boards
         beacon = session_data["beacons"]
@@ -525,6 +534,8 @@ def checkin():
                 beacon, room_boards.codes_by_room(supabase_admin, [beacon]))
         except Exception as e:   # the class's own board still works
             _audit.warning("[CHECKIN] room boards read failed: %s", type(e).__name__)
+        # Phase 31: the measured boards' cuts, so the page can reject "outside" before the camera.
+        rssi_cuts = room_boards.measured_cuts(supabase_admin, (beacon or {}).get("room_name"))
 
     if selected_id:
         # The check-in page shows no week table: skip its three reads.
@@ -536,6 +547,8 @@ def checkin():
             week_session_map={},
             checked_session_ids=set(),
             today_dow=_now_th.weekday(),
+            rssi_cuts=rssi_cuts,
+            rssi_band=_rssi_band,
         )
 
     schedules_read, week_sessions_read, week_checked_read = week_reads

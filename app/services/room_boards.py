@@ -33,6 +33,24 @@ def room_codes(beacon, by_room):
     return ",".join(([own] if own else []) + others)
 
 
+def measured_cuts(db, room_name):
+    """{board code: rssi_min} for the room's active boards that have a signal cut (Phase 31).
+
+    Mirrors api_checkin._room_cuts but without the class-board fallback: it is only for the
+    page's own early check. {} when the room has no cut or the read fails (the server still
+    makes the real decision on /api/checkin). A board with no rssi_min is not measured.
+    """
+    if not room_name:
+        return {}
+    try:
+        rows = (db.table("beacons").select("ble_room_code, rssi_min")
+                .eq("room_name", room_name).eq("is_active", True).execute().data or [])
+    except Exception:
+        return {}
+    return {r["ble_room_code"]: r["rssi_min"] for r in rows
+            if r.get("ble_room_code") and r.get("rssi_min") is not None}
+
+
 def sibling(db, beacon, code):
     """The active board of `beacon`'s room advertising `code`: {"id", "ble_secret"} or None."""
     room = (beacon or {}).get("room_name")

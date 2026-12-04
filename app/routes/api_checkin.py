@@ -663,50 +663,86 @@ RSSI_UNCERTAIN_DB = 6
 RSSI_MIN_SAMPLES = 4
 
 
-def _rssi_state(rssi, detail, cut):
-    """'inside', 'uncertain', 'outside' or 'few' for a signal report against the room cut."""
-    if rssi is None or not detail:
-        return "uncertain"          # no report: never accepted, but no hard reject either
-    samples = sum(b.get("n", 0) for b in (detail.get("boards") or {}).values())
-    if samples < RSSI_MIN_SAMPLES:
-        return "few"
-    if rssi >= cut:
-        return "inside"
-    if rssi < cut - RSSI_UNCERTAIN_DB:
-        return "outside"
-    return "uncertain"
+def _room_cuts(sess):
+    """{board code: cut} of the room's boards that are measured (Phase 29, 2026-12-04).
+
+    A room can measure one board only: on 12-04 board 6601B's signal reached the corridor
+    as strongly as the weakest seats, while 6601A (back wall, 4.39 m from the corridor)
+    stayed 7 dB apart. A board with no rssi_min in a room where another board has one is
+    not measured. {} = the room has no cut-off (check off). If the room cannot be read,
+    the class's own board's cut applies to every board ("*"), as before Phase 29.
+    """
+    beacon = sess.get("beacons") or {}
+    room, own_cut = beacon.get("room_name"), beacon.get("rssi_min")
+    if room:
+        try:
+            rows = (supabase_admin.table("beacons").select("ble_room_code, rssi_min")
+                    .eq("room_name", room).eq("is_active", True).execute().data or [])
+            return {r["ble_room_code"]: r["rssi_min"] for r in rows
+                    if r.get("ble_room_code") and r.get("rssi_min") is not None}
+        except Exception as error:
+            _log.warning("[RSSI_GATE] room boards unreadable (%s): class board's cut for all",
+                         type(error).__name__)
+    return {"*": own_cut} if own_cut is not None else {}
+
+
+def _rssi_state(detail, cuts):
+    """(state, board, median, cut) of a signal report against the room's measured boards.
+
+    state: 'inside', 'uncertain', 'outside' or 'few'. Only boards in `cuts` count
+    ("*" = every board); the one furthest above its own cut decides.
+    """
+    boards = (detail or {}).get("boards") or {}
+    judged = [(code, b, cuts.get(code, cuts.get("*"))) for code, b in boards.items()]
+    judged = [(code, b, cut) for code, b, cut in judged if cut is not None]
+    if not judged:
+        return "uncertain", None, None, None   # no report, or no measured board heard
+    if sum(b.get("n", 0) for _, b, _ in judged) < RSSI_MIN_SAMPLES:
+        code, b, cut = judged[0]
+        return "few", code, b.get("median"), cut
+    code, b, cut = max(judged, key=lambda j: j[1]["median"] - j[2])
+    median = b["median"]
+    if median >= cut:
+        return "inside", code, median, cut
+    if median < cut - RSSI_UNCERTAIN_DB:
+        return "outside", code, median, cut
+    return "uncertain", code, median, cut
 
 
 def _rssi_gate(sess):
-    """Judge a board check-in by the room's signal cut-off (Phase 27b, three states 28a).
+    """Judge a board check-in by the room's signal cut-off (Phase 27b, three states 28a,
+    measured boards only 29).
 
-    Off when the room has no rssi_min, and for teacher-code / LINE check-ins (no board).
-    inside: go on to the face check. uncertain / few / no report: 400 rssi_weak with
-    retry_rssi (the page listens again by itself once, then asks the student to move
-    further into the room). outside: 400 rssi_outside without retry_rssi.
+    Off when no board of the room has rssi_min, and for teacher-code / LINE check-ins
+    (no board). inside: go on to the face check. uncertain / few / no report / measured
+    board not heard: 400 rssi_weak with retry_rssi (the page listens again by itself
+    once, then asks the student to move further into the room). outside: 400
+    rssi_outside without retry_rssi.
     No lock-out after repeated tries: the 12-03 test showed a student at the door
     (O2) passing within three tries anyway, while a student who tried from the corridor
     and then sat down was locked out. The check-in rate limit still applies.
     The phone measures the signal, so a modified app can still send any number: this
     keeps an honest app out of the corridor, it does not stop a relay or a modified app.
     """
-    cut = (sess.get("beacons") or {}).get("rssi_min")
-    if cut is None or not getattr(g, "checkin_board", None):
+    if not getattr(g, "checkin_board", None):
         return None
-    rssi = getattr(g, "checkin_rssi", None)
+    cuts = _room_cuts(sess)
+    if not cuts:
+        return None
     detail = getattr(g, "checkin_rssi_detail", None)
-    state = _rssi_state(rssi, detail, cut)
-    _log.info("[RSSI_GATE] client_rid=%s state=%s rssi=%s cut=%s outside_below=%s",
-              getattr(g, "checkin_client_rid", None), state, rssi, cut, cut - RSSI_UNCERTAIN_DB)
+    state, board, rssi, cut = _rssi_state(detail, cuts)
+    _log.info("[RSSI_GATE] client_rid=%s state=%s board=%s rssi=%s cut=%s outside_below=%s cuts=%s",
+              getattr(g, "checkin_client_rid", None), state, board, rssi, cut,
+              None if cut is None else cut - RSSI_UNCERTAIN_DB, cuts)
     if state == "inside":
-        event("ble_rssi", "pass", rssi=rssi, cut=cut)
+        event("ble_rssi", "pass", rssi=rssi, cut=cut, board=board)
         return None
     if state == "outside":
-        reject("rssi_outside", rssi=rssi, cut=cut)
+        reject("rssi_outside", rssi=rssi, cut=cut, board=board)
         return jsonify(ok=False, error_code="rssi_outside", rssi_state=state, retry_room_code=True,
                        error='สัญญาณจากบอร์ดอ่อนมาก — ดูเหมือนคุณอยู่นอกห้องเรียน '
                              'เข้าไปในห้องแล้วกด "ลองใหม่"'), 400
-    reject("rssi_weak", rssi=rssi, cut=cut, state=state)
+    reject("rssi_weak", rssi=rssi, cut=cut, state=state, board=board)
     return jsonify(ok=False, error_code="rssi_weak", rssi_state=state, retry_rssi=True, retry_room_code=True,
                    error='สัญญาณจากบอร์ดห้องเรียนยังไม่ชัด — เดินเข้ามาในห้องอีกนิด '
                          'ห่างจากประตู แล้วกด "ลองใหม่"'), 400

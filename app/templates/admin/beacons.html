@@ -32,12 +32,19 @@
             </details>
             {# Phase 27b: signal cut-off for the whole room; blank = off #}
             <details class="text-xs">
-                <summary class="sc-act link">เกณฑ์สัญญาณ: {{ (room.rssi_min ~ ' dBm') if room.rssi_min is not none else 'ปิด' }}</summary>
+                <summary class="sc-act link">เกณฑ์สัญญาณ: {{ (room.rssi_min ~ ' dBm') if room.rssi_min is not none else 'ปิด' }}{% if room.rssi_boards %} (วัดจาก {{ room.rssi_boards|join(', ') }}){% endif %}</summary>
                 <form method="POST" action="{{ url_for('admin.room_rssi') }}" class="mt-2 flex flex-wrap items-center gap-2">
                     <input type="hidden" name="room_name" value="{{ room.name }}">
                     <input name="rssi_min" value="{{ room.rssi_min if room.rssi_min is not none else '' }}"
                            inputmode="numeric" size="6" maxlength="4" placeholder="-66" aria-label="เกณฑ์สัญญาณ (dBm) เว้นว่าง = ปิด"
                            class="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    {% if room.boards|length > 1 %}
+                    <select name="rssi_board" aria-label="บอร์ดที่ใช้วัดสัญญาณ"
+                            class="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="">วัดจากทุกบอร์ด</option>
+                        {% for b in room.boards %}<option value="{{ b.ble_room_code }}"{% if room.rssi_boards == [b.ble_room_code] %} selected{% endif %}>วัดจาก {{ b.ble_room_code }} อย่างเดียว</option>{% endfor %}
+                    </select>
+                    {% endif %}
                     <button type="submit" class="text-sm font-medium px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white">บันทึก</button>
                     <span class="text-slate-500">ตั้งแต่ค่านี้ = อยู่ในห้อง · อ่อนกว่าไม่เกิน {{ rssi_band }} dB = ให้เดินเข้ามาแล้วลองใหม่ · อ่อนกว่านั้น = นอกห้อง · เว้นว่าง = ไม่ตรวจ</span>
                 </form>

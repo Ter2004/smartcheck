@@ -752,10 +752,13 @@ def board_rooms(boards):
             if len(code) <= 8 and code.isascii() and code not in taken:
                 suggest = code
                 break
-        # Signal cut-off (Phase 27b): one value per room, written on every board of it.
-        cuts = [b.get("rssi_min") for b in members if b.get("rssi_min") is not None]
+        # Signal cut-off (Phase 27b): one value per room, on every board of it or (Phase 29)
+        # on the measured board(s) only; rssi_boards is None when every board is measured.
+        cut_boards = [b for b in members if b.get("rssi_min") is not None]
         result.append({"name": name, "boards": members, "next_code": suggest,
-                       "rssi_min": max(cuts) if cuts else None})
+                       "rssi_min": max(b["rssi_min"] for b in cut_boards) if cut_boards else None,
+                       "rssi_boards": ([b.get("ble_room_code") for b in cut_boards]
+                                       if cut_boards and len(cut_boards) < len(members) else None)})
     return result
 
 
@@ -935,16 +938,29 @@ def clean_rssi_min(value):
 @role_required("admin")
 @csrf_protect_form
 def room_rssi():
-    """Set or clear a room's signal cut-off on every board of the room (Phase 27b, 2026-12-03).
+    """Set or clear a room's signal cut-off (Phase 27b, 2026-12-03).
 
     Check-in rejects a board check-in heard weaker than this (api_checkin._rssi_gate).
-    Blank turns the check off for the room.
+    Blank turns the check off for the room. rssi_board (Phase 29, 2026-12-04): only that
+    board of the room is measured and the others get no cut; blank = every board.
     """
     room = request.form.get("room_name") or ""
+    board = (request.form.get("rssi_board") or "").strip()
     try:
         cut = clean_rssi_min(request.form.get("rssi_min"))
-        updated = (supabase_admin.table("beacons").update({"rssi_min": cut})
-                   .eq("room_name", room).execute().data or [])
+        if board and cut is not None:
+            codes = [b.get("ble_room_code") for b in (supabase_admin.table("beacons")
+                     .select("ble_room_code").eq("room_name", room).execute().data or [])]
+            if board not in codes:
+                raise ValueError(f"ห้อง {room} ไม่มีบอร์ด {board}")
+            updated = (supabase_admin.table("beacons").update({"rssi_min": cut})
+                       .eq("room_name", room).eq("ble_room_code", board).execute().data or [])
+            (supabase_admin.table("beacons").update({"rssi_min": None})
+             .eq("room_name", room).neq("ble_room_code", board).execute())
+        else:
+            board = ""
+            updated = (supabase_admin.table("beacons").update({"rssi_min": cut})
+                       .eq("room_name", room).execute().data or [])
     except ValueError as e:
         flash(f"ตั้งเกณฑ์สัญญาณไม่สำเร็จ: {e}", "danger")
         return redirect(url_for("admin.beacons"))
@@ -954,9 +970,12 @@ def room_rssi():
     if not updated:
         flash("ไม่พบห้องนี้", "danger")
         return redirect(url_for("admin.beacons"))
-    _log.info("[ADMIN] room %r rssi_min=%s (%d boards) by=%s", room, cut, len(updated), session["user_id"])
+    _log.info("[ADMIN] room %r rssi_min=%s board=%s (%d boards) by=%s", room, cut, board or "all",
+              len(updated), session["user_id"])
     if cut is None:
         flash(f"ปิดการตรวจสัญญาณของห้อง {room} แล้ว", "success")
+    elif board:
+        flash(f"ห้อง {room}: วัดจากบอร์ด {board} อย่างเดียว เช็คชื่อได้เมื่อสัญญาณแรงกว่า {cut} dBm", "success")
     else:
         flash(f"ห้อง {room}: เช็คชื่อได้เมื่อสัญญาณแรงกว่า {cut} dBm", "success")
     return redirect(url_for("admin.beacons"))

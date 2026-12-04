@@ -97,21 +97,26 @@ class BoardLabelTests(unittest.TestCase):
 
 
 class RssiGateTests(unittest.TestCase):
-    """Phase 27b/28a: a room with rssi_min judges board check-ins in three states."""
+    """Phase 27b/28a/29: a room's measured boards judge board check-ins in three states."""
 
     def setUp(self):
         self.web = Flask(__name__)
 
-    def gate(self, rssi, cut=-66, board="6601A", n=10):
-        sess = {"id": "s1", "beacons": {"room_name": "6601", "rssi_min": cut}}
-        detail = None if rssi is None else {"window_ms": 5000, "boards": {"6601A": {"n": n, "median": rssi, "max": rssi}}}
-        with self.web.test_request_context("/"):
-            g.checkin_board, g.checkin_rssi, g.checkin_rssi_detail = board, rssi, detail
+    def run_gate(self, boards, cuts, board="6601A"):
+        sess = {"id": "s1", "beacons": {"room_name": "6601", "ble_room_code": "6601A", "rssi_min": -66}}
+        detail = None if boards is None else {"window_ms": 5000, "boards": boards}
+        with self.web.test_request_context("/"), patch.object(api_checkin, "_room_cuts", return_value=cuts):
+            g.checkin_board, g.checkin_rssi_detail = board, detail
+            g.checkin_rssi = None if not boards else round(max(b["median"] for b in boards.values()))
             result = api_checkin._rssi_gate(sess)
             if result is None:
                 return None
             response, status = result
             return status, response.get_json()
+
+    def gate(self, rssi, cut=-66, board="6601A", n=10):
+        boards = None if rssi is None else {"6601A": {"n": n, "median": rssi, "max": rssi}}
+        return self.run_gate(boards, {"6601A": cut} if cut is not None else {}, board)
 
     def test_strong_enough_passes(self):
         self.assertIsNone(self.gate(-66))
@@ -141,13 +146,36 @@ class RssiGateTests(unittest.TestCase):
         self.assertTrue(body["retry_rssi"])
         self.assertIsNone(self.gate(-55, n=api_checkin.RSSI_MIN_SAMPLES))
 
-    def test_samples_of_all_boards_count_together(self):
-        sess = {"id": "s1", "beacons": {"room_name": "6601", "rssi_min": -66}}
-        detail = {"window_ms": 5000, "boards": {"6601A": {"n": 2, "median": -60, "max": -58},
-                                                "6601B": {"n": 2, "median": -64, "max": -62}}}
-        with self.web.test_request_context("/"):
-            g.checkin_board, g.checkin_rssi, g.checkin_rssi_detail = "6601A", -60, detail
-            self.assertIsNone(api_checkin._rssi_gate(sess))
+    def test_every_board_measured_counts_samples_together(self):
+        boards = {"6601A": {"n": 2, "median": -60, "max": -58}, "6601B": {"n": 2, "median": -64, "max": -62}}
+        self.assertIsNone(self.run_gate(boards, {"6601A": -66, "6601B": -66}))
+        self.assertIsNone(self.run_gate(boards, {"*": -66}))
+
+    def test_only_the_measured_board_decides(self):
+        # 12-04: 6601B reached the corridor (C3 -68), 6601A did not (-84).
+        cuts = {"6601A": -77}
+        corridor = {"6601A": {"n": 12, "median": -84, "max": -80}, "6601B": {"n": 20, "median": -68, "max": -65}}
+        status, body = self.run_gate(corridor, cuts, board="6601B")
+        self.assertEqual((status, body["error_code"]), (400, "rssi_outside"))
+        seat = {"6601A": {"n": 12, "median": -75, "max": -70}, "6601B": {"n": 20, "median": -80, "max": -75}}
+        self.assertIsNone(self.run_gate(seat, cuts, board="6601B"))
+        door = {"6601A": {"n": 12, "median": -80, "max": -76}, "6601B": {"n": 20, "median": -60, "max": -58}}
+        status, body = self.run_gate(door, cuts)
+        self.assertEqual((body["error_code"], body["rssi_state"]), ("rssi_weak", "uncertain"))
+
+    def test_measured_board_not_heard_is_uncertain(self):
+        only_b = {"6601B": {"n": 20, "median": -55, "max": -50}}
+        status, body = self.run_gate(only_b, {"6601A": -77}, board="6601B")
+        self.assertEqual((status, body["error_code"], body["rssi_state"]), (400, "rssi_weak", "uncertain"))
+
+    def test_few_adverts_of_the_measured_board(self):
+        boards = {"6601A": {"n": 2, "median": -60, "max": -58}, "6601B": {"n": 30, "median": -60, "max": -58}}
+        status, body = self.run_gate(boards, {"6601A": -77})
+        self.assertEqual(body["rssi_state"], "few")
+
+    def test_each_board_against_its_own_cut(self):
+        boards = {"6601A": {"n": 10, "median": -76, "max": -70}, "6601B": {"n": 10, "median": -70, "max": -65}}
+        self.assertIsNone(self.run_gate(boards, {"6601A": -77, "6601B": -66}))   # A is 1 dB above its cut
 
     def test_no_report_is_uncertain_never_accepted(self):
         status, body = self.gate(None)
@@ -170,6 +198,34 @@ class RssiGateTests(unittest.TestCase):
         self.assertIn("rssi_min", inspect.getsource(api_checkin._eligible))
 
 
+class RoomCutsTests(unittest.TestCase):
+    def db(self, rows=None, error=None):
+        fake = MagicMock()
+        q = fake.table.return_value.select.return_value.eq.return_value.eq.return_value
+        if error:
+            q.execute.side_effect = error
+        else:
+            q.execute.return_value.data = rows
+        return fake
+
+    def test_measured_boards_of_the_room(self):
+        rows = [{"ble_room_code": "6601A", "rssi_min": -77}, {"ble_room_code": "6601B", "rssi_min": None}]
+        with patch.object(api_checkin, "supabase_admin", self.db(rows)):
+            cuts = api_checkin._room_cuts({"beacons": {"room_name": "6601", "rssi_min": None}})
+        self.assertEqual(cuts, {"6601A": -77})
+
+    def test_room_without_any_cut(self):
+        rows = [{"ble_room_code": "6602A", "rssi_min": None}]
+        with patch.object(api_checkin, "supabase_admin", self.db(rows)):
+            self.assertEqual(api_checkin._room_cuts({"beacons": {"room_name": "6602", "rssi_min": None}}), {})
+
+    def test_unreadable_room_falls_back_to_the_class_board_for_all(self):
+        with patch.object(api_checkin, "supabase_admin", self.db(error=RuntimeError("down"))):
+            cuts = api_checkin._room_cuts({"beacons": {"room_name": "6601", "rssi_min": -66}})
+        self.assertEqual(cuts, {"*": -66})
+        self.assertEqual(api_checkin._room_cuts({"beacons": {}}), {})
+
+
 class RoomRssiAdminTests(unittest.TestCase):
     def test_clean_rssi_min(self):
         from app.routes import admin
@@ -188,6 +244,14 @@ class RoomRssiAdminTests(unittest.TestCase):
             {"room_name": "6601", "ble_room_code": "6601B", "rssi_min": -66},
             {"room_name": "6602", "ble_room_code": "6602A", "rssi_min": None}])
         self.assertEqual([r["rssi_min"] for r in rooms], [-66, None])
+        self.assertEqual([r["rssi_boards"] for r in rooms], [None, None])   # every board measured
+
+    def test_room_card_names_the_measured_board(self):
+        from app.routes import admin
+        rooms = admin.board_rooms([
+            {"room_name": "6601", "ble_room_code": "6601A", "rssi_min": -77},
+            {"room_name": "6601", "ble_room_code": "6601B", "rssi_min": None}])
+        self.assertEqual((rooms[0]["rssi_min"], rooms[0]["rssi_boards"]), (-77, ["6601A"]))
 
 
 if __name__ == "__main__":

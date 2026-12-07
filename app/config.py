@@ -93,6 +93,9 @@ class Config:
     CLASS_ON_TIME_MINUTES = int(os.getenv("CLASS_ON_TIME_MINUTES", "5"))           # default window: present
     CLASS_ON_TIME_MAX_MINUTES = int(os.getenv("CLASS_ON_TIME_MAX_MINUTES", "60"))
     CLASS_AUTO_OPEN_AFTER_MINUTES = int(os.getenv("CLASS_AUTO_OPEN_AFTER_MINUTES", "15"))
+    # Test day only (Phase 32, 2026-12-07): a student may check in to the same open class
+    # again; the earlier row is replaced. Every attempt stays in the logs. Off in real use.
+    CHECKIN_TEST_REPEAT = os.getenv("CHECKIN_TEST_REPEAT", "0") == "1"
     CLASS_EARLY_OPEN_MINUTES = int(os.getenv("CLASS_EARLY_OPEN_MINUTES", "15"))
     # Class-open notifications to the Android app (app/services/class_push.py):
     # path to the Firebase service-account JSON; empty = no notifications.

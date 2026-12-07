@@ -193,6 +193,9 @@ def create_app():
     )
     _log.setLevel(logging.INFO)
     _log.info("[SmartCheck] proximity method: %s", app.config["CHECKIN_PROXIMITY_METHOD"])
+    if app.config.get("CHECKIN_TEST_REPEAT"):
+        _log.warning("[SmartCheck] TEST MODE ON: CHECKIN_TEST_REPEAT=1 lets students check in "
+                     "again to the same class. Remove it from .env after the test.")
     from app.services import face_engine
     face_engine.validate_config(app.config)   # fail fast: arcface without its thresholds
     _log.info("[SmartCheck] face engine: %s (model_version=%s)",

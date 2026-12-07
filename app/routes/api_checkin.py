@@ -423,6 +423,12 @@ def _record_attendance(sess, session_id, student_id, score, antispoof_pass, live
             .limit(1)
             .execute()
         )
+    if dup and dup.data and current_app.config.get("CHECKIN_TEST_REPEAT"):
+        # Test mode (Phase 32): replace this student's earlier check-in of this class;
+        # every attempt stays in the logs.
+        supabase_admin.table("attendance").delete().eq("id", dup.data[0]["id"]).execute()
+        _log.info("[TEST_REPEAT] replaced earlier check-in session=%s student=%s", session_id, student_id)
+        dup = None
     if dup and dup.data:
         reject("already_checked")
         prior = dup.data[0].get("status")

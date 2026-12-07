@@ -132,7 +132,7 @@ class BroadcastRoomScanner {
     // Scan log (Phase 23, 2026-12-02): findRoom codes and watch() statuses as the
     // server's results (app/services/scan_log.py).
     static RESULT_OF = {permission_denied: 'denied', denied: 'denied', bluetooth_off: 'bluetooth_off', off: 'bluetooth_off',
-        location_off: 'location_off', not_found: 'not_found', wrong_room: 'wrong_room'};
+        location_off: 'location_off', not_found: 'not_found', wrong_room: 'wrong_room', outside: 'outside'};
 
     /** Tell the server how a search went. Logging only: never awaited, errors ignored. */
     static report(source, sessionId, result, ms = null, detail = null) {

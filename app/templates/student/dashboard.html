@@ -74,6 +74,8 @@
     <a href="{{ url_for('student.checkin', session_id=hero.id) }}" class="btn-board">เช็คชื่อเลย</a>
     {% elif hero.state == 'boarding' %}
     <p class="sc-note">ลงทะเบียนใบหน้าก่อน จึงจะเช็คชื่อคาบนี้ได้</p>
+    {% elif hero.state == 'boarded' and enrolled and config.CHECKIN_TEST_REPEAT %}
+    <a href="{{ url_for('student.checkin', session_id=hero.id) }}" class="btn-board">เช็คชื่ออีกครั้ง (ทดสอบ)</a>
     {% elif hero.state in ('boarded', 'closed') %}
     {% else %}
     <p class="sc-note">แอปจะแจ้งเตือนเมื่ออาจารย์เปิดคาบ</p>

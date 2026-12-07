@@ -521,7 +521,7 @@ def checkin():
     already_checked = False
     if session_data:
         res = checked_read.result()
-        if res and res.data:
+        if res and res.data and not current_app.config.get("CHECKIN_TEST_REPEAT"):
             already_checked = True
 
     from app.routes.api_checkin import RSSI_UNCERTAIN_DB as _rssi_band

@@ -684,6 +684,7 @@ class CheckinFlow {
         }
         if (this._rssiWin !== win) return 'inside';
         const boards = BroadcastRoomScanner.rssiSummary(win.samples.filter(s => s.at >= win.from));
+        this._precheckBoards = boards;   // Phase 32: sent with an "outside" rejection
         return CheckinFlow._rssiStateOf(boards, this.rssiCuts, this.rssiBand);
     }
 
@@ -847,6 +848,9 @@ class CheckinFlow {
         const roomState = await this._rssiPrecheck();
         if (roomState === 'outside') {
             console.info('step=rssi_precheck result=reject details={"state":"outside"}');
+            // Phase 32: the phone's own "outside" leaves a record too (scan log + server log).
+            BroadcastRoomScanner.report('checkin', this.sessionId, 'outside', null,
+                {board: result.room, rssi: this._precheckBoards || {}});
             this._stopRssi();
             this._dropPrewarmedCamera();
             status.textContent = 'สัญญาณจากบอร์ดอ่อนมาก — ดูเหมือนคุณอยู่นอกห้องเรียน เข้าไปในห้องแล้วกด "ลองใหม่"';

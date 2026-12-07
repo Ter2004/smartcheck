@@ -132,14 +132,22 @@ def create_account(full_name, role, login, email=None, **fields):
         "email": email, "password": password, "email_confirm": True,
     })
     uid = str(auth_res.user.id)
-    supabase_admin.table("users").insert({
-        "id":                   uid,
-        "email":                email,
-        "full_name":            full_name,
-        "role":                 role,
-        "must_change_password": True,   # A6: force change on first login
-        **fields,
-    }).execute()
+    try:
+        supabase_admin.table("users").insert({
+            "id":                   uid,
+            "email":                email,
+            "full_name":            full_name,
+            "role":                 role,
+            "must_change_password": True,   # A6: force change on first login
+            **fields,
+        }).execute()
+    except Exception:
+        # No login without a users row (2026-12-07): remove the Auth account just made.
+        try:
+            supabase_admin.auth.admin.delete_user(uid)
+        except Exception:
+            _log.warning("[ADMIN] could not remove orphan auth user %s", uid)
+        raise
     if role == "student":
         supabase_admin.table("student_biometrics").insert({"user_id": uid}).execute()
     return password
@@ -644,6 +652,11 @@ def import_csv():
                     continue
                 academic_fields.pop("year_level", None)   # the year comes from the ID
             else:
+                # An ID already in the system or earlier in this file: stop before any
+                # account is made (2026-12-07).
+                if student_id in taken:
+                    error_rows.append(f"{where}: รหัสนักศึกษา {student_id} มีในระบบแล้ว")
+                    continue
                 taken.add(student_id)
         else:
             student_id = None

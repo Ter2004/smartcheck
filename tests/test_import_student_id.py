@@ -56,6 +56,29 @@ class ImportIdTests(unittest.TestCase):
         users, _ = self.run_import("full_name,email,role,student_id,faculty,major\nA,a@x,student,123,CoC,DE\n")
         self.assertEqual(users[0]["student_id"], "123")
 
+    def test_given_id_already_used_creates_nothing(self):
+        """2026-12-07: an ID in the system or twice in the file stops that row before any account."""
+        db_users, errors = self.run_import(
+            "full_name,role,student_id,faculty,major\n"
+            "Sawasdee Wanjan,student,660105008,CoC,DE\n"
+            "A,student,660105009,CoC,DE\n"
+            "B,student,660105009,CoC,DE\n",
+            taken={"660105008"})
+        self.assertEqual([u["student_id"] for u in db_users], ["660105009"])
+        self.assertEqual(len(errors), 2)
+        self.assertIn("660105008 มีในระบบแล้ว", errors[0])
+        self.assertIn("660105009 มีในระบบแล้ว", errors[1])
+
+    def test_failed_users_row_removes_the_new_login(self):
+        """2026-12-07: no Auth account is left behind when the users row is refused."""
+        db = MagicMock()
+        db.auth.admin.create_user.return_value = SimpleNamespace(user=SimpleNamespace(id="u-1"))
+        db.table.return_value.insert.return_value.execute.side_effect = RuntimeError("duplicate key")
+        with patch.object(admin, "supabase_admin", db), patch.object(admin, "initial_password", return_value="x"):
+            with self.assertRaises(RuntimeError):
+                admin.create_account("A", "student", "660105003", student_id="660105003")
+        db.auth.admin.delete_user.assert_called_once_with("u-1")
+
     def test_no_major_and_no_id_creates_nothing(self):
         users, errors = self.run_import("full_name,email,role,student_id\nA,a@x,student,\n")
         self.assertEqual(users, [])

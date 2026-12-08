@@ -1,10 +1,12 @@
-// Print poster/poster.html to poster/SmartCheck_poster_A1.pdf (A1, one page) with headless
-// Chrome, after checking that nothing is cut off; also writes poster/.build/preview.png.
-//     node poster/tools/render_poster.mjs
-// The page is fixed to the A1 size with overflow hidden, so content that does not fit
+// Print a poster page to PDF (one page) with headless Chrome, after checking that nothing is
+// cut off; also writes poster/.build/preview.png.
+//     node poster/tools/render_poster.mjs                 -> poster.html    -> SmartCheck_poster_A0.pdf
+//     node poster/tools/render_poster.mjs poster_A1.html  -> poster_A1.html -> SmartCheck_poster_A1.pdf
+// The paper size comes from the page's `@page { size: W mm H mm }` (A0 841 x 1189, A1 594 x 841).
+// The page is fixed to that size with overflow hidden, so content that does not fit
 // would be cut silently: the script lists each card's free space and stops on overflow.
 import { spawn } from 'node:child_process';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -12,6 +14,11 @@ const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application
 const poster = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const build = join(poster, '.build');
 mkdirSync(join(build, 'chrome-profile'), { recursive: true });
+const page = process.argv[2] || 'poster.html';
+const size = readFileSync(join(poster, page), 'utf8').match(/@page\s*\{\s*size:\s*([\d.]+)mm\s+([\d.]+)mm/);
+if (!size) { console.log('no @page size in', page); process.exit(1); }
+const [W, H] = [Number(size[1]), Number(size[2])];
+const out = `SmartCheck_poster_${W === 841 ? 'A0' : W === 594 ? 'A1' : W + 'x' + H}.pdf`;
 const port = 9500 + Math.floor(Math.random() * 300);
 const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${join(build, 'chrome-profile')}`,
   '--no-first-run', '--allow-file-access-from-files', 'about:blank'], { stdio: 'ignore' });
@@ -29,9 +36,9 @@ const loaded = () => new Promise(r => { const w = m => { if (m.method === 'Page.
 const evalJs = async expr => (await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result?.result?.value;
 
 await send('Page.enable');
-// 594 x 841 mm at 96 CSS px per inch, the size the PDF page gets.
-await send('Emulation.setDeviceMetricsOverride', { width: Math.round(594 / 25.4 * 96), height: Math.round(841 / 25.4 * 96), deviceScaleFactor: 1, mobile: false });
-const l = loaded(); await send('Page.navigate', { url: pathToFileURL(join(poster, 'poster.html')).href }); await Promise.race([l, sleep(20000)]);
+// The paper size at 96 CSS px per inch, the size the PDF page gets.
+await send('Emulation.setDeviceMetricsOverride', { width: Math.round(W / 25.4 * 96), height: Math.round(H / 25.4 * 96), deviceScaleFactor: 1, mobile: false });
+const l = loaded(); await send('Page.navigate', { url: pathToFileURL(join(poster, page)).href }); await Promise.race([l, sleep(20000)]);
 console.log('fonts:', await evalJs(`document.fonts.ready.then(() => [...document.fonts].filter(f => f.status === 'loaded').map(f => f.family + ' ' + f.weight).join(', '))`));
 await sleep(800);
 const report = await evalJs(`(() => {
@@ -60,6 +67,6 @@ if (report.cut.length || report.footer > report.page) {
 }
 const pdf = await send('Page.printToPDF', { printBackground: true, preferCSSPageSize: true, displayHeaderFooter: false,
   marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0 });
-writeFileSync(join(poster, 'SmartCheck_poster_A1.pdf'), Buffer.from(pdf.result.data, 'base64'));
-console.log('saved', join(poster, 'SmartCheck_poster_A1.pdf'), 'and', join(build, 'preview.png'));
+writeFileSync(join(poster, out), Buffer.from(pdf.result.data, 'base64'));
+console.log('saved', join(poster, out), 'and', join(build, 'preview.png'));
 ws.close(); chrome.kill(); process.exit(0);

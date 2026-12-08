@@ -1,0 +1,22 @@
+# Arduino as an ESP-IDF component (same settings the Arduino core needs)
+CONFIG_AUTOSTART_ARDUINO=y
+CONFIG_FREERTOS_HZ=1000
+CONFIG_BT_ENABLED=y
+CONFIG_BT_BLUEDROID_ENABLED=y
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_ESP32_REV_MIN_3=y
+# Flash encryption, Development mode; keep UART download mode so the board can be reflashed
+CONFIG_SECURE_FLASH_ENC_ENABLED=y
+CONFIG_SECURE_FLASH_ENCRYPTION_MODE_DEVELOPMENT=y
+CONFIG_SECURE_INSECURE_ALLOW_DL_MODE=y
+
+# Keep the bootloader under 0x7000 so the partition table (and NVS) stay where they are
+CONFIG_BOOTLOADER_LOG_LEVEL_NONE=y
+CONFIG_BOOTLOADER_COMPILER_OPTIMIZATION_SIZE=y
+
+# NVS holds only the counter and tx power; NVS encryption needs an nvs_keys partition we do not have
+# CONFIG_NVS_ENCRYPTION is not set

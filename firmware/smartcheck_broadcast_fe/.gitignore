@@ -1,0 +1,5 @@
+# build/ holds the room key in plain text
+build/
+managed_components/
+sdkconfig
+sdkconfig.old

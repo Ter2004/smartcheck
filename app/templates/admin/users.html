@@ -168,8 +168,9 @@
                     <span class="text-xs text-slate-500 whitespace-nowrap">{{ u.created_at | thai_date }}</span>
                 </td>
                 <td class="px-4 py-3.5 u-last u-actcell">
-                    {% if u.role != 'admin' and u.id != session['user_id'] %}
+                    {% if u.id != session['user_id'] %}
                     <div class="u-actions">
+                        {% if u.role != 'admin' %}
                         {% if u.is_active %}
                         <form method="POST" action="{{ url_for('admin.user_set_active', user_id=u.id) }}"
                               data-confirm="ปลด {{ u.full_name }} ออก?" data-confirm-body="จะเข้าสู่ระบบไม่ได้ แต่ประวัติทั้งหมดยังอยู่ และคืนสถานะได้ภายหลัง" data-confirm-ok="ปลดออก">
@@ -194,14 +195,22 @@
                             <button type="submit" class="sc-act"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>รีเซ็ตรหัสผ่าน</button>
                         </form>
                         {% endif %}
+                        {% endif %}
                         {% if u.role == 'student' %}
                         <form method="POST" action="{{ url_for('admin.user_delete', user_id=u.id) }}"
-                              data-confirm="ลบ {{ u.full_name }} ถาวร?" data-confirm-body="ประวัติการเข้าเรียน การลงทะเบียนวิชา ข้อมูลใบหน้า และความยินยอมทั้งหมดจะถูกลบ และกู้คืนไม่ได้&#10;ถ้าแค่ไม่ให้เข้าระบบ ใช้ “ปลดออก” แทน" data-confirm-ok="ลบถาวร" data-confirm-tone="danger">
+                              data-confirm="ลบ {{ u.full_name }} ถาวร?" data-confirm-body="บัญชีเข้าสู่ระบบ ประวัติการเข้าเรียน การลงทะเบียนวิชา ข้อมูลใบหน้า และความยินยอมทั้งหมดจะถูกลบ และกู้คืนไม่ได้&#10;ถ้าแค่ไม่ให้เข้าระบบ ใช้ “ปลดออก” แทน" data-confirm-ok="ลบถาวร" data-confirm-tone="danger">
+                        {% else %}
+                        {# Teacher/admin: the name must be typed (checked again on the server). #}
+                        <form method="POST" action="{{ url_for('admin.user_delete', user_id=u.id) }}"
+                              data-confirm="ลบ{{ 'ผู้ดูแล' if u.role == 'admin' else 'อาจารย์' }} {{ u.full_name }} ถาวร?"
+                              data-confirm-body="บัญชีเข้าสู่ระบบจะถูกลบ และกู้คืนไม่ได้{% if u.role == 'teacher' %}&#10;วิชาที่สอนอยู่ต้องเปลี่ยนผู้สอนก่อน{% endif %}&#10;การแก้สถานะเช็คชื่อที่เคยทำไว้ยังอยู่ แต่จะไม่ระบุผู้แก้{% if u.role == 'teacher' %}&#10;ถ้าแค่ไม่ให้เข้าระบบ ใช้ “ปลดออก” แทน{% endif %}"
+                              data-confirm-ok="ลบถาวร" data-confirm-tone="danger" data-confirm-match="{{ u.full_name }}">
+                            <input type="hidden" name="confirm_name" value="">
+                        {% endif %}
                             <input type="hidden" name="next" value="{{ request.full_path }}">
                             <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
                             <button type="submit" class="sc-act danger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>ลบถาวร</button>
                         </form>
-                        {% endif %}
                     </div>
                     {% endif %}
                 </td>

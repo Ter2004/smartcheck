@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=390">
+<link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:390px;height:844px;overflow:hidden;background:#F3F5FA;font-family:'Noto Sans Thai',sans-serif;color:#14215B}
+.head{background:#14215B;color:#fff;padding:52px 20px 22px}
+.head .row{display:flex;justify-content:space-between;align-items:center;font-size:13px;opacity:.8}
+.head h1{font-family:Anuphan;font-weight:600;font-size:22px;margin-top:14px}
+.now{margin:-6px 16px 0;background:#fff;border-radius:18px;padding:18px 18px 16px;position:relative;box-shadow:0 10px 30px rgb(20 33 91/.12)}
+.tag{display:inline-flex;gap:6px;align-items:center;font-size:12px;font-weight:600;color:#3B3BD1;background:#E9E9FB;border-radius:99px;padding:4px 10px}
+.tag i{width:7px;height:7px;border-radius:50%;background:#3B3BD1}
+.course{font-family:Anuphan;font-size:28px;font-weight:700;margin-top:10px;line-height:1.2}
+.meta{font-size:14px;color:#4A5684;margin-top:2px}
+.timer{margin-top:14px;font-size:13px;color:#4A5684;display:flex;justify-content:space-between}
+.bar{height:8px;background:#E3E6F2;border-radius:99px;margin-top:6px;overflow:hidden}
+.bar b{display:block;height:100%;width:62%;background:#3B3BD1;border-radius:99px}
+.btn{margin-top:16px;height:54px;border-radius:14px;background:#3B3BD1;color:#fff;font-family:Anuphan;font-weight:600;font-size:18px;display:flex;align-items:center;justify-content:center}
+.sec{padding:22px 20px 8px;font-family:Anuphan;font-weight:600;font-size:16px;display:flex;justify-content:space-between}
+.sec span{font-family:'Noto Sans Thai';font-weight:400;font-size:13px;color:#4A5684}
+.list{margin:0 16px;background:#fff;border-radius:18px}
+.item{display:flex;align-items:center;padding:14px 16px;border-top:1px solid #E7EAF3;gap:12px}
+.item:first-child{border-top:0}
+.t{font-family:Anuphan;font-weight:600;font-size:15px;width:52px}
+.c{flex:1}.c b{font-size:15px;font-weight:600;display:block}.c small{font-size:13px;color:#4A5684}
+.stamp{width:54px;height:54px;border-radius:50%;border:2.5px solid currentColor;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Anuphan;font-weight:700;font-size:15px;line-height:1;transform:rotate(-12deg)}
+.stamp small{font-size:9px;font-weight:600;margin-top:3px}
+.p{color:#3B3BD1}.l{color:#E0601B}.w{color:#9AA2C3;border-style:dashed}
+.week{margin:14px 16px 0;display:flex;justify-content:space-between}
+.d{width:46px;text-align:center;font-size:11px;color:#4A5684}
+.d i{display:block;margin:0 auto 4px;width:30px;height:30px;border-radius:50%;border:2px solid #3B3BD1;transform:rotate(-10deg)}
+.d i.x{border-color:#D72638}.d i.e{border:2px dashed #C9CEE3}
+.tabs{position:absolute;bottom:0;left:0;right:0;height:78px;background:#fff;border-top:1px solid #E3E6F2;display:flex;justify-content:space-around;padding-top:12px;font-size:11px;color:#4A5684}
+.tabs div{text-align:center}.tabs div.on{color:#3B3BD1;font-weight:600}
+.tabs i{display:block;width:24px;height:24px;margin:0 auto 4px;border-radius:7px;border:2px solid currentColor}
+</style></head><body>
+<div class="head"><div class="row"><span>ศุกร์ 6 พ.ย.</span><span>std1</span></div><h1>สวัสดี std1</h1></div>
+<div class="now">
+  <span class="tag"><i></i>เปิดเช็คชื่ออยู่</span>
+  <div class="course">TEST1 · Test class 1</div>
+  <div class="meta">ห้อง TEST-101 · อ.t1</div>
+  <div class="timer"><span>ทันเวลาอีก 3:06 นาที</span><span>ถึง 08:05</span></div>
+  <div class="bar"><b></b></div>
+  <div class="btn">สแกนหน้าเช็คชื่อ</div>
+</div>
+<div class="sec">วันนี้<span>3 คาบ</span></div>
+<div class="list">
+  <div class="item"><span class="t">08:00</span><div class="c"><b>TEST1</b><small>ห้อง TEST-101</small></div><div class="stamp w">รอ</div></div>
+  <div class="item"><span class="t">13:00</span><div class="c"><b>TEST3</b><small>ห้อง TEST-101</small></div><div class="stamp w">รอ</div></div>
+</div>
+<div class="sec">สัปดาห์นี้<span>มา 3 · สาย 1 · ขาด 0</span></div>
+<div class="week">
+  <div class="d"><i></i>จ.</div><div class="d"><i></i>อ.</div><div class="d"><i class="x" style="border-color:#E0601B"></i>พ.</div><div class="d"><i></i>พฤ.</div><div class="d"><i class="e"></i>ศ.</div>
+</div>
+<div class="tabs"><div class="on"><i></i>วันนี้</div><div><i></i>ประวัติ</div><div><i></i>ใบหน้า</div><div><i></i>บัญชี</div></div>
+</body></html>

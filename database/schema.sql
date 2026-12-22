@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS consent_logs (
     created_at       timestamptz NOT NULL DEFAULT now()
 );
 
-COMMENT ON TABLE  consent_logs IS 'PDPA consent audit trail — append-only, never delete.';
+COMMENT ON TABLE  consent_logs IS 'PDPA consent audit trail. Append-only while the user exists; deleted with the user (ON DELETE CASCADE).';
 COMMENT ON COLUMN consent_logs.consent_type    IS 'E.g. "biometric_enrollment".';
 COMMENT ON COLUMN consent_logs.consent_given   IS 'true = granted, false = withdrawn.';
 COMMENT ON COLUMN consent_logs.consent_version IS 'Version of the consent text shown to the user.';

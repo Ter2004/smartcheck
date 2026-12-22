@@ -43,7 +43,7 @@
 #endif
 
 // Must equal beacons.ble_room_code of this room (at most 8 ASCII characters).
-const char ROOM_ID[] = "TEST-101";
+const char ROOM_ID[] = "6601B";
 const char DEVICE_NAME[] = "SmartCheck-Bcast";
 
 static const uint32_t COUNTER_STEP_MS = 5000;

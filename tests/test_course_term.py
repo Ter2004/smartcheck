@@ -80,6 +80,28 @@ class SectionAddTests(unittest.TestCase):
                       db.table.return_value.select.return_value.eq.return_value.eq.return_value.eq.call_args_list)
 
 
+    def test_new_sec_returns_to_its_major_tab_and_marks_the_new_row(self):
+        """After "+ เพิ่ม Sec" the page opens the course's faculty/major tab, not the first tab (2026-12-09)."""
+        parent = {"code": "COC401", "name": "X", "teacher_id": "u1", "semester": 2,
+                  "term_id": "t2", "major_id": "m-cs", "course_majors": []}
+        courses, majors = MagicMock(), MagicMock()
+        db = MagicMock()
+        db.table.side_effect = lambda name: {"courses": courses, "majors": majors}.get(name, MagicMock())
+        courses.select.return_value.eq.return_value.maybe_single.return_value.execute.return_value.data = parent
+        courses.select.return_value.eq.return_value.eq.return_value.eq.return_value.execute.return_value.data = []
+        courses.insert.return_value.execute.return_value.data = [{"id": "c-new"}]
+        majors.select.return_value.eq.return_value.maybe_single.return_value.execute.return_value.data = {"faculty_id": "f-coc"}
+        web = Flask(__name__)
+        web.secret_key = "test"
+        with web.test_request_context("/", method="POST"), \
+                patch.object(admin, "supabase_admin", db), \
+                patch.object(admin, "_set_shared_majors"), \
+                patch.object(admin, "url_for", side_effect=lambda ep, **kw: "/admin/courses?" + "&".join(f"{k}={v}" for k, v in kw.items())), \
+                patch.object(admin, "flash"):
+            res = admin.section_add.__wrapped__.__wrapped__.__wrapped__("c1")
+        self.assertEqual(res.location, "/admin/courses?term=t2&at=c-new#tab-f-coc.m-cs")
+
+
 class PastTermTests(unittest.TestCase):
     """Looking back at past terms (Phase 22a, 2026-12-02)."""
     def test_started_terms_leave_out_one_set_ahead(self):

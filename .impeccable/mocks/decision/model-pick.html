@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=390">
+<link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@500;600;700&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:390px;height:844px;overflow:hidden;background:#0B1D3A;font-family:'Noto Sans Thai',sans-serif;color:#0B1D3A}
+.top{color:#fff;padding:54px 22px 18px;display:flex;justify-content:space-between;align-items:end}
+.top h1{font-family:Anuphan;font-size:22px;font-weight:600}.top span{font-size:13px;opacity:.7}
+.pass{margin:0 16px;background:#fff;border-radius:20px;overflow:hidden}
+.band{background:#FFB000;padding:10px 18px;display:flex;justify-content:space-between;font-family:Anuphan;font-weight:700;font-size:14px;letter-spacing:.04em}
+.body{padding:18px}
+.course{font-family:Anuphan;font-weight:700;font-size:30px}
+.sub{font-size:14px;color:#51607A}
+.grid{display:grid;grid-template-columns:1fr 1fr 1fr;margin-top:18px;gap:8px}
+.grid small{display:block;font-size:11px;color:#51607A}.grid b{font-family:Anuphan;font-size:22px}
+.perf{height:0;border-top:2px dashed #CBD3E1;margin:0 0;position:relative}
+.perf:before,.perf:after{content:'';position:absolute;top:-11px;width:22px;height:22px;border-radius:50%;background:#0B1D3A}
+.perf:before{left:-11px}.perf:after{right:-11px}
+.foot{padding:16px 18px 18px}
+.btn{height:54px;border-radius:14px;background:#19A974;color:#fff;font-family:Anuphan;font-weight:600;font-size:18px;display:flex;align-items:center;justify-content:center}
+.board{margin:22px 16px 0;color:#fff}
+.board h2{font-family:Anuphan;font-size:15px;font-weight:600;opacity:.8;margin-bottom:8px}
+.r{display:flex;justify-content:space-between;padding:12px 0;border-top:1px solid rgb(255 255 255/.12);font-size:15px}
+.r b{font-family:Anuphan;width:56px}.r span{flex:1}
+.s{font-family:Anuphan;font-weight:700;font-size:12px;padding:3px 8px;border-radius:6px}
+.ok{background:#19A974}.wait{background:rgb(255 255 255/.15)}
+.tabs{position:absolute;bottom:0;left:0;right:0;height:78px;background:#0E2449;display:flex;justify-content:space-around;padding-top:12px;font-size:11px;color:#9FB0CC}
+.tabs div{text-align:center}.tabs .on{color:#FFB000}
+.tabs i{display:block;width:24px;height:24px;margin:0 auto 4px;border-radius:7px;border:2px solid currentColor}
+</style></head><body>
+<div class="top"><h1>บัตรคาบเรียน</h1><span>ศุกร์ 6 พ.ย.</span></div>
+<div class="pass">
+  <div class="band"><span>BOARDING · เปิดเช็คชื่อ</span><span>ปิดทันเวลา 08:05</span></div>
+  <div class="body">
+    <div class="course">TEST1</div><div class="sub">Test class 1 · อ.t1</div>
+    <div class="grid"><div><small>ประตู (ห้อง)</small><b>101</b></div><div><small>เริ่ม</small><b>08:00</b></div><div><small>เหลือ</small><b>3:06</b></div></div>
+  </div>
+  <div class="perf"></div>
+  <div class="foot"><div class="btn">สแกนหน้าขึ้นเครื่อง</div></div>
+</div>
+<div class="board"><h2>เที่ยวบินวันนี้</h2>
+  <div class="r"><b>08:00</b><span>TEST1 · 101</span><em class="s ok">BOARDING</em></div>
+  <div class="r"><b>13:00</b><span>TEST3 · 101</span><em class="s wait">รอ</em></div>
+  <div class="r"><b>พ.</b><span>TEST2 · 101</span><em class="s wait">มา 08:02</em></div>
+</div>
+<div class="tabs"><div class="on"><i></i>วันนี้</div><div><i></i>ประวัติ</div><div><i></i>ใบหน้า</div><div><i></i>บัญชี</div></div>
+</body></html>

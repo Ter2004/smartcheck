@@ -4,7 +4,7 @@ import logging
 import re
 import secrets
 from flask import Blueprint, current_app, render_template, request, redirect, url_for, flash, session, jsonify, make_response
-from app.routes.auth import login_required, role_required
+from app.routes.auth import login_required, revoke_sessions, role_required, unrevoke_sessions
 from app import supabase_admin
 from app.services.security_service import log_audit_event, csrf_protect, csrf_protect_form
 from app.utils import friendly_error as _friendly_error
@@ -313,6 +313,7 @@ def user_set_active(user_id):
         return redirect(back)
     try:
         supabase_admin.table("users").update({"is_active": active}).eq("id", user_id).execute()
+        (unrevoke_sessions if active else revoke_sessions)(user_id)   # retired: logged out at once
         log_audit_event(supabase_admin, actor_id=session["user_id"], actor_role="admin",
                         event_type="user_restored" if active else "user_retired", target_id=user_id)
         flash((f"คืนสถานะ {target['full_name']} แล้ว" if active
@@ -383,8 +384,16 @@ def user_reset_password(user_id):
 @role_required("admin")
 @csrf_protect_form
 def user_delete(user_id):
-    """Permanently delete a STUDENT and everything tied to them (attendance, course
-    enrolments, face data, consent) through ON DELETE CASCADE. Cannot be undone."""
+    """Permanently delete a user of any role (2026-12-09). Cannot be undone.
+
+    The database removes what hangs on the row (migration 20261209_user_delete_fks):
+    attendance, course enrolments, face data, consent, push devices and scan logs go with
+    it; attendance the user corrected stays with override_by emptied; sessions they opened
+    keep opened_by emptied. The Supabase Auth login is removed after the row, so the person
+    cannot sign in and the ID/login can be given out again.
+    Refused: yourself; the last active admin; a teacher who still teaches a course (change
+    the course's teacher first, so students' attendance is kept); a teacher or admin unless
+    the admin typed the name in the confirm box."""
     back = _users_back()
     if user_id == session["user_id"]:
         flash("ลบบัญชีตัวเองไม่ได้", "danger")
@@ -395,18 +404,44 @@ def user_delete(user_id):
     if not target:
         flash("ไม่พบผู้ใช้", "danger")
         return redirect(back)
-    if target["role"] != "student":
-        flash("ลบถาวรได้เฉพาะนักศึกษา (อาจารย์/ผู้ดูแลให้ใช้ปลดออกแทน)", "danger")
+    role, name = target["role"], target["full_name"] or ""
+    if role in ("teacher", "admin") and request.form.get("confirm_name", "").strip() != name.strip():
+        flash("ชื่อที่พิมพ์ไม่ตรง ยังไม่ได้ลบ", "danger")
         return redirect(back)
+    if role == "admin":
+        others = (supabase_admin.table("users").select("id").eq("role", "admin")
+                  .eq("is_active", True).neq("id", user_id).limit(1).execute().data or [])
+        if not others:
+            flash("ลบผู้ดูแลคนสุดท้ายไม่ได้ ต้องมีผู้ดูแลที่ใช้งานอยู่อย่างน้อย 1 คน", "danger")
+            return redirect(back)
+    if role == "teacher":
+        taught = (supabase_admin.table("courses").select("code, section")
+                  .eq("teacher_id", user_id).execute().data or [])
+        if taught:
+            codes = ", ".join(sorted({c["code"] for c in taught}))
+            flash(f"ลบ {name} ไม่ได้: ยังเป็นผู้สอนวิชา {codes} — เปลี่ยนผู้สอนในหน้ารายวิชาก่อน แล้วลบอีกครั้ง",
+                  "danger")
+            return redirect(back)
+    audit = {"role": role, "student_id": target.get("student_id"), "full_name": name}
     try:
-        # Log before the row is gone, so the record keeps who was removed.
-        log_audit_event(supabase_admin, actor_id=session["user_id"], actor_role="admin",
-                        event_type="user_deleted", target_id=user_id,
-                        metadata={"student_id": target.get("student_id"), "full_name": target["full_name"]})
-        supabase_admin.table("users").delete().eq("id", user_id).eq("role", "student").execute()
-        flash(f"ลบ {target['full_name']} และข้อมูลทั้งหมดถาวรแล้ว", "success")
+        supabase_admin.table("users").delete().eq("id", user_id).eq("role", role).execute()
     except Exception as e:
+        # Nothing was removed, so no audit row (audit_logs only allows the listed event types).
+        _log.warning("[ADMIN] delete of user %s (%s) failed: %s", user_id, role, str(e)[:200])
         flash(f"ลบไม่สำเร็จ: {_friendly_error(e)}", "danger")
+        return redirect(back)
+    revoke_sessions(user_id)   # a phone still logged in is sent to the sign-in page at once
+    # Logged only once the row is really gone; the record keeps who was removed.
+    log_audit_event(supabase_admin, actor_id=session["user_id"], actor_role="admin",
+                    event_type="user_deleted", target_id=user_id, metadata=audit)
+    try:
+        supabase_admin.auth.admin.delete_user(user_id)
+    except Exception:
+        _log.warning("[ADMIN] user %s deleted but its Auth login could not be removed", user_id)
+        flash(f"ลบ {name} แล้ว แต่ลบบัญชีเข้าสู่ระบบไม่สำเร็จ (เข้าระบบไม่ได้อยู่แล้ว "
+              "แต่จะใช้รหัส/อีเมลเดิมสร้างบัญชีใหม่ไม่ได้)", "warning")
+        return redirect(back)
+    flash(f"ลบ {name} และข้อมูลทั้งหมดถาวรแล้ว", "success")
     return redirect(back)
 
 
@@ -1391,10 +1426,23 @@ def section_add(course_id):
                            [r["major_id"] for r in (parent.get("course_majors") or [])])
         flash(f"เพิ่ม sec {next_sec} สำเร็จ", "success")
     except Exception as e:
+        rows = []
         flash(f"เพิ่มไม่สำเร็จ: {_friendly_error(e)}", "danger")
 
+    # Back to the same faculty/major tab, scrolled to this course with the new sec marked
+    # (2026-12-09; it used to land on the first tab of the courses page).
     back = {"term": parent["term_id"]} if parent.get("term_id") else {"term": "none"}
-    return redirect(url_for("admin.courses", **back))
+    back["at"] = rows[0]["id"] if rows else course_id
+    tab = "#tab-none"
+    if parent.get("major_id"):
+        try:
+            major = (supabase_admin.table("majors").select("faculty_id")
+                     .eq("id", parent["major_id"]).maybe_single().execute())
+            if major and major.data:
+                tab = f"#tab-{major.data['faculty_id']}.{parent['major_id']}"
+        except Exception:
+            tab = ""   # the page then opens its default tab, as before
+    return redirect(url_for("admin.courses", **back) + tab)
 
 
 @admin_bp.route("/courses/<course_id>")

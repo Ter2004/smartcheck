@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmartCheck · Final presentation</title>
+<!-- Source of the final deck. Do not open this file to present: run `python slides/final/build.py`,
+     which fills the FIG/DATA markers from the 7 Dec 2026 logs, packs three.js and the fonts in,
+     and writes SmartCheck_Final.html (one file that opens offline). -->
+<style>
+  /*FONTS*/
+  :root { --navy: #0F2A5C; --navy-2: #17366F; --blue: #1F5BD8; --blue-2: #2D64D2; --blue-lt: #E8EFFC; --blue-line: #C9D7F2;
+          --bg: #F4F7FC; --card: #FFFFFF; --line: #D5DEEE; --ink: #0F2A5C; --ink-2: #3A4A66; --muted: #64708A;
+          --orange: #D9480F; --orange-lt: #FFF1E8; --green: #1E7B3E; --green-lt: #E7F5EC; --amber-lt: #FFF6E5; --amber: #B5650A; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; background: #0B1F45; overflow: hidden; }
+  body { font-family: 'IBM Plex Sans', system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
+  .slide { position: absolute; inset: 0; background: var(--bg); padding: 120px 128px 0; display: none; overflow: hidden; }
+  .slide.active { display: block; }
+  .slide.dark { background: var(--navy); color: #fff; }
+  .eyebrow { font-weight: 700; font-size: 25px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--blue); }
+  .dark .eyebrow { color: #8FB0F5; }
+  h1, h2, .big { font-family: 'Prompt', 'IBM Plex Sans', sans-serif; font-weight: 800; letter-spacing: -0.01em; }
+  h2 { font-size: 66px; line-height: 1.1; margin-top: 10px; color: var(--navy); }
+  .dark h2 { color: #fff; }
+  .lead { font-size: 30px; line-height: 1.4; color: var(--ink-2); margin-top: 18px; max-width: 1500px; }
+  .foot { position: absolute; left: 128px; right: 128px; bottom: 44px; display: flex; justify-content: space-between;
+          font-size: 22px; color: var(--muted); }
+  .dark .foot { color: #8FA3CC; }
+  .card { background: var(--card); border: 2px solid var(--line); border-radius: 22px; padding: 30px 34px; }
+  .row { display: flex; gap: 32px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
+  .stat b { display: block; font-family: 'Prompt', sans-serif; font-weight: 800; font-size: 92px; line-height: 1; color: var(--blue); }
+  .stat b.warn { color: var(--orange); }
+  .stat b.ok { color: var(--green); }
+  .stat span { display: block; font-size: 25px; line-height: 1.3; color: var(--ink-2); margin-top: 10px; }
+  .stat small { display: block; font-size: 20px; color: var(--muted); margin-top: 6px; }
+  .pill { display: inline-block; font-weight: 700; font-size: 20px; letter-spacing: 0.04em; padding: 6px 16px; border-radius: 30px;
+          background: var(--blue-lt); color: var(--blue); }
+  .pill.navy { background: var(--navy); color: #fff; }
+  .pill.ok { background: var(--green-lt); color: var(--green); }
+  .pill.warn { background: var(--orange-lt); color: var(--orange); }
+  .pill.grey { background: #EDF0F5; color: var(--muted); }
+  .note { font-size: 21px; line-height: 1.4; color: var(--muted); }
+  .warnbar { margin-top: 26px; background: var(--amber-lt); border: 2px solid #E5B567; border-radius: 16px; padding: 16px 26px;
+             font-weight: 700; font-size: 25px; color: #7A4A08; }
+  table { border-collapse: collapse; width: 100%; font-size: 25px; line-height: 1.3; }
+  th, td { text-align: left; padding: 13px 16px; border-bottom: 2px solid var(--line); vertical-align: top; }
+  th { font-size: 20px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); border-bottom: 3px solid var(--navy); }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.bad td { color: #A33A0B; }
+  ul.dots { list-style: none; }
+  ul.dots li { position: relative; padding-left: 34px; margin: 14px 0; font-size: 27px; line-height: 1.38; color: var(--ink-2); }
+  ul.dots li::before { content: ''; position: absolute; left: 4px; top: 0.5em; width: 13px; height: 13px; border-radius: 50%; background: var(--blue); }
+  ul.dots li b { color: var(--navy); }
+  .fig svg { display: block; width: 100%; height: auto; }
+  .legend { display: flex; gap: 26px; flex-wrap: wrap; font-size: 20px; color: var(--ink-2); margin-top: 10px; }
+  .legend i { display: inline-block; width: 18px; height: 18px; border-radius: 50%; vertical-align: -3px; margin-right: 8px; }
+  .phones { display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; }
+  .phones img { width: 100%; border-radius: 22px; border: 3px solid var(--line); display: block; }
+  .phones p { font-size: 21px; line-height: 1.3; color: var(--ink-2); margin-top: 10px; }
+  .num { display: inline-flex; width: 34px; height: 34px; border-radius: 50%; background: var(--blue); color: #fff; font-weight: 700;
+         font-size: 19px; align-items: center; justify-content: center; margin-right: 8px; }
+  .check { display: grid; grid-template-columns: 44px 1fr; gap: 14px; align-items: start; padding: 14px 0; border-bottom: 2px solid var(--line); font-size: 25px; line-height: 1.35; }
+  .check .k { width: 40px; height: 40px; border-radius: 50%; background: var(--blue); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 20px; }
+  .algo { font-size: 24px; line-height: 1.6; background: var(--card); border: 2px solid var(--line); border-left: 10px solid var(--blue); border-radius: 18px; padding: 22px 30px; }
+  .algo b { color: var(--navy); }
+  .algo em { color: var(--blue); font-style: normal; font-weight: 600; }
+
+  /* 3D room slide */
+  #room3d { position: absolute; left: 128px; top: 250px; width: 1150px; height: 740px; border-radius: 24px; overflow: hidden;
+            background: linear-gradient(#E9EEF7, #F7F9FC); border: 2px solid var(--line); cursor: grab; }
+  #room3d canvas { display: block; }
+  #room3d .lbl { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); pointer-events: none; white-space: nowrap;
+                 font-size: 17px; font-weight: 700; padding: 4px 10px; border-radius: 10px; background: #fff; color: var(--navy);
+                 box-shadow: 0 3px 10px rgba(15,42,92,0.18); transition: opacity .25s; }
+  #room3d .lbl.rssi { font-size: 16px; padding: 2px 8px; color: #fff; }
+  #room3d .lbl.role { background: var(--navy); color: #fff; font-size: 18px; }
+  #room3d .lbl.dim { opacity: 0.28; }
+  #room3d .hint { position: absolute; left: 22px; bottom: 16px; font-size: 18px; color: var(--muted); pointer-events: none; }
+  #room3d .toggle { position: absolute; right: 18px; top: 16px; font: 600 18px 'IBM Plex Sans'; padding: 8px 16px; border-radius: 30px;
+                    border: 2px solid var(--line); background: #fff; color: var(--navy); cursor: pointer; }
+  #tour { position: absolute; left: 1310px; top: 250px; width: 482px; height: 740px; display: flex; flex-direction: column; }
+  #tour .stopcard { background: var(--card); border: 2px solid var(--line); border-radius: 24px; padding: 28px 32px; flex: none; height: 400px; overflow: hidden; }
+  #tour .stopno { font-size: 20px; font-weight: 700; letter-spacing: 0.1em; color: var(--blue); }
+  #tour h3 { font-family: 'Prompt', sans-serif; font-weight: 800; font-size: 40px; line-height: 1.12; margin: 8px 0 14px; color: var(--navy); }
+  #tour .txt { font-size: 23px; line-height: 1.42; color: var(--ink-2); }
+  #tour .kv { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 10px; }
+  #tour ol { list-style: none; margin-top: 16px; display: grid; gap: 4px; }
+  #tour ol li { font-size: 20px; padding: 7px 16px; border-radius: 12px; color: var(--muted); cursor: pointer; display: flex; gap: 12px; align-items: center; }
+  #tour ol li b { display: inline-flex; width: 30px; height: 30px; border-radius: 50%; background: #E3E9F4; color: var(--muted);
+                  align-items: center; justify-content: center; font-size: 16px; }
+  #tour ol li.on { background: var(--blue-lt); color: var(--navy); font-weight: 600; }
+  #tour ol li.on b { background: var(--blue); color: #fff; }
+
+  /* contents slide + home button */
+  .toc { display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: column; grid-template-rows: repeat(5, auto); gap: 18px 40px; margin-top: 44px; }
+  .toc button { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 76px 1fr auto; align-items: center; gap: 20px;
+                background: var(--card); border: 2px solid var(--line); border-radius: 22px; padding: 20px 28px; cursor: pointer;
+                transition: border-color .15s, background .15s, transform .15s; }
+  .toc button:hover { border-color: var(--blue); background: var(--blue-lt); transform: translateX(6px); }
+  .toc button:focus-visible { outline: 4px solid var(--blue); outline-offset: 3px; }
+  .toc .no { font-family: 'Prompt', sans-serif; font-weight: 800; font-size: 44px; color: var(--blue); line-height: 1; }
+  .toc .tt { font-family: 'Prompt', sans-serif; font-weight: 700; font-size: 31px; color: var(--navy); line-height: 1.15; }
+  .toc .ds { display: block; font-family: 'IBM Plex Sans', sans-serif; font-weight: 400; font-size: 21px; color: var(--muted); margin-top: 6px; }
+  .toc .pp { font-size: 21px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  .toc button.dark { background: var(--navy); border-color: var(--navy); }
+  .toc button.dark .tt { color: #fff; } .toc button.dark .ds, .toc button.dark .pp { color: #A9BCE2; } .toc button.dark .no { color: #8FB0F5; }
+  #homeBtn { position: absolute; right: 56px; top: 44px; z-index: 20; display: none; align-items: center; gap: 10px;
+             font: 600 20px 'IBM Plex Sans', sans-serif; color: var(--navy); background: #fff; border: 2px solid var(--line);
+             border-radius: 30px; padding: 10px 20px 10px 16px; cursor: pointer; box-shadow: 0 3px 10px rgba(15,42,92,.12); }
+  #homeBtn:hover { border-color: var(--blue); color: var(--blue); }
+  #homeBtn:focus-visible { outline: 4px solid var(--blue); outline-offset: 3px; }
+  #homeBtn svg { width: 26px; height: 26px; }
+  #homeBtn.on { display: inline-flex; }
+
+  /* speaker notes: hidden, press N to show */
+  .notes { display: none; }
+  body.shownotes .slide.active .notes { display: block; position: absolute; left: 0; right: 0; bottom: 0; z-index: 30;
+    max-height: 46%; overflow: auto; background: #0B1F45; color: #fff; padding: 26px 128px 30px;
+    font: 400 27px/1.55 'Leelawadee UI', 'Noto Sans Thai', Tahoma, sans-serif; border-top: 4px solid #8FB0F5; }
+  .notes p + p { margin-top: 12px; }
+  .notes .nh { font: 700 18px/1 'IBM Plex Sans', sans-serif; letter-spacing: .1em; color: #8FB0F5; margin-bottom: 12px; }
+
+  #progress { position: fixed; left: 0; bottom: 0; height: 4px; background: var(--blue); transition: width .3s; z-index: 5; }
+</style>
+</head>
+<body>
+<div id="stage">
+
+<!-- 1 Title -->
+<section class="slide dark">
+  <div class="eyebrow" style="margin-top:0">Digital Engineering Project II · Final</div>
+  <h1 style="font-size:150px;line-height:1;margin-top:46px">SmartCheck</h1>
+  <p style="font-size:44px;line-height:1.3;color:#C9D7F2;margin-top:26px;max-width:1150px">Face Recognition Attendance System with Liveness Detection and Beacon Verification</p>
+  <div style="position:absolute;left:128px;bottom:150px">
+    <p style="font-size:32px;font-weight:700">Kittinan Tantajina · 6630613029</p>
+    <p style="font-size:24px;color:#A9BCE2;margin-top:12px;line-height:1.5">Advisor: Mr. Kullawat Chaowanawatee · Co-advisors: Dr. Komsan Kanjanasit, Mr. Wisarut Chantara<br>College of Computing, PSU Phuket · Semester 1/2026</p>
+  </div>
+</section>
+
+<!-- 1b Contents (home) -->
+<section class="slide" id="s-agenda">
+  <div class="eyebrow">Contents</div>
+  <h2>What we will go through today</h2>
+  <nav class="toc" aria-label="Contents">
+    <button data-go="s-changes"><span class="no">01</span><span class="tt">What changed since the midterm<span class="ds">Committee feedback and what we did about it</span></span><span class="pp"></span></button>
+    <button data-go="s-checkin"><span class="no">02</span><span class="tt">How a check-in works<span class="ds">Four screens on the phone, four checks on the server</span></span><span class="pp"></span></button>
+    <button data-go="s-room"><span class="no">03</span><span class="tt">Proving the phone is in the room<span class="ds">Signed board code, signal cut-off, the room in 3D</span></span><span class="pp"></span></button>
+    <button data-go="s-test"><span class="no">04</span><span class="tt">Classroom test, 7 Dec 2026<span class="ds">Speed, roll call, outside the room, impostors</span></span><span class="pp"></span></button>
+    <button data-go="s-security"><span class="no">05</span><span class="tt">Board security<span class="ds">The room key is encrypted on the board</span></span><span class="pp"></span></button>
+    <button data-go="s-limits"><span class="no">06</span><span class="tt">What the test did not solve<span class="ds">The doorway, relays, test size</span></span><span class="pp"></span></button>
+    <button data-go="s-conclusion"><span class="no">07</span><span class="tt">Conclusion and future work<span class="ds">What we showed and what comes next</span></span><span class="pp"></span></button>
+    <button data-go="s-demo" class="dark"><span class="no">08</span><span class="tt">Live demo<span class="ds">Teacher opens · student checks in · teacher view</span></span><span class="pp"></span></button>
+    <button data-go="s-qa" class="dark"><span class="no">09</span><span class="tt">Questions<span class="ds">Q&amp;A with the committee</span></span><span class="pp"></span></button>
+  </nav>
+  <div class="foot"><span>SmartCheck · Digital Engineering Project II · click a topic to jump to it · press H to come back here</span><span class="pg"></span></div>
+</section>
+
+<!-- 2 Since the midterm -->
+<section class="slide" id="s-changes">
+  <div class="eyebrow">Since the midterm</div>
+  <h2>What changed, and why</h2>
+  <table style="margin-top:40px">
+    <tr><th style="width:18%">Part</th><th style="width:34%">Midterm (Oct)</th><th style="width:48%">Final (Dec)</th></tr>
+    <tr><td><b>Room proof</b></td><td>BLE challenge–response, one phone connects at a time</td><td><b>Broadcast</b> signed code: every phone reads it at once · plus a <b>signal cut-off</b></td></tr>
+    <tr><td><b>Liveness</b></td><td>Random head pose at every check-in</td><td><b>No gesture</b>: passive anti-spoofing on the photo</td></tr>
+    <tr><td><b>Face model</b></td><td>FaceNet512 ≥ 0.80 · LFW: 72.6 % of genuine pairs rejected</td><td><b>ArcFace R50</b> (InsightFace) ≥ 0.40 · LFW: FRR 0.84 % <span class="note">(different test set-up)</span></td></tr>
+    <tr><td><b>Student app</b></td><td>Web browser</td><td><b>Android app</b>: finds the board by itself, push notification</td></tr>
+    <tr><td><b>Opening a class</b></td><td>Scheduler only</td><td>The <b>teacher opens</b> it from the phone (automatic after 15 min)</td></tr>
+    <tr><td><b>Evidence</b></td><td>Public datasets only</td><td><b>Classroom test</b> in COC401 with 5 students</td></tr>
+  </table>
+  <p class="note" style="margin-top:22px">Committee feedback (5 Oct): define the scope · drop the gesture · be as quick as Face ID · beat the roll call · show real-world results.</p>
+  <div class="foot"><span>SmartCheck · Digital Engineering Project II</span><span class="pg"></span></div>
+
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>หน้านี้สรุปว่าตั้งแต่ midterm เดือนตุลาคม ระบบเปลี่ยนไปอย่างไร</p><p>ตอน midterm กรรมการให้ความเห็น 5 ข้อ คือ ให้กำหนดขอบเขตให้ชัด, ตัดท่าทางตอนเช็คชื่อออก, ให้เร็วเหมือน Face ID, ต้องเร็วกว่าการขานชื่อ และต้องมีผลทดสอบกับคนจริง</p><p>ผมจึงเปลี่ยน 6 ส่วนตามตาราง: บอร์ดเปลี่ยนจากให้มือถือต่อทีละเครื่อง เป็นส่งรหัสให้ทุกเครื่องอ่านพร้อมกัน, ตัดท่าหันหน้าออก ใช้การตรวจรูปปลอมจากภาพแทน, เปลี่ยนโมเดลหน้าเป็น ArcFace ที่แม่นกว่ามาก, เปลี่ยนจากเว็บเป็นแอป Android, ให้อาจารย์เปิดคาบเองได้ และไปทดสอบจริงในห้อง COC401</p><p>ขอขยายเรื่องโมเดลหน้า ซึ่งเป็นการเปลี่ยนที่ใหญ่ที่สุด โมเดลเก่า FaceNet512 ที่เกณฑ์ 0.80 ปฏิเสธเจ้าของตัวจริงถึง 72.6 เปอร์เซ็นต์ของคู่รูปในชุด LFW แปลว่าคนจริงสแกนไม่ผ่านบ่อยมาก โมเดลใหม่ ArcFace R50 ที่เกณฑ์ 0.40 ปฏิเสธผิดแค่ 0.84 เปอร์เซ็นต์ และยอมรับคนอื่นผิดน้อยกว่า 0.001 เปอร์เซ็นต์ สองตัวเลขนี้วัดคนละวิธี จึงเทียบตรงๆ ได้ไม่ทั้งหมด แต่ทิศทางชัดเจน</p><p>นอกจากนี้โมเดลใหม่ใช้ตัวหาหน้า SCRFD ที่ทนกว่า ตอนลงทะเบียนเก็บหน้า 7 แบบ คือหน้าตรง 3 และหันซ้าย ขวา ขึ้น ลง อีก 4 แทนที่จะเก็บแค่หน้าตรง และรันบน CPU ได้โดยไม่ต้องใช้ TensorFlow ในห้องจริง หน้าเจ้าของได้ 0.46 ถึง 0.83 หน้าคนอื่นได้ไม่เกิน 0.29 แยกกันชัดเจน</p></aside>
+</section>
+
+<!-- 3 How a check-in works now -->
+<section class="slide" id="s-checkin">
+  <div class="eyebrow">Check-in today</div>
+  <h2>Four screens, four server checks</h2>
+  <div class="row" style="margin-top:38px;align-items:flex-start">
+    <div class="phones" style="width:1010px">
+      <div><img src="assets/s1-home.png" alt=""><p><span class="num">1</span>Teacher opens the class; phones are notified</p></div>
+      <div><img src="assets/s2-scan.png" alt=""><p><span class="num">2</span>The app finds the room board</p></div>
+      <div><img src="assets/s3-camera.png" alt=""><p><span class="num">3</span>Photo taken once the face is steady</p></div>
+      <div><img src="assets/s4-done.png" alt=""><p><span class="num">4</span>Recorded with the time</p></div>
+    </div>
+    <div style="flex:1">
+      <div class="pill navy">SERVER DECIDES</div>
+      <div style="margin-top:16px">
+        <div class="check"><span class="k">1</span><span><b>Board code</b> signed (HMAC-SHA256) and fresh: ≤ 12 s</span></div>
+        <div class="check"><span class="k">2</span><span><b>Signal</b> of the board ≥ the room's cut-off</span></div>
+        <div class="check"><span class="k">3</span><span><b>Anti-spoofing</b>: MiniFASNet + ONNX, no gesture</span></div>
+        <div class="check"><span class="k">4</span><span><b>Face</b> ≥ 0.40 to the student's 7 enrolled templates</span></div>
+      </div>
+      <p style="font-size:25px;margin-top:20px;color:var(--ink-2)">→ <b style="color:var(--green)">Present</b> within the on-time window (5, 10 or 15 min), otherwise <b style="color:var(--amber)">Late</b></p>
+    </div>
+  </div>
+  <div class="foot"><span>SmartCheck · Digital Engineering Project II · screens use sample data</span><span class="pg"></span></div>
+
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>นี่คือการเช็คชื่อหนึ่งครั้งจากมุมของนักศึกษา มี 4 หน้าจอ</p><p>หนึ่ง อาจารย์กดเปิดคาบ มือถือนักศึกษาได้แจ้งเตือน สอง แอปหาบอร์ดในห้องเอง ไม่ต้องพิมพ์รหัสอะไร สาม กล้องเปิด ถ่ายรูปเองเมื่อหน้านิ่ง สี่ บันทึกพร้อมเวลา</p><p>ฝั่งขวาคือสิ่งที่เซิร์ฟเวอร์ตรวจ 4 ด่าน: รหัสบอร์ดต้องเซ็นถูกและสดภายใน 12 วินาที, สัญญาณต้องแรงพอ, รูปต้องไม่ใช่รูปปลอม และหน้าต้องตรงกับที่ลงทะเบียนไว้ที่ค่า 0.40 ขึ้นไป</p><p>ผ่านครบภายในเวลาที่อาจารย์ตั้ง 5, 10 หรือ 15 นาที นับว่ามาตรงเวลา หลังจากนั้นนับว่าสาย</p></aside>
+</section>
+
+<!-- 4 Room proof -->
+<section class="slide" id="s-room">
+  <div class="eyebrow">Room verification</div>
+  <h2>How do we know the phone is in the room?</h2>
+  <div class="grid2" style="margin-top:44px">
+    <div>
+      <div class="card">
+        <div class="pill">1 · SIGNED CODE</div>
+        <p style="font-size:26px;line-height:1.45;margin-top:16px;color:var(--ink-2)">The board broadcasts a counter that steps every <b>5 s</b>, signed with the room key. Every phone in the room reads the same advertisement: <b>no connection, no queue</b>.</p>
+        <p style="font-size:24px;margin-top:16px;font-weight:600;color:var(--navy)">HMAC-SHA256(room key, board ‖ counter)</p>
+        <p style="font-size:24px;line-height:1.45;margin-top:14px;color:var(--ink-2)">The server accepts it within <b>12 s</b> and checks it against the board's clock, so a recorded code replayed later fails.</p>
+      </div>
+    </div>
+    <div>
+      <div class="pill">2 · SIGNAL CUT-OFF</div>
+      <div class="algo" style="margin-top:16px">
+        <div><b>median</b> RSSI of the board over the scan</div>
+        <div>fewer than 4 samples → <em>listen again</em></div>
+        <div>median ≥ cut-off → <em>inside</em> → face check</div>
+        <div>median &lt; cut-off − 6 dB → <em style="color:var(--orange)">outside</em> → reject</div>
+        <div>in between → <em style="color:var(--amber)">uncertain</em> → listen 5 s again, then "move further in"</div>
+      </div>
+      <p class="note" style="margin-top:16px">The cut-off is chosen per board from a signal survey of the room (COC401: −77 dBm during the test, −74 dBm after re-mounting the board).</p>
+    </div>
+  </div>
+  <div class="foot"><span>SmartCheck · Digital Engineering Project II</span><span class="pg"></span></div>
+
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>คำถามสำคัญคือ รู้ได้อย่างไรว่ามือถืออยู่ในห้องจริง ผมใช้ 2 อย่าง</p><p>อย่างแรก รหัสที่เซ็นแล้ว บอร์ดส่งตัวนับที่เปลี่ยนทุก 5 วินาที และเซ็นด้วยกุญแจห้องแบบ HMAC-SHA256 คนไม่มีกุญแจปลอมไม่ได้ เซิร์ฟเวอร์รับภายใน 12 วินาทีเท่านั้น และเทียบกับนาฬิกาของบอร์ดที่จำไว้ รหัสที่อัดไว้เอามาใช้ทีหลังจึงไม่ผ่าน</p><p>อย่างที่สอง ความแรงสัญญาณ เซิร์ฟเวอร์ดูค่ากลางของสัญญาณ ถ้าแรงกว่าเกณฑ์ถือว่าอยู่ใน ถ้าอ่อนกว่าเกณฑ์เกิน 6 dB ถือว่าอยู่นอก ถ้าอยู่ตรงกลางให้ฟังใหม่อีก 5 วินาที</p><p>เกณฑ์ของแต่ละบอร์ดเลือกจากการเดินวัดสัญญาณในห้องจริง</p></aside>
+</section>
+
+<!-- 5 3D room -->
+<section class="slide" id="slide3d">
+  <div class="eyebrow">Test room · COC401</div>
+  <h2 style="font-size:58px">Where everything was</h2>
+  <div id="room3d">
+    <button class="toggle" id="rssiToggle" type="button">Signal values: on</button>
+    <div class="hint">→ next stop · drag to look around</div>
+  </div>
+  <div id="tour">
+    <div class="stopcard">
+      <div class="stopno" id="stopNo"></div>
+      <h3 id="stopTitle"></h3>
+      <div class="txt" id="stopText"></div>
+      <div class="kv" id="stopKv"></div>
+    </div>
+    <ol id="stopList"></ol>
+  </div>
+  <div class="foot"><span>SmartCheck · Digital Engineering Project II · signal: median RSSI of board A, evening survey 7 Dec</span><span class="pg"></span></div>
+
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>หน้านี้คือห้องทดสอบแบบ 3 มิติ มี 7 จุด กดลูกศรขวาเพื่อไปทีละจุด ตัวเลขบนพื้นคือความแรงสัญญาณของบอร์ด A ที่วัดได้แต่ละจุด</p><p>จุดที่ 1 ห้อง COC401: ห้องกว้าง 7.95 เมตร ลึก 8.97 เมตร สูง 2.57 เมตร มี 30 ที่นั่ง 10 แถว ประตูสองบานเปิดออกทางเดินด้านซ้าย หน้าต่างอยู่ด้านขวา และมีบอร์ด 2 ตัว</p><p>จุดที่ 2 บอร์ด A ที่ผนังหลัง: เป็น ESP32 ติดสูง 1.98 เมตร แรงส่ง +9 dBm ส่งรหัสที่เซ็นแล้วทุก 5 วินาที สัญญาณของบอร์ดตัวนี้ใช้ตัดสินว่าอยู่ในห้องหรือไม่ เกณฑ์ตอนนี้คือ -74 dBm และรหัสต้องใช้ภายใน 12 วินาที</p><p>จุดที่ 3 บอร์ด B ที่ผนังฝั่งหน้าต่าง: ส่งรหัสห้องเหมือนกัน แต่ไม่ได้ตั้งเกณฑ์สัญญาณ เพราะวันที่ 4 ธันวาคมวัดแล้วพบว่าสัญญาณของมันออกไปถึงทางเดินแรงพอๆ กับที่นั่งที่อ่อนที่สุด จึงใช้แยกในกับนอกห้องไม่ได้</p><p>จุดที่ 4 อาจารย์: อาจารย์ยืนหน้าห้อง กดเปิดคาบจากมือถือ มือถือนักศึกษาได้แจ้งเตือนภายในประมาณ 1 วินาที อาจารย์เลือกช่วงมาตรงเวลาได้ 5, 10 หรือ 15 นาที</p><p>จุดที่ 5 T1 ที่นั่ง 1, 3, 13, 24 และ 30: นักศึกษา 5 คนนั่งกระจายทั่วห้อง เช็คชื่อพร้อมกัน แล้วสลับที่ ทำ 5 รอบ เช็คชื่อได้ครบ 25 จาก 25 ครั้ง เฉลี่ย 7.3 วินาที</p><p>จุดที่ 6 T2 หน้าประตูที่เปิดอยู่: จุด O1 และ O2 ยืนอยู่นอกประตูพอดี สัญญาณแรง -69.5 และ -67 dBm ซึ่งแรงพอๆ กับที่นั่งที่อ่อนที่สุดในห้อง จึงมีบางครั้งที่ผ่าน คือ 10 จาก 28 ครั้ง นี่คือข้อจำกัดหลักของระบบ</p><p>จุดที่ 7 T2 ทางเดินจุด C6: ห่างจากประตูหน้า 6 เมตร อยู่ข้ามทางเดินไปทางโถงบันได สัญญาณเหลือประมาณ -79 dBm ทุกครั้งที่ลองเช็คชื่อจากตรงนี้ถูกปฏิเสธหมด 0 จาก 14 ครั้ง</p></aside>
+</section>
+
+<!-- 6 Test set-up -->
+<section class="slide" id="s-test">
+  <div class="eyebrow">Classroom test · 7 Dec 2026</div>
+  <h2>Test set-up and protocol</h2>
+  <div class="grid2" style="margin-top:40px;grid-template-columns:0.9fr 1.1fr">
+    <div class="card">
+      <ul class="dots" style="margin-top:-6px">
+        <li><b>Room</b> COC401, 7.95 × 8.97 m, 2.57 m high, 30 seats</li>
+        <li><b>People</b> 5 students on their own Android phones</li>
+        <li><b>Boards</b> ESP32, +9 dBm · A on the back wall 1.98 m (cut-off) · B on the window wall</li>
+        <li><b>Server</b> laptop CPU, Flask + Supabase, via an ngrok tunnel</li>
+        <li><b>Data</b> every attempt logged by the server and timed by the phone</li>
+      </ul>
+    </div>
+    <table>
+      <tr><th style="width:24%">Test</th><th>What was done</th></tr>
+      <tr><td><b>T1 Seats</b></td><td>Seats 1, 3, 13, 24, 30 · all check in together · change seats · 5 rounds</td></tr>
+      <tr><td><b>T2 Outside</b></td><td>Corridor C6, then just outside the open doors (O1, O2)</td></tr>
+      <tr><td><b>T3 Impostor</b></td><td>Check in on each other's accounts with their own faces</td></tr>
+      <tr><td><b>T4 Roll call</b></td><td>The same five names called and answered, timed</td></tr>
+      <tr><td><b>Survey</b></td><td>30 s of signal at each point, two board positions</td></tr>
+    </table>
+  </div>
+  <div class="foot"><span>SmartCheck · Digital Engineering Project II</span><span class="pg"></span></div>
+
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>การทดสอบวันที่ 7 ธันวาคม ใช้นักศึกษา 5 คน กับมือถือ Android ของตัวเอง เซิร์ฟเวอร์รันบนโน้ตบุ๊ก ทุกครั้งที่กดเช็คชื่อ เซิร์ฟเวอร์บันทึกไว้หมด</p><p>มี 4 การทดสอบ: T1 นั่งตามที่นั่ง 5 จุด เช็คชื่อพร้อมกัน แล้วสลับที่ 5 รอบ, T2 ยืนนอกห้อง ทั้งทางเดินและหน้าประตู, T3 ลองเช็คชื่อแทนกันด้วยหน้าตัวเอง และ T4 ขานชื่อจริงแล้วจับเวลาเทียบ</p><p>นอกจากนี้ยังเดินวัดสัญญาณจุดละ 30 วินาที กับบอร์ดสองตำแหน่ง</p></aside>
+</section>
+
+<!-- 7 T1 speed -->
+<section class="slide">
+  <div class="eyebrow">T1 · Seats</div>
+  <h2>Every seat check-in was recorded</h2>
+  <div class="grid3" style="margin-top:40px">
+    <div class="card stat"><b class="ok">25 / 25</b><span>check-ins from the seats recorded</span><small>1 retry: a phone had Bluetooth off</small></div>
+    <div class="card stat"><b>7.3 s</b><span>mean per check-in</span><small>median 6.9 s · range 6.4–11.4 s</small></div>
+    <div class="card stat"><b>1.2 s</b><span>of it on the server</span><small>code, signal, anti-spoof, face match</small></div>
+  </div>
+  <div class="card fig" style="margin-top:28px;padding:26px 34px 20px">
+    <div style="font-size:25px;font-weight:700">Where the 7.3 s goes (mean of 25, from the start of the board scan)</div>
+    <div style="width:1240px;margin:6px auto 0">
+<!-- FIG:stages -->
+<!-- /FIG:stages -->
+    </div>
+    <p class="note">Holding the face still and starting the camera take the longest; finding the board takes 0.4 s. Round means: 7.3 · 7.0 · 7.2 · 8.0 · 6.8 s.</p>
+  </div>
+  <div class="foot"><span>SmartCheck · Digital Engineering Project II · phone timing marks + server log</span><span class="pg"></span></div>
+
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>ผล T1 จากที่นั่ง เช็คชื่อได้ครบ 25 จาก 25 ครั้ง มีครั้งเดียวที่ต้องลองใหม่เพราะลืมเปิด Bluetooth</p><p>เฉลี่ยครั้งละ 7.3 วินาที ในนี้เป็นเวลาของเซิร์ฟเวอร์แค่ 1.2 วินาที</p><p>กราฟแท่งแสดงว่าเวลาหมดไปที่ไหน หาบอร์ดใช้แค่ 0.4 วินาที ส่วนที่นานที่สุดคือรอให้หน้านิ่ง กับเปิดกล้อง ซึ่งเป็นจุดที่จะปรับต่อได้</p></aside>
+</section>
+
+<!-- 8 vs roll call -->
+<section class="slide">
+  <div class="eyebrow">T4 · Roll call</div>
+  <h2>Five students: about the same as a roll call</h2>
+  <div class="grid2" style="margin-top:38px;grid-template-columns:0.72fr 1.28fr">
+    <div>
+      <div class="card stat"><b>7.5–17.5 s</b><span>SmartCheck, whole round of 5</span><small>4 rounds: 17.5 · 12.0 · 11.8 · 7.5 s</small></div>
+      <div class="card stat" style="margin-top:24px"><b class="warn">11 s</b><span>roll call of the same 5 names</span><small>earlier: 10 names in 18 s (1.8 s each)</small></div>
+      <p class="note" style="margin-top:18px">Each phone needs ~7 s; most of a round is students <b>starting at different times</b>.</p>
+    </div>
+    <div class="card fig">
+      <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:25px;font-weight:700">Time until the whole class is recorded</span><span class="pill grey">ESTIMATE + MEASURED</span></div>
+      <div class="legend"><span><i style="background:#2D64D2;border-radius:3px;height:6px;width:30px"></i>SmartCheck estimate</span><span><i style="background:#EB6834;border-radius:3px;height:6px;width:30px"></i>roll call 1.8 s / name</span><span><i style="background:#1F4693;border-radius:2px;width:8px"></i>measured rounds</span><span><i style="background:#EB6834;border-radius:2px;transform:rotate(45deg);width:14px;height:14px"></i>measured roll call</span></div>
+      <svg viewBox="0 0 1000 440" style="display:block;width:100%;margin-top:6px" font-family="IBM Plex Sans, sans-serif">
+        <g stroke="#E2E4E9" stroke-width="1.5"><line x1="90" y1="380" x2="850" y2="380"/><line x1="90" y1="261.3" x2="850" y2="261.3"/><line x1="90" y1="142.7" x2="850" y2="142.7"/><line x1="90" y1="24" x2="850" y2="24"/></g>
+        <g font-size="22" fill="#656E81" text-anchor="end"><text x="78" y="388">0 s</text><text x="78" y="269">20 s</text><text x="78" y="151">40 s</text><text x="78" y="32">60 s</text></g>
+        <g font-size="22" fill="#656E81" text-anchor="middle"><text x="216.7" y="412">5</text><text x="343.3" y="412">10</text><text x="596.7" y="412">20</text><text x="850" y="412">30</text><text x="470" y="437">students in the class</text></g>
+        <polyline fill="none" stroke="#EB6834" stroke-width="5" stroke-linejoin="round" points="191.3,337.3 216.7,326.6 343.3,273.2 596.7,166.4 850.0,59.6"/>
+        <polyline fill="none" stroke="#2D64D2" stroke-width="5" stroke-linejoin="round" points="191.3,327.8 216.7,323.6 343.3,322.2 596.7,316.0 850.0,310.9"/>
+        <g stroke="#fff" stroke-width="3.5"><g fill="#EB6834"><circle cx="343.3" cy="273.2" r="8"/><circle cx="596.7" cy="166.4" r="8"/><circle cx="850" cy="59.6" r="8"/></g><g fill="#2D64D2"><circle cx="343.3" cy="322.2" r="8"/><circle cx="596.7" cy="316" r="8"/><circle cx="850" cy="310.9" r="8"/></g></g>
+        <line x1="236" y1="276.2" x2="236" y2="335.5" stroke="#1F4693" stroke-width="7" stroke-linecap="round"/>
+        <g stroke="#1F4693" stroke-width="4"><line x1="226" y1="276.2" x2="246" y2="276.2"/><line x1="226" y1="308.8" x2="246" y2="308.8"/><line x1="226" y1="310" x2="246" y2="310"/><line x1="226" y1="335.5" x2="246" y2="335.5"/></g>
+        <rect x="190" y="304.7" width="20" height="20" fill="#EB6834" stroke="#fff" stroke-width="3" transform="rotate(45 200 314.7)"/>
+        <text x="262" y="349" font-size="19" fill="#1F4693" font-weight="600">measured 7 Dec: 4 rounds of 5 students, 7.5–17.5 s</text>
+        <text x="262" y="372" font-size="19" fill="#9A3A12" font-weight="600">roll call of the same 5 names: 11 s</text>
+        <text x="866" y="58" font-size="27" font-weight="700" fill="#121212">54 s</text><text x="866" y="85" font-size="20" fill="#3A404A">roll call</text>
+        <text x="866" y="306" font-size="27" font-weight="700" fill="#121212">11.7 s</text><text x="866" y="333" font-size="20" fill="#3A404A">SmartCheck</text>
+      </svg>
+      <p class="note">Estimate: slowest phone on 23 Nov (8.8 s) + extra server wait with N at once (load test: 30 at once within 4.1 s); assumes everyone starts together. Lines cross at about 6 students.</p>
+    </div>
+  </div>
+  <div class="foot"><span>SmartCheck · Digital Engineering Project II</span><span class="pg"></span></div>
+
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>หน้านี้ตอบคำถามกรรมการว่าเร็วกว่าขานชื่อไหม ผมขอตอบตรงๆ</p><p>กับ 5 คน ขานชื่อใช้ 11 วินาที ระบบใช้ 7.5 ถึง 17.5 วินาทีต่อรอบ คือพอๆ กัน ยังไม่ได้เร็วกว่า สาเหตุหลักคือแต่ละคนเริ่มกดไม่พร้อมกัน</p><p>แต่ขานชื่อจะช้าขึ้นตามจำนวนคน ประมาณคนละ 1.8 วินาที ส่วนระบบนี้ทุกคนเช็คพร้อมกัน เวลาแทบไม่เพิ่ม เส้นสองเส้นตัดกันที่ประมาณ 6 คน และที่ 30 คน ขานชื่อประมาณ 54 วินาที ระบบประมาณ 12 วินาที</p><p>ย้ำว่าเส้นสีน้ำเงินเป็นค่าประมาณจากการทดสอบโหลด ไม่ใช่ทดสอบทั้งห้องจริง</p></aside>
+</section>
+
+<!-- 9 T2 outside -->
+<section class="slide">
+  <div class="eyebrow">T2 · Outside the room</div>
+  <h2>The corridor is rejected; the doorway is not</h2>
+  <div class="grid2" style="margin-top:38px;grid-template-columns:0.62fr 1.38fr">
+    <div>
+      <div class="card stat"><b class="ok">0 / 14</b><span>accepted from the corridor (C6)</span></div>
+      <div class="card stat" style="margin-top:24px"><b class="warn">10 / 28</b><span>accepted just outside the open doors</span><small>front door O1: 2 / 16 · back door O2: 8 / 12</small></div>
+    </div>
+    <div class="card fig">
+      <div style="font-size:25px;font-weight:700">Median RSSI of board A in each real check-in</div>
+<!-- FIG:rssi -->
+<!-- /FIG:rssi -->
+      <div class="legend"><span><i style="background:#2D64D2"></i>accepted</span><span><i style="background:#fff;border:3px solid #2D64D2"></i>rejected</span><span><i style="background:#EB6834;opacity:.3;border-radius:3px"></i>uncertain band (retry)</span></div>
+    </div>
+  </div>
+  <div class="warnbar">At the open doorway the signal is as strong as at the weakest seats, so one cut-off cannot separate them.</div>
+  <div class="foot"><span>SmartCheck · Digital Engineering Project II · cut-off −77 dBm during the test</span><span class="pg"></span></div>
+
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>T2 ทดสอบจากนอกห้อง จากทางเดินที่จุด C6 ไม่ผ่านเลย 0 จาก 14 ครั้ง</p><p>แต่ถ้ายืนตรงหน้าประตูที่เปิดอยู่ ผ่าน 10 จาก 28 ครั้ง โดยเฉพาะประตูหลังผ่าน 8 จาก 12</p><p>กราฟแสดงว่าสัญญาณตรงประตูแรงพอๆ กับที่นั่งที่อ่อนที่สุดในห้อง เกณฑ์ตัวเดียวจึงแยกสองกลุ่มนี้ไม่ได้ นี่คือข้อจำกัดหลักที่พบ</p></aside>
+</section>
+
+<!-- 10 Board position -->
+<section class="slide">
+  <div class="eyebrow">Signal survey</div>
+  <h2>Can moving the board fix the doorway?</h2>
+  <div class="grid2" style="margin-top:36px;grid-template-columns:1.12fr 0.88fr">
+    <div>
+      <table>
+        <tr><th>Board A position</th><th class="n">Weakest inside</th><th class="n">Doors</th><th class="n">Corridor</th></tr>
+        <tr><td><b>Back wall</b>, first mount <span class="note">4 Dec</span></td><td class="n">−75</td><td class="n">−74 / −77</td><td class="n">−85 to −88</td></tr>
+        <tr><td><b>Ceiling, centre</b> <span class="note">7 Dec</span></td><td class="n">−73</td><td class="n">−69 / −69</td><td class="n">−78 to −84</td></tr>
+        <tr><td><b>Back wall, re-mounted</b> <span class="note">7 Dec</span></td><td class="n">−70</td><td class="n">−69.5 / −67</td><td class="n">−79 to −82</td></tr>
+      </table>
+      <p class="note" style="margin-top:12px">Median RSSI (dBm), 30 s per point, OPPO CPH2339, doors closed. First mount: 3 seats measured.</p>
+      <ul class="dots" style="margin-top:20px">
+        <li>In <b>all three</b> positions a door point is as strong as a seat.</li>
+        <li>The back wall keeps the corridor <b>~9 dB</b> below the room, so the board went back there.</li>
+        <li>New cut-off <b>−74 dBm</b>: seat 6 passed (−50, Galaxy Z Flip); C6 rejected twice.</li>
+      </ul>
+    </div>
+    <div class="card fig" style="padding:18px 20px 14px">
+<!-- FIG:plan -->
+<!-- /FIG:plan -->
+      <div class="legend" style="font-size:18px"><span><i style="background:#1F4693"></i>≥ −65</span><span><i style="background:#2D64D2"></i>−65 to −70</span><span><i style="background:#B3C7EF"></i>−70 to −74</span><span><i style="background:#1F6B3F;background:#fff;border:3px solid #1F6B3F"></i>T1 seats</span></div>
+    </div>
+  </div>
+  <div class="foot"><span>SmartCheck · Digital Engineering Project II · plan: re-mounted board, evening of 7 Dec</span><span class="pg"></span></div>
+
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>ผมลองย้ายบอร์ดดูว่าแก้ปัญหาประตูได้ไหม ลองสามตำแหน่ง คือผนังหลัง เพดานกลางห้อง และผนังหลังติดใหม่</p><p>ผลคือทั้งสามตำแหน่ง จุดหน้าประตูยังแรงพอๆ กับที่นั่ง แก้ด้วยการย้ายบอร์ดไม่ได้</p><p>แต่ผนังหลังทำให้ทางเดินอ่อนกว่าในห้องประมาณ 9 dB จึงย้ายบอร์ดกลับไปที่เดิม และตั้งเกณฑ์ใหม่เป็น -74 dBm ทดสอบแล้วที่นั่งผ่าน ทางเดินไม่ผ่าน</p></aside>
+</section>
+
+<!-- 11 T3 impostor -->
+<section class="slide">
+  <div class="eyebrow">T3 · Impostor</div>
+  <h2>Nobody checked in as someone else</h2>
+  <div class="grid2" style="margin-top:38px;grid-template-columns:0.62fr 1.38fr">
+    <div>
+      <div class="card stat"><b class="ok">0 / 24</b><span>impostor attempts accepted</span><small>22 by face match · 2 by anti-spoofing</small></div>
+      <div class="card stat" style="margin-top:24px"><b class="ok">0 / 9</b><span>on 23 Nov (3 people, one account)</span></div>
+    </div>
+    <div class="card fig">
+      <div style="font-size:25px;font-weight:700">Face similarity of every attempt (ArcFace, best of 7 templates)</div>
+<!-- FIG:face -->
+<!-- /FIG:face -->
+      <p class="note">Own faces 0.46–0.83 · other people 0.01–0.29 · threshold 0.40. One accepted try during T3 (0.72) was the account owner herself and is not counted.</p>
+    </div>
+  </div>
+  <div class="foot"><span>SmartCheck · Digital Engineering Project II</span><span class="pg"></span></div>
+
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>T3 ลองเช็คชื่อแทนกัน คือใช้บัญชีเพื่อนแต่สแกนหน้าตัวเอง ไม่มีใครผ่านเลย 0 จาก 24 ครั้ง</p><p>22 ครั้งถูกปฏิเสธเพราะหน้าไม่ตรง อีก 2 ครั้งถูกจับว่าเป็นรูปปลอม และวันที่ 23 พฤศจิกายนก็ 0 จาก 9</p><p>กราฟแสดงว่าหน้าเจ้าของบัญชีได้คะแนน 0.46 ถึง 0.83 หน้าคนอื่นได้แค่ 0.01 ถึง 0.29 ห่างจากเกณฑ์ 0.40 ทั้งสองฝั่ง</p></aside>
+</section>
+
+<!-- 12 All evidence -->
+<section class="slide">
+  <div class="eyebrow">Evidence</div>
+  <h2>All results, by kind of evidence</h2>
+  <table style="margin-top:38px">
+    <tr><th style="width:22%">Kind</th><th style="width:44%">Result</th><th>Conditions</th></tr>
+    <tr><td><span class="pill ok">CLASSROOM</span></td><td><b>25 / 25</b> seat check-ins · mean <b>7.3 s</b></td><td>7 Dec · 5 students · COC401</td></tr>
+    <tr><td><span class="pill ok">CLASSROOM</span></td><td>Impostors <b>0 / 24</b> · corridor <b>0 / 14</b></td><td>7 Dec · same session</td></tr>
+    <tr class="bad"><td><span class="pill warn">CLASSROOM</span></td><td>Open doorway <b>10 / 28</b> accepted</td><td>7 Dec · cut-off −77 dBm</td></tr>
+    <tr><td><span class="pill ok">CLASSROOM</span></td><td>4 students <b>5.4–8.8 s</b>, all first try · impostors <b>0 / 9</b></td><td>23 Nov · own phones</td></tr>
+    <tr><td><span class="pill">LOAD TEST</span></td><td>30 check-ins at once, slowest answer <b>4.1 s</b>, 0 failures</td><td>20 Nov · laptop CPU · LFW photos, no phones</td></tr>
+    <tr><td><span class="pill grey">DATASET</span></td><td>FRR <b>0.84 %</b> · FAR <b>&lt; 0.001 %</b> at 0.40</td><td>LFW, 6,409 images · not classroom data</td></tr>
+  </table>
+  <div class="foot"><span>SmartCheck · Digital Engineering Project II</span><span class="pg"></span></div>
+
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>หน้านี้รวมผลทั้งหมด แยกตามประเภทหลักฐาน เพื่อให้เห็นว่าตัวเลขไหนมาจากไหน</p><p>สีเขียวคือทดสอบในห้องจริง ทั้งวันที่ 7 ธันวาคม และ 23 พฤศจิกายน แถวสีส้มคือปัญหาประตูที่ยังไม่ได้แก้</p><p>ส่วน load test เป็นการยิงพร้อมกัน 30 ครั้งบนโน้ตบุ๊ก ไม่ใช่มือถือจริง และ LFW เป็นชุดข้อมูลรูปสาธารณะ ไม่ใช่ข้อมูลในห้องเรียน</p></aside>
+</section>
+
+<!-- 12b Board security -->
+<section class="slide" id="s-security">
+  <div class="eyebrow">Board security · 8 Dec 2026</div>
+  <h2>The room key is now encrypted on the board</h2>
+  <div class="grid2" style="margin-top:38px;grid-template-columns:0.62fr 1.38fr">
+    <div>
+      <div class="card stat"><b class="ok">3 / 4</b><span>boards with ESP32 Flash Encryption on</span><small>Development mode · the 4th board not yet</small></div>
+      <div class="card stat" style="margin-top:24px"><b class="ok">0</b><span>key bytes or readable text in a full flash dump</span><small>checked on each encrypted board</small></div>
+    </div>
+    <ul class="dots" style="margin-top:-10px">
+      <li><b>Before:</b> anyone holding a board could copy the room key from its flash over USB, then make that room's codes.</li>
+      <li><b>Now:</b> the flash is encrypted with a key kept inside the chip that cannot be read back; JTAG debugging is off.</li>
+      <li><b>Still works:</b> check-ins passed through every encrypted board and the code counter carried on.</li>
+      <li><b>Still updatable:</b> Development mode keeps the boards reflashable (encrypted update), so the borrowed boards are not locked.</li>
+    </ul>
+  </div>
+  <div class="warnbar">Not done: Secure Boot. A board in someone's hands can still be reflashed with other firmware (not read). For deployment: Release mode + Secure Boot V2 (permanent).</div>
+  <div class="foot"><span>SmartCheck · Digital Engineering Project II</span><span class="pg"></span></div>
+
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>เรื่องความปลอดภัยของบอร์ด ก่อนหน้านี้ ถ้าใครได้บอร์ดไป ต่อสาย USB ก็ก็อปกุญแจห้องออกมาได้ แล้วสร้างรหัสของห้องนั้นเองได้</p><p>ตอนนี้เปิด Flash Encryption แล้ว 3 จาก 4 บอร์ด หน่วยความจำถูกเข้ารหัสด้วยกุญแจที่อยู่ในชิปและอ่านออกมาไม่ได้ ผมลองดึงข้อมูลทั้งหมดออกมาแล้ว ไม่เจอกุญแจหรือข้อความที่อ่านได้เลย</p><p>สิ่งที่ยังไม่ได้ทำคือ Secure Boot ถ้าได้บอร์ดไปยังลงโปรแกรมอื่นทับได้ แต่อ่านกุญแจไม่ได้ ถ้าใช้จริงควรเปิด Release mode กับ Secure Boot ซึ่งย้อนกลับไม่ได้</p></aside>
+</section>
+
+<!-- 13 Limitations -->
+<section class="slide" id="s-limits">
+  <div class="eyebrow">Limitations</div>
+  <h2>What the test did not solve</h2>
+  <div class="grid2" style="margin-top:40px">
+    <ul class="dots">
+      <li><b>Doorway:</b> an open doorway hears the board like the weakest seats; no single cut-off separates them, even after re-mounting.</li>
+      <li><b>Trust in the phone:</b> the phone reports the signal, so a modified app could send any value; a code relayed within seconds still passes the room check, but the face check still applies.</li>
+    </ul>
+    <ul class="dots">
+      <li><b>Scale:</b> one room, five students, one afternoon; the whole-class time is an estimate.</li>
+      <li><b>After the change:</b> the −74 dBm cut-off was checked at seat 6 and C6 only; the doors were not tried again.</li>
+      <li><b>Board in hand:</b> can still be reflashed (no Secure Boot); one board is not encrypted yet.</li>
+    </ul>
+  </div>
+  <div class="foot"><span>SmartCheck · Digital Engineering Project II</span><span class="pg"></span></div>
+
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>ข้อจำกัดที่ยังไม่ได้แก้มี 5 เรื่อง</p><p>หนึ่ง ประตูที่เปิดอยู่ แยกจากในห้องไม่ได้ สอง ระบบต้องเชื่อมือถือ ถ้ามีแอปดัดแปลง หรือส่งรหัสต่อให้เพื่อนภายในไม่กี่วินาที ด่านบอร์ดจะผ่าน แต่ยังต้องผ่านด่านหน้าอีกชั้น</p><p>สาม ทดสอบแค่ห้องเดียว 5 คน บ่ายเดียว สี่ เกณฑ์ใหม่ -74 ยังไม่ได้ลองที่ประตู และห้า บอร์ดยังลงโปรแกรมทับได้ และมีหนึ่งบอร์ดที่ยังไม่ได้เข้ารหัส</p></aside>
+</section>
+
+<!-- 14 Conclusion -->
+<section class="slide" id="s-conclusion">
+  <div class="eyebrow">Conclusion</div>
+  <h2>Room + face, with nothing to type</h2>
+  <div class="grid2" style="margin-top:40px">
+    <div class="card">
+      <p style="font-size:28px;line-height:1.45;color:var(--ink-2)">A check-in needs the board's <b>fresh signed code</b>, a <b>strong enough signal</b> and the student's <b>own face</b>. In a real classroom every seat check-in was recorded in about 7 s, no impostor was accepted and the corridor was rejected.</p>
+    </div>
+    <div>
+      <div class="pill">NEXT</div>
+      <ul class="dots" style="margin-top:10px">
+        <li>Tell the doorway from the room</li>
+        <li>A weeks-long trial with a whole class</li>
+        <li>Always-on hosting · background scanning</li>
+        <li>Wider anti-spoofing tests (ISO/IEC 30107-3)</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>SmartCheck · Digital Engineering Project II</span><span class="pg"></span></div>
+
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>สรุป การเช็คชื่อหนึ่งครั้งต้องมีครบสามอย่าง คือรหัสสดจากบอร์ด สัญญาณแรงพอ และหน้าของเจ้าของบัญชีเอง โดยไม่ต้องพิมพ์อะไรเลย</p><p>ในห้องเรียนจริง ทุกคนที่นั่งในห้องเช็คชื่อได้ในประมาณ 7 วินาที ไม่มีใครเช็คแทนกันได้ และจากทางเดินไม่ผ่าน</p><p>สิ่งที่ต้องทำต่อคือแยกประตูออกจากห้อง, ทดสอบทั้งห้องหลายสัปดาห์, ใช้เซิร์ฟเวอร์ที่เปิดตลอด และทดสอบรูปปลอมให้กว้างขึ้น</p></aside>
+</section>
+
+<!-- 14b Future work -->
+<section class="slide">
+  <div class="eyebrow">Future work</div>
+  <h2>What comes next</h2>
+  <div class="grid3" style="margin-top:44px">
+    <div class="card">
+      <div class="pill">ROOM PROOF &amp; SECURITY</div>
+      <ul class="dots" style="margin-top:12px">
+        <li>Tell the doorway from the room</li>
+        <li>Stronger relay protection</li>
+        <li>Secure Boot + Release-mode encryption on every board</li>
+      </ul>
+    </div>
+    <div class="card">
+      <div class="pill">EVALUATION</div>
+      <ul class="dots" style="margin-top:12px">
+        <li>A weeks-long trial with a whole class</li>
+        <li>Wider anti-spoofing tests (ISO/IEC 30107-3)</li>
+        <li>A commercially licensed face model</li>
+      </ul>
+    </div>
+    <div class="card">
+      <div class="pill">PRODUCT</div>
+      <ul class="dots" style="margin-top:12px">
+        <li>An iOS app</li>
+        <li>Always-on hosting · background scanning</li>
+        <li>Closing early and make-up classes</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>SmartCheck · Digital Engineering Project II</span><span class="pg"></span></div>
+
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>งานในอนาคตแบ่งเป็น 3 กลุ่ม</p><p>ด้านความปลอดภัย: แยกประตู, กันการส่งรหัสต่อให้แน่นขึ้น และเปิด Secure Boot ทุกบอร์ด</p><p>ด้านการประเมินผล: ทดลองทั้งห้องหลายสัปดาห์, ทดสอบรูปปลอมตามมาตรฐาน ISO 30107-3 และใช้โมเดลหน้าที่มีสิทธิ์ใช้เชิงพาณิชย์</p><p>ด้านผลิตภัณฑ์: แอป iOS, เซิร์ฟเวอร์ที่เปิดตลอด, สแกนเบื้องหลัง และรองรับปิดคาบก่อนเวลากับคาบชดเชย</p></aside>
+</section>
+
+<!-- 15 Demo -->
+<section class="slide dark" id="s-demo">
+  <h1 style="font-size:190px;line-height:1;margin-top:120px">DEMO</h1>
+  <div class="grid3" style="margin-top:70px">
+    <div style="background:#17366F;border:2px solid #2A4C8F;border-radius:22px;padding:30px"><div style="font-family:Prompt;font-weight:800;font-size:40px;color:#8FB0F5">01</div><div style="font-family:Prompt;font-weight:800;font-size:36px;margin-top:10px">Teacher opens</div><div style="font-size:24px;color:#A9BCE2;margin-top:8px">push to the phones</div></div>
+    <div style="background:#1F5BD8;border-radius:22px;padding:30px"><div style="font-family:Prompt;font-weight:800;font-size:40px;color:#DCE7FF">02</div><div style="font-family:Prompt;font-weight:800;font-size:36px;margin-top:10px">Live check-in</div><div style="font-size:24px;color:#DCE7FF;margin-top:8px">board → face → recorded</div></div>
+    <div style="background:#17366F;border:2px solid #2A4C8F;border-radius:22px;padding:30px"><div style="font-family:Prompt;font-weight:800;font-size:40px;color:#8FB0F5">03</div><div style="font-family:Prompt;font-weight:800;font-size:36px;margin-top:10px">Teacher view</div><div style="font-size:24px;color:#A9BCE2;margin-top:8px">live count · Excel</div></div>
+  </div>
+
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>ต่อไปขอสาธิตจริง 3 ขั้น</p><p>หนึ่ง อาจารย์กดเปิดคาบ ให้ดูว่ามือถือนักศึกษาได้แจ้งเตือน สอง เปิดแอปเช็คชื่อ ให้ดูว่าหาบอร์ดเอง สแกนหน้า แล้วบันทึก สาม กลับมาหน้าอาจารย์ ดูจำนวนคนที่เช็คแล้วแบบสด และส่งออก Excel</p><p>ก่อนเริ่ม เช็คว่าบอร์ดเสียบไฟ เซิร์ฟเวอร์เปิด และมือถือเปิด Bluetooth แล้ว</p></aside>
+</section>
+
+<!-- 16 Q&A -->
+<section class="slide dark" id="s-qa"><h1 style="font-size:190px;text-align:center;margin-top:330px">Q&amp;A</h1>
+
+
+  <aside class="notes"><div class="nh">บทพูด · กด N เพื่อซ่อน</div><p>ขอบคุณครับ ยินดีรับคำถามครับ</p><p>คำถามที่น่าจะเจอ: ทำไมไม่ใช้ QR หรือรหัสห้อง ตอบว่ารหัสที่อ่านด้วยตาส่งต่อให้คนนอกห้องได้ / ถ้าเพื่อนส่งรหัสบอร์ดให้ ตอบว่าต้องภายใน 12 วินาที และยังต้องผ่านหน้าตัวเองในบัญชีตัวเอง / ทำไมไม่ใช้ GPS ตอบว่าในอาคารไม่แม่นและปลอมได้</p></aside>
+</section>
+
+<button id="homeBtn" type="button" title="Back to the contents (H)" aria-label="Back to the contents">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M10 19.5v-5h4v5"/></svg>
+  Contents
+</button>
+</div>
+<div id="progress"></div>
+
+<script>
+/* ---------- deck: scale, keys, page numbers ---------- */
+const stage = document.getElementById('stage');
+const slides = [...document.querySelectorAll('.slide')];
+let cur = 0;
+function fit() {
+  const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+  stage.style.transform = `translate(${(innerWidth - 1920 * s) / 2}px, ${(innerHeight - 1080 * s) / 2}px) scale(${s})`;
+  window.deckScale = s;
+  window.dispatchEvent(new Event('deckresize'));
+}
+slides.forEach((el, i) => { const pg = el.querySelector('.pg'); if (pg) pg.textContent = String(i + 1).padStart(2, '0'); });
+function show(i) {
+  cur = Math.max(0, Math.min(slides.length - 1, i));
+  slides.forEach((el, k) => el.classList.toggle('active', k === cur));
+  document.getElementById('progress').style.width = ((cur + 1) / slides.length * 100) + '%';
+  history.replaceState(null, '', '#' + (cur + 1));
+  homeBtn.classList.toggle('on', cur !== 0 && slides[cur] !== agenda);
+  window.dispatchEvent(new CustomEvent('slidechange', { detail: slides[cur] }));
+}
+/* contents slide: each topic jumps to its first slide; the home button and H come back */
+const agenda = document.getElementById('s-agenda');
+const homeBtn = document.getElementById('homeBtn');
+const goHome = () => show(slides.indexOf(agenda));
+homeBtn.addEventListener('click', goHome);
+agenda.querySelectorAll('[data-go]').forEach(b => {
+  const start = slides.indexOf(document.getElementById(b.dataset.go));
+  let end = start;   // the topic runs until the next topic's first slide
+  const next = b.nextElementSibling && document.getElementById(b.nextElementSibling.dataset.go);
+  end = next ? slides.indexOf(next) - 1 : slides.length - 1;
+  const p = n => String(n + 1).padStart(2, '0');
+  b.querySelector('.pp').textContent = end > start ? `p. ${p(start)}–${p(end)}` : `p. ${p(start)}`;
+  b.addEventListener('click', () => show(start));
+});
+addEventListener('keydown', e => {
+  const s = slides[cur];
+  if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) {
+    if (s.stepNext && s.stepNext()) { e.preventDefault(); return; }
+    show(cur + 1); e.preventDefault();
+  } else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) {
+    if (s.stepPrev && s.stepPrev()) { e.preventDefault(); return; }
+    show(cur - 1); e.preventDefault();
+  } else if (e.key === 'n' || e.key === 'N') document.body.classList.toggle('shownotes');
+  else if (e.key === 'h' || e.key === 'H') goHome();
+  else if (e.key === 'Home') show(0);
+  else if (e.key === 'End') show(slides.length - 1);
+  else if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+});
+addEventListener('resize', fit);
+fit();
+show((parseInt(location.hash.slice(1), 10) || 1) - 1);
+</script>
+
+<!--THREE-->
+<script>
+/* Survey values (median RSSI of board A, dBm; evening of 7 Dec, OPPO CPH2339, doors closed). Filled by build.py. */
+window.SURVEY = /*DATA:survey*/{}/*END*/;
+</script>
+<script type="module">
+/* ---------- 3D room: COC401 ---------- */
+const THREE = await import(URL.createObjectURL(new Blob([document.getElementById('three-src').textContent], { type: 'text/javascript' })));
+const host = document.getElementById('room3d');
+const slide = document.getElementById('slide3d');
+const W = 7.95, D = 8.97, H = 2.57;
+// survey-page plan pixels (room-6601.jpg) -> metres; x right, z towards the back of the room
+const mx = px => (px - 128) / 1035 * W - W / 2;
+const mz = py => (py - 72) / 980 * D - D / 2;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+host.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#EEF2F8');
+scene.fog = new THREE.Fog('#EEF2F8', 38, 85);
+const camera = new THREE.PerspectiveCamera(42, 1150 / 740, 0.1, 100);
+scene.add(new THREE.HemisphereLight('#ffffff', '#c9d2e3', 1.6));
+const sun = new THREE.DirectionalLight('#ffffff', 1.5);
+sun.position.set(6, 12, 4); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12 });
+scene.add(sun);
+
+const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
+function box(w, h, d, color, x, y, z, opts = {}) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), opts.material || mat(color));
+  m.position.set(x, y, z); m.castShadow = opts.cast !== false; m.receiveShadow = true; scene.add(m); return m;
+}
+// floors
+box(W, 0.04, D, '#F5F2EC', 0, -0.02, 0, { cast: false });
+box(W, 0.26, D, '#C3C9D4', 0, -0.17, 0, { cast: false });           // floor slab under 401
+// walls: see-through so the room stays readable from any side
+const wallMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.34, roughness: 1, depthWrite: false });
+const bldMat = new THREE.MeshStandardMaterial({ color: '#F4F6FA', transparent: true, opacity: 0.6, roughness: 1, depthWrite: false });
+const edgeMat = new THREE.LineBasicMaterial({ color: '#7F8BA3' });
+function wall(x0, z0, x1, z1, y0 = 0, y1 = H, m0 = wallMat) {
+  const len = Math.hypot(x1 - x0, z1 - z0), t = 0.12;
+  const g = new THREE.BoxGeometry(Math.abs(x1 - x0) || t, y1 - y0, Math.abs(z1 - z0) || t);
+  const m = new THREE.Mesh(g, m0); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); scene.add(m);
+  const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), edgeMat); e.position.copy(m.position); scene.add(e);
+  return len;
+}
+
+/* ---- the rest of the 4th floor, from the building's floor-plan sign (approximate). Sign pixels -> metres,
+   scaled so that room 401 on the sign is 7.95 m deep (60.8 px/m) and 8.97 m long (52.6 px/m). ---- */
+const X = py => -W / 2 - (595 - py) / 60.8, Z = px => -D / 2 + (720 - px) / 52.6;
+const CORR_X = (X(480) + X(595)) / 2;
+await document.fonts.load('700 120px "IBM Plex Sans"');
+function floorText(text, sub, x, z, w) {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const g = c.getContext('2d');
+  g.fillStyle = '#6A7690'; g.textAlign = 'center';
+  g.font = '700 230px "IBM Plex Sans", sans-serif'; g.fillText(text, 512, sub ? 250 : 330);
+  if (sub) { g.font = '600 110px "IBM Plex Sans", sans-serif'; g.fillText(sub, 512, 420); }
+  const t = new THREE.CanvasTexture(c); t.anisotropy = 8;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 2), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, 0.01, z); scene.add(m);
+}
+// floors: [sign x0, x1, y0, y1, colour, number, name, text width m]
+for (const [x0, x1, y0, y1, c, n, s, tw] of [
+  [255, 1205, 480, 595, '#DCE1E9'], [1205, 1540, 465, 595, '#DCE1E9'],          // corridor
+  [725, 1205, 85, 480, '#DCE1E9'],                                              // stair hall
+  [150, 255, 243, 595, '#E2E5EA', 'Fire', 'stairs', 1.7],
+  [255, 510, 243, 480, '#E6EAF0', 'WC', '', 2.2], [510, 725, 243, 480, '#E6EAF0', 'WC', '', 2.2],
+  [1205, 1320, 360, 465, '#ECEEF2'], [1320, 1540, 360, 465, '#ECEEF2'],
+  [1540, 1900, 360, 595, '#ECEEF2', '405', 'Server room', 3.4],
+  [720, 1043, 595, 1080, '#ECEEF2', '402', 'Staff office', 3.8],
+  [1043, 1353, 595, 1080, '#ECEEF2', '403', 'Storage', 3.8],
+  [1353, 1905, 595, 1085, '#ECEEF2', '404', 'Hardware lab', 4.6],
+]) {
+  const xa = X(y0), xb = X(y1), za = Z(x0), zb = Z(x1);
+  box(Math.abs(xb - xa), 0.3, Math.abs(zb - za), c, (xa + xb) / 2, -0.16, (za + zb) / 2, { cast: false });
+  if (n) floorText(n, s, (xa + xb) / 2, (za + zb) / 2, tw);
+}
+// walls along a sign row (constant y) or column (constant x), with door openings [from, to] in sign pixels
+function wallRow(py, a, b, gaps = []) {
+  let p = a;
+  for (const [g0, g1] of gaps) { wall(X(py), Z(p), X(py), Z(g0), 0, H, bldMat); wall(X(py), Z(g0), X(py), Z(g1), 2.1, H, bldMat); p = g1; }
+  wall(X(py), Z(p), X(py), Z(b), 0, H, bldMat);
+}
+function wallCol(px, a, b, gaps = []) {
+  let p = a;
+  for (const [g0, g1] of gaps) { wall(X(p), Z(px), X(g0), Z(px), 0, H, bldMat); wall(X(g0), Z(px), X(g1), Z(px), 2.1, H, bldMat); p = g1; }
+  wall(X(p), Z(px), X(b), Z(px), 0, H, bldMat);
+}
+wallRow(595, 720, 1905, [[735, 850], [1225, 1310], [1415, 1530]]);   // corridor / 402-404 (doors)
+wallRow(1080, 720, 1905);
+wallRow(480, 255, 725, [[285, 335], [385, 435], [660, 710]]);       // corridor / WC
+wallRow(465, 1205, 1540, [[1240, 1300]]);
+wallRow(243, 150, 725); wallRow(85, 725, 1205); wallRow(243, 1065, 1205); wallRow(360, 1205, 1900);
+wallRow(595, 150, 248); wallRow(375, 255, 362);
+wallCol(150, 243, 595); wallCol(255, 243, 595, [[495, 585]]); wallCol(362, 375, 480); wallCol(510, 243, 480);
+wallCol(725, 85, 480); wallCol(1065, 85, 243, [[130, 200]]); wallCol(1205, 85, 465); wallCol(1320, 360, 465);
+wallCol(1540, 465, 595, [[475, 585]]); wallCol(1900, 360, 595); wallCol(1905, 595, 1085);
+wallCol(1043, 595, 1080); wallCol(1353, 595, 1080);
+// lift core
+box(X(243) - X(85) - 0.3, H, Z(1065) - Z(1205) - 0.3, '#B9C1CE', (X(85) + X(243)) / 2, H / 2, (Z(1065) + Z(1205)) / 2);
+// main stairs: two flights and a half landing (storey 2.57 m, 9 risers per flight)
+{
+  const za = Z(940), zl = Z(1075), tread = (za - zl) / 9, rise = H / 18;
+  const f1 = [X(465), X(354)], f2 = [X(354), X(243)], wf = f1[0] - f1[1];
+  for (let k = 0; k < 9; k++) {
+    const h1 = (k + 1) * rise, h2 = H / 2 + (k + 1) * rise;
+    box(wf, h1, tread, '#CBD1DC', (f1[0] + f1[1]) / 2, h1 / 2, za - (k + 0.5) * tread);
+    box(f2[0] - f2[1], h2, tread, '#CBD1DC', (f2[0] + f2[1]) / 2, h2 / 2, zl + (k + 0.5) * tread);
+  }
+  const zr = Z(1205);
+  box(X(465) - X(243), H / 2, zl - zr, '#C3CAD6', (X(465) + X(243)) / 2, H / 4, (zl + zr) / 2);   // landing
+}
+const L = -W / 2, R = W / 2, F = -D / 2, B = D / 2;
+const fd = [mz(170), mz(292)], bd = [mz(922), mz(1020)];          // front and back door openings
+wall(L, F, R, F); wall(L, B, R, B); wall(R, F, R, B);
+wall(L, F, L, fd[0]); wall(L, fd[1], L, bd[0]); wall(L, bd[1], L, B);
+wall(L, fd[0], L, fd[1], 2.1, H); wall(L, bd[0], L, bd[1], 2.1, H);   // above the doors
+// windows on the right wall
+const glass = new THREE.MeshStandardMaterial({ color: '#8FB3E8', transparent: true, opacity: 0.45, roughness: 0.2 });
+box(0.04, 1.5, mz(1000) - mz(150), null, R - 0.07, 1.55, (mz(150) + mz(1000)) / 2, { material: glass, cast: false });
+// screen at the front
+box(mx(810) - mx(510), 1.3, 0.04, '#2A3348', (mx(510) + mx(810)) / 2, 1.55, F + 0.08);
+// desks, chairs
+const deskMat = mat('#FFFFFF'), legMat = mat('#9A6A3B'), chairMat = mat('#2B3A55'), monMat = mat('#1C2230');
+for (const y0 of [305, 445, 585, 725, 865]) for (const x0 of [220, 713]) {
+  const cx = mx(x0 + 193.5), cz = mz(y0 + 30), w = mx(x0 + 387) - mx(x0), d = mz(y0 + 60) - mz(y0);
+  box(w, 0.04, d, null, cx, 0.75, cz, { material: deskMat });
+  box(w, 0.72, 0.04, null, cx, 0.37, cz - d / 2 + 0.03, { material: legMat });
+  for (const k of [-1, 0, 1]) box(0.42, 0.32, 0.04, null, cx + k * w / 3, 0.97, cz - d / 4, { material: monMat });
+}
+const cols = [290, 415, 540, 785, 910, 1035], rows = [385, 525, 665, 805, 945];
+const seats = {};
+rows.forEach((py, r) => cols.forEach((px, c) => {
+  const id = String(r * 6 + c + 1); seats[id] = new THREE.Vector3(mx(px), 0, mz(py));
+  box(0.42, 0.05, 0.42, null, mx(px), 0.46, mz(py), { material: chairMat });
+  box(0.42, 0.42, 0.05, null, mx(px), 0.7, mz(py) + 0.2, { material: chairMat });
+}));
+// people
+function person(pos, color, h = 1.25, standing = false) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, standing ? 0.85 : 0.45, 6, 12), mat(color));
+  body.position.y = standing ? 0.62 + 0.25 : 0.82; body.castShadow = true; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 20, 16), mat('#F0C9A6'));
+  head.position.y = standing ? 1.62 : 1.33; head.castShadow = true; g.add(head);
+  const phone = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.15, 0.02), mat('#111'));
+  phone.position.set(0.12, standing ? 1.25 : 1.0, -0.22); phone.rotation.x = -0.5; g.add(phone);
+  g.position.copy(pos); scene.add(g); return g;
+}
+const T1 = ['1', '3', '13', '24', '30'];
+T1.forEach(id => person(seats[id], '#1F5BD8'));
+const teacherPos = new THREE.Vector3(mx(400), 0, mz(200));
+const teacher = person(teacherPos, '#0F2A5C', 1.7, true); teacher.rotation.y = Math.PI * 0.85;
+box(0.9, 0.75, 0.45, '#9A6A3B', mx(345), 0.375, mz(175));      // teacher's desk (from the plan)
+const P = {
+  O1: new THREE.Vector3(mx(45), 0, mz(330)), O2: new THREE.Vector3(mx(45), 0, mz(900)),
+  // C3, C6, C10: 3, 6, 10 m from the front door on the line the owner drew on the 4th-floor plan
+  // (across the corridor, through the stair hall towards the lift): 7.65 m away from the wall per 5.0 m towards the front
+  ...Object.fromEntries([3, 6, 10].map(d => ['C' + d, new THREE.Vector3(L - d * 0.837, 0, (fd[0] + fd[1]) / 2 - d * 0.547)])),
+  F: new THREE.Vector3(mx(660), 0, mz(245)), FL: new THREE.Vector3(mx(200), 0, mz(140)),
+  BL: new THREE.Vector3(mx(190), 0, mz(1010)), BR: new THREE.Vector3(mx(1070), 0, mz(1010)),
+};
+['O1', 'O2', 'C6'].forEach(k => person(P[k], '#E8873E', 1.7, true).rotation.y = Math.PI / 2);
+// boards: A on the back wall at 1.98 m, B on the window wall (height not recorded)
+function board(pos, rotY) {
+  const g = new THREE.Group();
+  const b = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 0.05), mat('#D9480F')); g.add(b);
+  const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.18), mat('#222')); ant.position.set(0.05, -0.12, 0.02); g.add(ant);
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 12), new THREE.MeshBasicMaterial({ color: '#FF7A3D' }));
+  glow.position.set(0, 0, 0.04); g.add(glow);
+  g.position.copy(pos); g.rotation.y = rotY; scene.add(g); return g;
+}
+const A = new THREE.Vector3(mx(650), 1.98, B - 0.09), Bpos = new THREE.Vector3(R - 0.09, 1.5, mz(300));
+board(A, Math.PI); board(Bpos, -Math.PI / 2);
+// signal: expanding shells from board A
+const waves = [0, 1, 2].map(i => {
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 96),
+    new THREE.MeshBasicMaterial({ color: '#1F5BD8', transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }));
+  m.rotation.x = -Math.PI / 2; m.position.set(A.x, 0.02, A.z); m.userData.phase = i / 3; scene.add(m); return m;
+});
+const halo = new THREE.Mesh(new THREE.SphereGeometry(0.22, 24, 16),
+  new THREE.MeshBasicMaterial({ color: '#FF7A3D', transparent: true, opacity: 0.25, depthWrite: false }));
+halo.position.copy(A); scene.add(halo);
+// a disc on the floor at every surveyed point
+const discGeo = new THREE.CircleGeometry(0.16, 32);
+
+/* labels: HTML pills projected from 3D every frame */
+const labels = [];
+function label(text, pos, cls = '', color) {
+  const el = document.createElement('div'); el.className = 'lbl ' + cls; el.innerHTML = text;
+  if (color) el.style.background = color;
+  host.appendChild(el); const l = { el, pos: pos.clone(), cls }; labels.push(l); return l;
+}
+const col = v => v >= -65 ? '#1F4693' : v >= -70 ? '#2D64D2' : v >= -74 ? '#7E9CD8' : '#D9480F';
+const S = window.SURVEY || {};
+const rssiLabels = [];
+for (const [id, v] of Object.entries(S)) {
+  const base = seats[id] || P[id]; if (!base) continue;
+  const p = base.clone(); p.y = seats[id] ? 1.55 : 2.0;
+  rssiLabels.push(label(`${id} · ${v}`, p, 'rssi', col(v)));
+  const disc = new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ color: col(v) }));
+  disc.rotation.x = -Math.PI / 2; disc.position.set(base.x, 0.025, base.z); scene.add(disc);
+}
+const roleA = label('Board A · 1.98 m', A.clone().add(new THREE.Vector3(0, 0.35, 0)), 'role');
+const roleB = label('Board B', Bpos.clone().add(new THREE.Vector3(0, 0.35, 0)), 'role');
+const roleT = label('Teacher', teacherPos.clone().add(new THREE.Vector3(0, 2.05, 0)), 'role');
+const roleC = label('Corridor', new THREE.Vector3(CORR_X, 0.1, 3.5), 'role');
+const roleS = label('Stairs', new THREE.Vector3(X(354), 2.2, Z(1010)), 'role');
+const roleLift = label('Lift', new THREE.Vector3(X(164), 2.9, Z(1135)), 'role');
+
+/* tour stops */
+const v = (x, y, z) => new THREE.Vector3(x, y, z);
+const sv = id => (S[id] !== undefined ? S[id] + ' dBm' : '–');
+const STOPS = [
+  { t: 'Room COC401', d: '7.95 × 8.97 m, 2.57 m high, 30 seats in 10 rows. Two doors open onto the corridor on the left; windows on the right.',
+    kv: ['30 seats', '2 doors', '2 boards'], pos: v(9.5, 15.5, 12.5), at: v(-3.2, 0, -3.6) },
+  { t: 'Board A · back wall', d: 'ESP32 at 1.98 m on the back wall, +9 dBm. Broadcasts a signed code every 5 s. Its signal decides "in the room".',
+    kv: ['cut-off −74 dBm', 'code ≤ 12 s'], pos: v(2.6, 3.6, 0.4), at: v(0.03, 1.2, 4.2) },
+  { t: 'Board B · window wall', d: 'Also broadcasts the room code, but has no cut-off: on 4 Dec its signal reached the corridor as strongly as the weakest seats.',
+    kv: ['no cut-off'], pos: v(0.6, 2.4, -0.1), at: v(3.9, 1.4, -2.4) },
+  { t: 'Teacher', d: 'Opens the class from the phone at the front of the room; students\' phones get a notification in about 1 s.',
+    kv: ['on-time 5/10/15 min'], pos: v(1.6, 3.4, 1.2), at: v(-1.9, 0.9, -3.3) },
+  { t: 'T1 · Seats 1, 3, 13, 24, 30', d: 'Five students checked in together, changed seats, five rounds. Every seat check-in was recorded.',
+    kv: ['25 / 25', 'mean 7.3 s', `seat 24: ${sv('24')}`], pos: v(3.2, 4.6, 4.6), at: v(-0.4, 0.6, 0.2) },
+  { t: 'T2 · Outside the open doors', d: 'O1 and O2 stand just outside the doors. Their signal is as strong as the weakest seats, so some check-ins passed.',
+    kv: [`O1 ${sv('O1')}`, `O2 ${sv('O2')}`, '10 / 28 accepted'], warn: true, pos: v(1.8, 6.4, 1.6), at: v(-4.4, 0.2, 0.4) },
+  { t: 'T2 · Corridor C6', d: 'Six metres from the front door, across the corridor in the stair hall. Every check-in from here was rejected.',
+    kv: [`C6 ${sv('C6')}`, '0 / 14 accepted'], pos: v(-14.5, 13.5, 0.5), at: v(-7.8, 0, -6.4) },
+];
+let stop = 0, anim = null;
+const list = document.getElementById('stopList');
+STOPS.forEach((s, i) => { const li = document.createElement('li'); li.innerHTML = `<b>${i + 1}</b>${s.t}`; li.onclick = () => go(i); list.appendChild(li); });
+const look = { pos: STOPS[0].pos.clone(), at: STOPS[0].at.clone() };
+function go(i, instant = false) {
+  stop = Math.max(0, Math.min(STOPS.length - 1, i)); const s = STOPS[stop];
+  document.getElementById('stopNo').textContent = `STOP ${stop + 1} / ${STOPS.length}`;
+  document.getElementById('stopTitle').textContent = s.t;
+  document.getElementById('stopText').textContent = s.d;
+  document.getElementById('stopKv').innerHTML = s.kv.map(k => `<span class="pill${s.warn ? ' warn' : ''}">${k}</span>`).join('');
+  [...list.children].forEach((li, k) => li.classList.toggle('on', k === stop));
+  orbit.yaw = 0; orbit.pitch = 0;
+  if (instant) { look.pos.copy(s.pos); look.at.copy(s.at); anim = null; return; }
+  anim = { t0: performance.now(), dur: 1700, p0: look.pos.clone(), a0: look.at.clone(), p1: s.pos, a1: s.at };
+}
+slide.stepNext = () => { if (stop < STOPS.length - 1) { go(stop + 1); return true; } return false; };
+slide.stepPrev = () => { if (stop > 0) { go(stop - 1); return true; } return false; };
+
+/* drag to look around the current stop */
+const orbit = { yaw: 0, pitch: 0, drag: null };
+host.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; orbit.drag = { x: e.clientX, y: e.clientY, yaw: orbit.yaw, pitch: orbit.pitch }; host.style.cursor = 'grabbing'; host.setPointerCapture(e.pointerId); });
+host.addEventListener('pointermove', e => { if (!orbit.drag) return; orbit.yaw = orbit.drag.yaw - (e.clientX - orbit.drag.x) * 0.006; orbit.pitch = Math.max(-0.6, Math.min(0.6, orbit.drag.pitch + (e.clientY - orbit.drag.y) * 0.004)); });
+host.addEventListener('pointerup', () => { orbit.drag = null; host.style.cursor = 'grab'; });
+let showRssi = true;
+document.getElementById('rssiToggle').onclick = () => { showRssi = !showRssi; document.getElementById('rssiToggle').textContent = 'Signal values: ' + (showRssi ? 'on' : 'off'); };
+
+function size() {
+  renderer.setPixelRatio(Math.min(3, (window.devicePixelRatio || 1) * (window.deckScale || 1)));
+  renderer.setSize(1150, 740, false); renderer.domElement.style.width = '1150px'; renderer.domElement.style.height = '740px';
+}
+addEventListener('deckresize', size); size();
+const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const tmp = new THREE.Vector3();
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (!slide.classList.contains('active')) return;
+  if (anim) {
+    const k = Math.min(1, (now - anim.t0) / anim.dur), e = ease(k);
+    look.pos.lerpVectors(anim.p0, anim.p1, e); look.at.lerpVectors(anim.a0, anim.a1, e);
+    // lift the path a little so the camera does not pass through walls
+    look.pos.y += Math.sin(Math.PI * k) * 2.2;
+    if (k >= 1) anim = null;
+  }
+  const off = look.pos.clone().sub(look.at);
+  const sph = new THREE.Spherical().setFromVector3(off);
+  sph.theta += orbit.yaw; sph.phi = Math.max(0.15, Math.min(1.55, sph.phi + orbit.pitch));
+  camera.position.copy(look.at).add(new THREE.Vector3().setFromSpherical(sph));
+  camera.lookAt(look.at);
+  for (const w of waves) {
+    const p = ((now / 3600) + w.userData.phase) % 1;
+    w.scale.setScalar(0.3 + p * 9); w.material.opacity = 0.55 * (1 - p);
+  }
+  halo.scale.setScalar(1 + 0.35 * Math.sin(now / 300));
+  renderer.render(scene, camera);
+  const near = new Set();
+  if (stop === 4) T1.forEach(id => near.add(id));
+  if (stop === 5) ['O1', 'O2', 'BL', 'FL'].forEach(id => near.add(id));
+  if (stop === 6) near.add('C6');
+  for (const l of labels) {
+    tmp.copy(l.pos).project(camera);
+    const vis = tmp.z < 1 && Math.abs(tmp.x) < 1.05 && Math.abs(tmp.y) < 1.05 && (l.cls !== 'rssi' || showRssi);
+    l.el.style.display = vis ? '' : 'none';
+    if (!vis) continue;
+    l.el.style.left = ((tmp.x + 1) / 2 * 1150) + 'px'; l.el.style.top = ((1 - tmp.y) / 2 * 740) + 'px';
+    if (l.cls === 'rssi') l.el.classList.toggle('dim', near.size > 0 && !near.has(l.el.textContent.split(' ·')[0]));
+  }
+}
+go(0, true);
+addEventListener('slidechange', e => { if (e.detail === slide) size(); });
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

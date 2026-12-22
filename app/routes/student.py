@@ -192,7 +192,11 @@ def account():
         enrolled = _enrollment_status()["is_enrolled"]
     except EnrollmentStatusUnavailable:
         enrolled = None   # the page still opens; it says the status could not be read
-    user = user_read.result() or {}
+    user = user_read.result()
+    if not user:
+        # Deleted while logged in: log out instead of a broken page (2026-12-09).
+        from app.routes.auth import end_session
+        return end_session()
     from app.services import academic
     try:
         study = academic.profile(user)   # faculty / major / year, read-only for students

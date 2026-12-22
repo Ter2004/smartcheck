@@ -106,6 +106,43 @@ class AccountRecheckTests(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
         self.assertFalse(response.json["ok"])
 
+    def test_deleted_or_retired_by_admin_is_logged_out_at_once(self):
+        """Revoked in this process: no waiting for the 5-minute re-check, no database read (2026-12-09)."""
+        self.addCleanup(auth.unrevoke_sessions, "u1")
+        self.login(checked_ago=10)
+        auth.revoke_sessions("u1")
+        response = self.client.get("/page")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.location.endswith("/login"))
+        self.assertFalse(self.logged_in())
+        self.assertEqual(self.users.reads, 0)
+        self.login(checked_ago=10)
+        self.assertEqual(self.client.post("/api/thing", json={}).status_code, 401)
+
+    def test_account_page_of_a_deleted_student_logs_out_instead_of_crashing(self):
+        from app.models import user_model
+        with self.client.session_transaction() as session:
+            session.update(user_id="u1", user_role="student")
+            session[auth.ACTIVE_CHECKED_KEY] = time.time()
+        with patch.object(user_model, "get_user_by_id", return_value=None), \
+                patch.object(student, "_enrollment_status", return_value={"is_enrolled": False}):
+            response = self.client.get("/student/account")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.location.endswith("/login"))
+        self.assertFalse(self.logged_in())
+
+    def test_missing_users_row_reads_as_none(self):
+        from app.models import user_model
+        with patch.object(user_model, "supabase_admin", Users(None)):
+            self.assertIsNone(user_model.get_user_by_id("gone"))
+
+    def test_restored_account_is_not_logged_out(self):
+        auth.revoke_sessions("u1")
+        auth.unrevoke_sessions("u1")
+        self.login(checked_ago=10)
+        self.assertEqual(self.client.get("/page").status_code, 200)
+        self.assertTrue(self.logged_in())
+
     def test_unreachable_database_keeps_the_login_and_asks_again(self):
         self.users.fail = True
         self.login(checked_ago=auth.ACTIVE_RECHECK_S + 1)

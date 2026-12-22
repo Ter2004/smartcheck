@@ -73,7 +73,7 @@
         </thead>
         <tbody class="divide-y divide-slate-100">
         {% for c in g.sections %}
-        <tr class="hover:bg-slate-50 transition-colors">
+        <tr class="hover:bg-slate-50 transition-colors" data-course="{{ c.id }}">
             <td class="px-5 py-3">
                 {% if c.section %}
                     <span class="text-xs font-medium bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md">sec {{ c.section }}</span>
@@ -222,6 +222,10 @@
 .course-card { transition: box-shadow .2s ease-out, transform .2s ease-out; }
 .course-card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px -6px rgb(45 100 210 / 22%); }
 .course-card table { border-radius: 0 0 .75rem .75rem; overflow: hidden; }
+/* The sec just added (?at=): a soft highlight that fades after a few seconds. */
+tr.row-new { animation: row-new 3s ease-out both; }
+@keyframes row-new { 0%, 50% { background: var(--sc-primary-lt, #e8efff); } 100% { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { tr.row-new { animation: none; background: var(--sc-primary-lt, #e8efff); } }
 @keyframes cc-rise { from { opacity:0; transform: translateY(8px); } to { opacity:1; transform:none; } }
 @keyframes cc-fade { from { opacity:0; } to { opacity:1; } }
 @keyframes cc-pop  { from { opacity:0; transform: translateY(8px) scale(.97); } to { opacity:1; transform:none; } }
@@ -499,6 +503,21 @@ document.querySelectorAll('[data-add-course]').forEach(b =>
 
     const [fac, major] = location.hash.startsWith('#tab-') ? location.hash.slice(5).split('.') : [];
     select(fac, major);
+
+    // ?at=<course id> (after "+ เพิ่ม Sec"): scroll to that sec in the open tab and mark it.
+    // The parameter is dropped from the URL so a reload does not mark it again.
+    const url = new URL(location.href);
+    const at = url.searchParams.get('at');
+    if (at) {
+        url.searchParams.delete('at');
+        history.replaceState(null, '', url.pathname + url.search + location.hash);
+        const row = [...document.querySelectorAll('.fac-body tr[data-course]')]
+            .find(r => r.dataset.course === at && r.offsetParent !== null);   // the copy in the open tab
+        if (row) {
+            row.classList.add('row-new');
+            row.closest('.course-card').scrollIntoView({block: 'center'});
+        }
+    }
 })();
 
 // Search box: while there is text, the faculty tabs step aside for every matching

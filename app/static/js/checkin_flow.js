@@ -119,6 +119,62 @@ class CheckinFlow {
     // ...and for at least this long. Time, not a frame count alone, so a slow phone does not wait longer.
     static READY_MS = 700;
 
+    // The face must sit inside the oval drawn on screen (2026-12-09). Before, the oval was only
+    // drawn: the checks looked at the camera picture, so a face half outside the oval could pass.
+    static OVAL_GUIDE = true;   // false = the old checks only (rollback switch)
+    static OVAL_START = 1.06;   // to start the count: whole outline inside the ring line (hole x 1.06)
+    static OVAL_KEEP  = 1.12;   // once counting: may drift a little past the ring before it restarts
+    // MediaPipe FaceMesh outline points (forehead -> cheek -> chin -> cheek).
+    static FACE_OUTLINE = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377,
+                           152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
+
+    /**
+     * Where the face sits against the oval on screen. lm = FaceMesh points (camera picture, 0..1,
+     * not mirrored); vw/vh = camera picture size; box = the video element on screen; oval = the hole
+     * {cx, cy, rx, ry} on screen. The preview is object-fit: cover (may cut the sides) and mirrored.
+     * worst: outline point furthest out, in oval radii (1 = on the hole edge); inView: the whole
+     * outline is in the shown picture; dx/dy: face centre offset in oval radii (+ = right/down on
+     * screen); fill: face height / oval height.
+     */
+    static ovalFit(lm, vw, vh, box, oval) {
+        const scale = Math.max(box.width / vw, box.height / vh);
+        const dispW = vw * scale, dispH = vh * scale;
+        const left = box.left + (box.width - dispW) / 2, top = box.top + (box.height - dispH) / 2;
+        let worst = 0, inView = true, sumX = 0, sumY = 0, minY = Infinity, maxY = -Infinity;
+        for (const i of CheckinFlow.FACE_OUTLINE) {
+            const x = left + (1 - lm[i].x) * dispW;   // mirrored preview
+            const y = top + lm[i].y * dispH;
+            worst = Math.max(worst, Math.hypot((x - oval.cx) / oval.rx, (y - oval.cy) / oval.ry));
+            if (x < box.left || x > box.left + box.width || y < box.top || y > box.top + box.height) inView = false;
+            sumX += x; sumY += y;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+        }
+        const n = CheckinFlow.FACE_OUTLINE.length;
+        return {worst, inView, dx: (sumX / n - oval.cx) / oval.rx, dy: (sumY / n - oval.cy) / oval.ry,
+                fill: (maxY - minY) / (2 * oval.ry)};
+    }
+
+    /** The video box and the oval hole on screen now, or null when they cannot be measured. */
+    static ovalLayout(video, svg, hole) {
+        if (typeof video?.getBoundingClientRect !== 'function' || typeof svg?.getScreenCTM !== 'function'
+            || typeof hole?.getAttribute !== 'function') return null;
+        const box = video.getBoundingClientRect();
+        const m = svg.getScreenCTM();
+        if (!m || !box || !(box.width > 0) || !(box.height > 0) || !(video.videoWidth > 0) || !(video.videoHeight > 0)) return null;
+        const attr = k => Number(hole.getAttribute(k));
+        const oval = {cx: m.a * attr('cx') + m.e, cy: m.d * attr('cy') + m.f, rx: m.a * attr('rx'), ry: m.d * attr('ry')};
+        if (![oval.cx, oval.cy, oval.rx, oval.ry].every(Number.isFinite) || !(oval.rx > 0) || !(oval.ry > 0)) return null;
+        return {box, oval};
+    }
+
+    /** What to tell the student when the face is not inside the oval (directions as seen on the mirrored screen). */
+    static ovalHint(fit) {
+        if (fit.fill > CheckinFlow.OVAL_START) return 'ถอยออกเล็กน้อย ให้ทั้งหน้าอยู่ในวง';
+        if (Math.abs(fit.dx) >= Math.abs(fit.dy)) return fit.dx > 0 ? 'ขยับไปทางซ้ายเล็กน้อย' : 'ขยับไปทางขวาเล็กน้อย';
+        return fit.dy > 0 ? 'ขยับขึ้นเล็กน้อย' : 'ขยับลงเล็กน้อย';
+    }
+
     // Loaded in the background while the room board is found (it used to block the page
     // in <head>, so the scan could only start after it had downloaded). Same file + SRI.
     static FACE_MESH_SRC = 'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/face_mesh.js';
@@ -223,6 +279,8 @@ class CheckinFlow {
         const video    = document.getElementById('videoVerify');
         const canvas   = document.getElementById('canvasVerify');
         const guide    = document.getElementById('faceGuideVerify');
+        // The oval cut-out; by tag too, so a server still holding the older cached page works.
+        const hole     = document.getElementById('faceHoleVerify') || guide?.querySelector?.('mask ellipse');
         const statusEl = document.getElementById('verifyStatus');
         // Write only when the words change: the live region re-announces every write,
         // and the face loop sets the same hint on almost every frame.
@@ -402,12 +460,18 @@ class CheckinFlow {
             const mouthOpen = Math.hypot(lm[13].x - lm[14].x, lm[13].y - lm[14].y);
             const mouthOk   = faceH > 0 && (mouthOpen / faceH) < 0.10;
 
-            const faceOk = fullFace && inCenter && closeEnough && pitchOk && rollOk && yawOk;
+            // Inside the oval as the student sees it. Not measurable (layout not ready) -> old checks only.
+            const layout = CheckinFlow.OVAL_GUIDE ? CheckinFlow.ovalLayout(video, guide, hole) : null;
+            const fit    = layout ? CheckinFlow.ovalFit(lm, video.videoWidth, video.videoHeight, layout.box, layout.oval) : null;
+            const ovalLimit = faceReadyFrames ? CheckinFlow.OVAL_KEEP : CheckinFlow.OVAL_START;
+            const inOval = !fit || (fit.inView && fit.worst <= ovalLimit);
+
+            const faceOk = fullFace && inOval && inCenter && closeEnough && pitchOk && rollOk && yawOk;
             this._debug?.sample({width: video.videoWidth, height: video.videoHeight,
                 faceW, faceH,
                 ready: faceOk ? faceReadyFrames + 1 : 0,
                 faces: results.multiFaceLandmarks.length,
-                failed: Object.entries({fullFace, inCenter, closeEnough, pitchOk, rollOk, yawOk, mouthOk})
+                failed: Object.entries({fullFace, inOval, inCenter, closeEnough, pitchOk, rollOk, yawOk, mouthOk})
                     .filter(([, passed]) => !passed).map(([name]) => name)});
 
             if (faceOk) {
@@ -442,6 +506,7 @@ class CheckinFlow {
                 setProgress(0);
                 if (!fullFace)     status.textContent = 'ถอยออกเล็กน้อย ให้เห็นทั้งหน้าในกรอบ (หน้าผากถึงคาง)';
                 else if (!closeEnough) status.textContent = 'เข้าใกล้กล้องอีกหน่อย';
+                else if (!inOval)  status.textContent = CheckinFlow.ovalHint(fit);
                 else if (!mouthOk) status.textContent = 'กรุณาหุบปาก';
                 else if (!pitchOk) status.textContent = 'กรุณาอย่าก้มหรือเงยหน้า';
                 else if (!rollOk)  status.textContent = 'กรุณาอย่าเอียงศีรษะ';

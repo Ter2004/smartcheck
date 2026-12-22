@@ -695,6 +695,13 @@ button.sc-stat[aria-pressed="true"] { border-color: var(--sc-primary); box-shado
 .sc-confirm-title { margin-top: 8px; font-size: 16px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; }
 .sc-confirm-body { margin-top: 6px; font-size: 14px; line-height: 1.6; color: var(--sc-text-2); white-space: pre-line; }
 .sc-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 0 24px 24px; }
+/* Type-to-confirm (deleting a teacher/admin). 16px: iPhone Safari zooms into smaller text. */
+.sc-confirm-type { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 14px; color: var(--sc-text-2); }
+.sc-confirm-type[hidden] { display: none; }
+.sc-confirm-type input { min-height: 44px; padding: 0 12px; border: 1.5px solid var(--sc-line-strong); border-radius: 10px;
+    font-size: 16px; background: #fff; color: var(--sc-text); }
+.sc-confirm-type input:focus { outline: 2px solid var(--sc-err); outline-offset: 1px; border-color: var(--sc-err); }
+.sc-confirm-actions button:disabled { opacity: .45; cursor: not-allowed; }
 @keyframes sc-confirm-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
 @media (max-width: 479px) { .sc-confirm-actions > * { flex: 1; min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .sc-confirm[open] { animation: none; } }

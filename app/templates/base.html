@@ -271,6 +271,7 @@
         <div>
             <h2 id="sc-confirm-title" class="sc-confirm-title"></h2>
             <p id="sc-confirm-body" class="sc-confirm-body"></p>
+            <label class="sc-confirm-type" hidden><span></span><input type="text" autocomplete="off" spellcheck="false"></label>
         </div>
     </div>
     <div class="sc-confirm-actions">
@@ -303,6 +304,16 @@
         ok.textContent = o.ok || (o.alert ? 'ตกลง' : 'ยืนยัน');
         ok.className = 'sc-btn-sm ' + (danger ? 'danger' : 'primary');
         cancel.style.display = o.alert ? 'none' : '';   // .sc-btn-sm's display beats [hidden]
+        // o.match: OK stays off until this exact text is typed (deleting a teacher/admin).
+        const type = d.querySelector('.sc-confirm-type'), typed = type && type.querySelector('input');
+        const match = typed && o.match ? String(o.match).trim() : '';
+        if (type) {
+            type.hidden = !match;
+            type.querySelector('span').textContent = match ? `พิมพ์ “${match}” เพื่อยืนยัน` : '';
+            typed.value = '';
+            typed.oninput = match ? () => { ok.disabled = typed.value.trim() !== match; } : null;
+        }
+        ok.disabled = !!match;
         // Settle on the click itself: the dialog's close event fires a task later, too late
         // to tell this call's answer from the next one's.
         return new Promise(resolve => {
@@ -311,15 +322,17 @@
                 if (settled) return;
                 settled = true;
                 ok.onclick = cancel.onclick = d.onclick = d.oncancel = null;
+                if (typed) typed.oninput = null;
+                ok.disabled = false;
                 if (d.open) d.close();
-                resolve(yes);
+                resolve(yes ? (match ? typed.value.trim() : true) : false);
             };
-            ok.onclick = () => finish(true);
+            ok.onclick = () => { if (!ok.disabled) finish(true); };
             cancel.onclick = () => finish(false);
             d.onclick = e => { if (e.target === d) finish(false); };   // backdrop
             d.oncancel = () => finish(false);                           // Esc
             d.showModal();
-            (danger && !o.alert ? cancel : ok).focus();
+            (match ? typed : danger && !o.alert ? cancel : ok).focus();
         });
     };
     window.scAlert = (title, body) => scConfirm({ title, body, alert: true });
@@ -331,9 +344,12 @@
         if (!(f instanceof HTMLFormElement) || !f.dataset.confirm || f.dataset.confirmed) return;
         e.preventDefault();
         e.stopImmediatePropagation();
-        scConfirm({ title: f.dataset.confirm, body: f.dataset.confirmBody, ok: f.dataset.confirmOk, tone: f.dataset.confirmTone })
+        scConfirm({ title: f.dataset.confirm, body: f.dataset.confirmBody, ok: f.dataset.confirmOk,
+                    tone: f.dataset.confirmTone, match: f.dataset.confirmMatch })
             .then(yes => {
                 if (!yes) return;
+                // The typed name goes with the form; the server checks it again.
+                if (f.dataset.confirmMatch && f.elements.confirm_name) f.elements.confirm_name.value = yes;
                 f.dataset.confirmed = '1';
                 f.requestSubmit ? f.requestSubmit() : f.submit();
                 delete f.dataset.confirmed;

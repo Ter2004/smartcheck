@@ -52,28 +52,51 @@ def role_required(*roles):
 ACTIVE_RECHECK_S = 300
 ACTIVE_CHECKED_KEY = "_active_checked_at"
 
+# Accounts the admin deleted or retired while this server process runs (2026-12-09):
+# their open logins end on the next request instead of up to ACTIVE_RECHECK_S later
+# (a deleted student kept the app for minutes and its account page crashed). Memory
+# only, one process: after a restart the timed re-check above is the backstop.
+_REVOKED: set[str] = set()
+
+
+def revoke_sessions(user_id) -> None:
+    """End every open login of this account at its next request."""
+    _REVOKED.add(str(user_id))
+
+
+def unrevoke_sessions(user_id) -> None:
+    """The account may log in again (restored by the admin, or signed in after a check)."""
+    _REVOKED.discard(str(user_id))
+
 
 @auth_bp.before_app_request
 def recheck_account():
     if "user_id" not in session or request.endpoint in (None, "static", "health", "auth.logout", "auth.login"):
         return None
-    now = time.time()
-    checked = session.get(ACTIVE_CHECKED_KEY)
-    if checked is None:
-        # Logins from before this check: start the clock, ask at the next interval.
-        session[ACTIVE_CHECKED_KEY] = now
-        return None
-    if now - checked < ACTIVE_RECHECK_S:
-        return None
-    try:
-        res = (supabase_admin.table("users").select("is_active, role")
-               .eq("id", session["user_id"]).maybe_single().execute())
-    except Exception:
-        return None   # database unreachable: cannot tell, so ask again on the next request
-    user = res.data if res else None
-    if user and user.get("is_active") and user.get("role") == session.get("user_role"):
-        session[ACTIVE_CHECKED_KEY] = now
-        return None
+    if str(session["user_id"]) not in _REVOKED:
+        now = time.time()
+        checked = session.get(ACTIVE_CHECKED_KEY)
+        if checked is None:
+            # Logins from before this check: start the clock, ask at the next interval.
+            session[ACTIVE_CHECKED_KEY] = now
+            return None
+        if now - checked < ACTIVE_RECHECK_S:
+            return None
+        try:
+            res = (supabase_admin.table("users").select("is_active, role")
+                   .eq("id", session["user_id"]).maybe_single().execute())
+        except Exception:
+            return None   # database unreachable: cannot tell, so ask again on the next request
+        user = res.data if res else None
+        if user and user.get("is_active") and user.get("role") == session.get("user_role"):
+            session[ACTIVE_CHECKED_KEY] = now
+            return None
+    return end_session()
+
+
+def end_session():
+    """Log out an account that is closed, deleted or changed role: JSON 401 for API
+    calls, otherwise back to the sign-in page with a notice."""
     session.clear()
     message = "บัญชีถูกปิดการใช้งานหรือสิทธิ์เปลี่ยน กรุณาเข้าสู่ระบบใหม่"
     if request.method != "GET" or request.is_json or "/api/" in request.path or request.path.endswith(".json"):
@@ -189,6 +212,7 @@ def login():
         # Sprint 1C: per-session CSRF token (สร้างใหม่พร้อม session ใหม่)
         session["csrf_token"]   = secrets.token_hex(32)
         session[ACTIVE_CHECKED_KEY] = time.time()   # is_active was read just above
+        unrevoke_sessions(sb_user.id)               # active now, so a past retirement no longer applies
         # Students in the app and admins stay logged in longer (session_lifetime.py).
         lifetime = login_lifetime_seconds(user["role"], from_app(), current_app.config)
         if lifetime:

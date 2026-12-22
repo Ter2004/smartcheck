@@ -31,3 +31,7 @@ firmware/smartcheck_broadcast/secret.h
 
 # Tailwind CLI (tools/tailwind: npm install, then npm run build)
 tools/tailwind/node_modules/
+
+# Rotated diagnostic logs (contain student IDs) and the built APK
+*.log.[0-9]*
+app/static/download/
